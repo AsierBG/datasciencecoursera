@@ -17,7 +17,7 @@ self.onmessage = async (ev) => {
       shouldCancel: () => cancelled.has(id),
       tick: () => new Promise((r) => setTimeout(r, 0)),
     });
-    self.postMessage({ id, ok: true, result }, transferables(result));
+    self.postMessage({ id, ok: true, result }, transferables(result, method));
   } catch (e) {
     self.postMessage({ id, ok: false, error: { message: (e && e.message) || String(e), cancelled: !!(e && e.cancelled), code: e && e.code } });
   } finally {

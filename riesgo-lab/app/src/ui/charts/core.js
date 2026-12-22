@@ -10,7 +10,9 @@
 //    del usuario); todo valor del tooltip está también en la vista «Ver datos»;
 //  · sin animaciones de ECharts: solo un fundido inicial por CSS.
 
-import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from '../../../vendor/htm-preact.js';
+import {
+  html, render, createContext, useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback,
+} from '../../../vendor/htm-preact.js';
 import { auto, num, int, pct, dateFor, MONTH_ABBR } from '../fmt.js';
 
 export const COMPACT_W = 520;        // por debajo de este ancho de lienzo: disposición de móvil

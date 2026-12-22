@@ -1,10 +1,12 @@
 // Claude dentro del laboratorio.
 //
-//   <Assistant />                       cajón de conversación (tutor con el contexto del proyecto)
-//   buildContext(state)                 resumen compacto de lo que hay en pantalla y en el proyecto
-//   suggestFormula(texto)               → { expr, aggregate, better, name, unit, explanation }
-//   suggestVariableSetup(nombre, desc)  → { category, canBeNegative, unit, meanReverting, notes }
-//   explainOnce(pregunta)               → texto (una respuesta suelta, sin conversación)
+//   <Assistant />                        cajón de conversación (tutor con el contexto del proyecto)
+//   <AiBox … />                          cajetín de IA incrustado en una pantalla
+//   buildContext(state)                  resumen compacto de lo que hay en pantalla y en el proyecto
+//   explainOnce(pregunta, opts)          → texto (respuesta suelta con el contexto actual)
+//   suggestColumns(info)                 → [{ column, name, symbol, unit, category, canBeNegative, description }]
+//   suggestVariableSetup(nombre, desc)   → { category, canBeNegative, unit, meanReverting, seasonal, spiky, notes }
+//   writeExecutiveSummary(reportText)    → texto para el informe metodológico
 //
 // Cada llamada es independiente: Claude solo ve lo que se le envía aquí (instrucciones +
 // contexto + conversación). Sus respuestas se pintan como texto enriquecido, nunca como HTML.
@@ -12,22 +14,24 @@
 import { html, useEffect, useRef, useState } from '../../vendor/htm-preact.js';
 import { ASSISTANT_PRIMER } from '../content/index.js';
 import { FREQS, stepsLabel } from '../engine/core/time.js';
-import { getSeries, getState, scenarioKey, setUi, useStore } from './store.js';
+import { generationKey, getSeries, getState, setUi, useStore } from './store.js';
 import { askClaude, askClaudeJson, claudeErrorMessage } from './platform.js';
 import { Button, Icon, Notice, RichText } from './components.js';
-import { auto, date, num, pct } from './fmt.js';
+import { auto, date, int, num, pct } from './fmt.js';
 
-const RULES = `Eres el tutor de riesgo cuantitativo integrado en la aplicación «Laboratorio de riesgo». El usuario es un profesional del sector energético (electricidad, gas, materias primas) que usa la aplicación para modelizar variables de mercado, simularlas con Monte Carlo y medir el riesgo de funciones objetivo. Quiere entender de verdad lo que hace, no solo obtener un número.
+const FORMAT_RULES = `Formato de salida (obligatorio, la aplicación solo entiende esto): párrafos separados por una línea en blanco; listas con líneas que empiezan por "- "; **negrita**; *cursiva*; fórmulas en TeX entre $…$ (en línea) o $$…$$ (en bloque, en su propio párrafo). No uses encabezados (#), tablas, bloques de código ni HTML.`;
+
+const RULES = `Eres el tutor de modelización integrado en la aplicación «Laboratorio de trayectorias». El usuario es un profesional del sector energético (electricidad, gas, materias primas) que usa la aplicación para generar trayectorias simuladas de variables de mercado: carga históricos, decide con ayuda cómo modelizar cada variable y su dependencia, y genera N trayectorias de H puntos. Quiere entender de verdad cada decisión metodológica, no solo obtener un fichero.
 
 Cómo respondes:
 - En castellano de España, tuteando, con frases cortas y directas. Primero la respuesta; después el porqué.
-- Apóyate en los datos del CONTEXTO de la aplicación que acompaña a la pregunta (variables, diagnósticos, modelos, resultados). Cita las cifras concretas que justifican lo que dices. Si un dato no está en el contexto, dilo y explica qué paso de la aplicación lo produce; no inventes cifras.
-- Usa los nombres de la aplicación: las pantallas (Variables, Dependencia, Simulación, Funciones objetivo, Resultados, Informe, Aprender) y los bloques del modelo (transformación, estacionalidad, media, volatilidad, innovaciones, saltos, deriva).
+- Apóyate en los datos del CONTEXTO de la aplicación que acompaña a la pregunta (variables, diagnósticos, modelos, dependencia, trayectorias). Cita las cifras concretas que justifican lo que dices. Si un dato no está en el contexto, dilo y explica qué paso de la aplicación lo produce; no inventes cifras.
+- Usa los nombres de la aplicación: las pantallas (Datos, Modelos —con sus pestañas Diagnóstico, Modelo y Validación—, Dependencia, Trayectorias, Entregables, Aprender) y los bloques del modelo (transformación, estacionalidad, media, volatilidad, innovaciones, saltos, senda central).
 - Cuando recomiendes algo, di qué opción elegir en la aplicación y qué evidencia lo respalda. Si hay varias opciones razonables, di cuál elegirías tú y por qué.
 - Señala los límites reales (pocos datos, incertidumbre de parámetros, riesgo de modelo) sin llenar la respuesta de advertencias.
 - Sé breve: lo normal son 3 a 8 frases. Extiéndete solo si te piden una explicación a fondo.
 
-Formato de salida (obligatorio, la aplicación solo entiende esto): párrafos separados por una línea en blanco; listas con líneas que empiezan por "- "; **negrita**; *cursiva*; fórmulas en TeX entre $…$ (en línea) o $$…$$ (en bloque, en su propio párrafo). No uses encabezados (#), tablas, bloques de código ni HTML.
+${FORMAT_RULES}
 
 Marco y vocabulario de la aplicación:
 ${ASSISTANT_PRIMER || ''}`;
@@ -35,13 +39,14 @@ ${ASSISTANT_PRIMER || ''}`;
 // ── Contexto ─────────────────────────────────────────────────────────────────
 
 const SCREEN_NAMES = {
-  inicio: 'Inicio', variables: 'Variables (lista)', variable: 'Variable (detalle)', dependencia: 'Dependencia',
-  simulacion: 'Simulación', funciones: 'Funciones objetivo', resultados: 'Resultados', informe: 'Informe', aprender: 'Aprender',
+  inicio: 'Inicio', datos: 'Datos', modelos: 'Modelos', dependencia: 'Dependencia',
+  trayectorias: 'Trayectorias', entregables: 'Entregables', aprender: 'Aprender',
 };
+const TAB_NAMES = { diagnostico: 'Diagnóstico', modelo: 'Modelo', validacion: 'Validación' };
 
 function fx(x, sig = 4) { return Number.isFinite(x) ? auto(x, sig) : 'n/d'; }
 
-function describeSpec(m) {
+export function describeSpec(m) {
   if (!m) return 'sin modelo';
   if (m.family === 'det') return 'determinista';
   if (m.family === 'iid') return `distribución ${m.iid?.dist} (${m.iid?.draw === 'perPath' ? 'un valor por trayectoria' : 'un valor por paso'}), parámetros ${JSON.stringify(m.iid?.params || {})}`;
@@ -52,7 +57,7 @@ function describeSpec(m) {
     `volatilidad ${m.vol}`,
     `innovaciones ${m.dist}`,
     `saltos ${m.jumps ? 'sí' : 'no'}`,
-    `deriva ${m.drift?.mode || 'hist'}`,
+    `senda central ${m.drift?.mode || 'hist'}`,
   ];
   return parts.join('; ');
 }
@@ -65,7 +70,6 @@ function describeFit(fit) {
   if (Number.isFinite(d.halfLife)) bits.push(`semivida ${fx(d.halfLife, 3)} pasos`);
   if (Number.isFinite(d.longRunLevel)) bits.push(`nivel de largo plazo ${fx(d.longRunLevel)}`);
   if (Number.isFinite(d.persistence)) bits.push(`persistencia ${fx(d.persistence, 3)}`);
-  if (Number.isFinite(d.longRunVol)) bits.push(`volatilidad de largo plazo (por paso) ${fx(d.longRunVol, 3)}`);
   if (Number.isFinite(d.jumpsPerYear)) bits.push(`${fx(d.jumpsPerYear, 3)} saltos/año`);
   if (Number.isFinite(d.annualDrift)) bits.push(`deriva anual ${fx(d.annualDrift, 3)}`);
   const p = fit.params || {};
@@ -93,27 +97,15 @@ function describeDiagnostics(dg) {
   return lines.join('\n    ');
 }
 
-function describeRisk(rk, fn) {
-  if (!rk) return null;
-  const p = rk.percentiles || {};
-  const v95 = rk.var?.['0.95'];
-  const v99 = rk.var?.['0.99'];
-  const c95 = rk.cvar?.['0.95'];
-  const c99 = rk.cvar?.['0.99'];
-  return `media ${fx(rk.mean)} (error MC ±${fx(rk.se, 2)}), desviación ${fx(rk.std)}, P1 ${fx(p.p1)}, P5 ${fx(p.p5)}, P50 ${fx(p.p50)}, P95 ${fx(p.p95)}, P99 ${fx(p.p99)}; `
-    + `VaR95 pérdida ${fx(v95?.loss)} (cuantil ${fx(v95?.quantile)}), VaR99 pérdida ${fx(v99?.loss)}, CVaR95 pérdida ${fx(c95?.loss)}, CVaR99 pérdida ${fx(c99?.loss)}; `
-    + `cola mala: ${fn.better === 'lower' ? 'valores altos (menos es mejor)' : 'valores bajos (más es mejor)'}; referencia ${typeof fn.reference === 'number' ? fx(fn.reference) : fn.reference || 'media'}`;
-}
-
 /** Resumen de texto del estado de la aplicación para enviar a Claude (acotado en tamaño). */
 export function buildContext(s = getState()) {
   const lines = [];
-  lines.push(`Pantalla actual: ${SCREEN_NAMES[s.ui.route] || s.ui.route}${s.ui.route === 'variable' ? ` · pestaña ${s.ui.variableTab}` : ''}`);
+  lines.push(`Pantalla actual: ${SCREEN_NAMES[s.ui.route] || s.ui.route}${s.ui.route === 'modelos' ? ` · pestaña ${TAB_NAMES[s.ui.variableTab] || s.ui.variableTab}` : ''}`);
   const p = s.project;
   if (!p) { lines.push('No hay ningún proyecto abierto.'); return lines.join('\n'); }
   lines.push(`Proyecto: «${p.name}»${p.description ? ` — ${p.description}` : ''}`);
   const st = p.settings;
-  lines.push(`Simulación: frecuencia ${FREQS[st.freq]?.label || 'sin definir'}, horizonte ${st.freq ? stepsLabel(st.horizon, st.freq) : `${st.horizon} pasos`}, ${st.nPaths} trayectorias, semilla ${st.seed}`);
+  lines.push(`Petición de trayectorias: ${int(st.nPaths)} trayectorias de ${st.freq ? stepsLabel(st.nSteps, st.freq) : `${st.nSteps} puntos`} (frecuencia ${FREQS[st.freq]?.label || 'sin definir'}), semilla ${st.seed}, inicio ${st.start?.mode === 'date' && st.start.date ? date(st.start.date) : 'tras el último dato'}`);
   lines.push('');
   lines.push(`Variables (${p.variables.length}):`);
   for (const v of p.variables) {
@@ -126,12 +118,11 @@ export function buildContext(s = getState()) {
     const dg = s.runtime.diagnostics[v.id]?.value;
     const dtxt = describeDiagnostics(dg);
     if (dtxt && (v.id === s.ui.variableId || p.variables.length <= 4)) lines.push(`    diagnóstico: ${dtxt}`);
-    const rec = s.runtime.recommendations[v.id]?.value;
-    if (rec && v.id === s.ui.variableId) lines.push(`    consejero: recomienda ${rec.primary?.name}; ${(rec.steps || []).map((x) => `${x.decision}→${x.label || x.choice}`).join(', ')}`);
+    const rec = s.runtime.recommendations[v.id]?.value || v.advice;
+    if (rec && v.id === s.ui.variableId) lines.push(`    consejero: recomienda ${rec.primary?.name || rec.name}; ${(rec.steps || []).map((x) => `${x.decision}→${x.label || x.choice}`).join(', ')}`);
     const bt = s.runtime.backtests[v.id]?.value;
     if (bt && bt.coverage) lines.push(`    backtest: ${bt.coverage.map((c) => `intervalo ${pct(c.nominal, 0)} cubre ${pct(c.empirical, 1)} (n=${c.n})`).join('; ')}`);
   }
-  if (p.constants.length) lines.push(`Constantes: ${p.constants.map((c) => `${c.symbol}=${fx(c.value)}${c.unit ? ` ${c.unit}` : ''}`).join(', ')}`);
   lines.push('');
   const d = p.dependence;
   const names = d.order.map((id) => p.variables.find((v) => v.id === id)?.symbol || id);
@@ -141,15 +132,24 @@ export function buildContext(s = getState()) {
     for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) pairs.push(`${names[i]}–${names[j]}: ${num(d.matrix[i][j], 2)}`);
     lines.push(`  correlaciones de los shocks: ${pairs.slice(0, 30).join('; ')}`);
   }
+  if (d.estimated?.tCopula) lines.push(`  cópula t ajustada: ν=${fx(d.estimated.tCopula.nu, 3)}`);
   lines.push('');
-  lines.push(`Funciones objetivo (${p.functions.length}):`);
-  const fresh = s.runtime.scenario && s.runtime.scenario.key === scenarioKey(p);
-  for (const f of p.functions) {
-    lines.push(`- ${f.symbol} — «${f.name}»${f.unit ? ` (${f.unit})` : ''}: ${f.expr}  [agregación: ${f.aggregate}; ${f.better === 'lower' ? 'menos es mejor' : 'más es mejor'}]`);
-    const rk = s.runtime.risk[f.id]?.value;
-    if (fresh && rk) lines.push(`    resultados: ${describeRisk(rk, f)}`);
+  const gen = s.runtime.generation;
+  if (gen && gen.key === generationKey(p)) {
+    lines.push('Trayectorias generadas y al día.');
+    const sum = gen.value.summary;
+    for (const v of p.variables) {
+      const sv = sum?.variables?.[v.id];
+      if (!sv) continue;
+      const last = sv.bands.values.map((b) => b[b.length - 1]);
+      const pi = (q) => sv.bands.p.indexOf(q);
+      lines.push(`- ${v.symbol} al final del horizonte: P5 ${fx(last[pi(5)])}, mediana ${fx(last[pi(50)])}, P95 ${fx(last[pi(95)])}, media ${fx(sv.mean[sv.mean.length - 1])}`);
+    }
+    const bad = (gen.value.checks || []).filter((c) => c.ok === false);
+    if (gen.value.checks) lines.push(`Comprobaciones de la simulación: ${gen.value.checks.length - bad.length} de ${gen.value.checks.length} dentro de tolerancia${bad.length ? `; fuera: ${bad.map((c) => c.label).slice(0, 6).join('; ')}` : ''}.`);
+  } else {
+    lines.push('Todavía no hay trayectorias generadas con la configuración actual.');
   }
-  lines.push(fresh ? 'La simulación está al día.' : 'No hay simulación al día (hay que pulsar Simular).');
   let text = lines.join('\n');
   if (text.length > 14000) text = `${text.slice(0, 14000)}\n[contexto recortado]`;
   return text;
@@ -157,51 +157,36 @@ export function buildContext(s = getState()) {
 
 // ── Llamadas sueltas ─────────────────────────────────────────────────────────
 
-/** Una respuesta sin conversación, con el contexto actual. */
+/** Una respuesta sin conversación, con el contexto actual (y `extra` si se pasa). */
 export function explainOnce(question, opts = {}) {
+  const { extra, ...rest } = opts;
   return askClaude([
     { role: 'user', content: RULES },
-    { role: 'user', content: `CONTEXTO DE LA APLICACIÓN\n${buildContext()}\n\nPREGUNTA\n${question}` },
-  ], opts);
+    { role: 'user', content: `CONTEXTO DE LA APLICACIÓN\n${buildContext()}${extra ? `\n\nDATOS ADICIONALES\n${extra}` : ''}\n\nPREGUNTA\n${question}` },
+  ], rest);
 }
 
 /**
- * Propone una función objetivo a partir de una descripción en lenguaje natural.
- * `builtins`: texto con las funciones disponibles en el lenguaje de fórmulas.
+ * Interpreta las columnas de un fichero recién cargado y propone nombre, símbolo, unidad y
+ * naturaleza para cada serie. info: { fileName, sheet, columns: [{ index, header, sample: [..] }] }.
  */
-export async function suggestFormula(description, builtins) {
-  const p = getState().project;
-  const vars = p.variables.map((v) => `${v.symbol} (${v.name}${v.unit ? `, ${v.unit}` : ''}; serie por paso)`).join('\n');
-  const consts = p.constants.map((c) => `${c.symbol} = ${c.value}${c.unit ? ` ${c.unit}` : ''}`).join('\n') || '(ninguna)';
-  const fns = p.functions.map((f) => `${f.symbol}: ${f.expr}`).join('\n') || '(ninguna)';
-  const prompt = `Tienes que escribir una función objetivo en el lenguaje de fórmulas de una aplicación de simulación de riesgo.
+export function suggestColumns(info) {
+  const cols = info.columns.map((c) => `- columna ${c.index}: cabecera «${c.header}»; primeros valores: ${c.sample.slice(0, 5).join(' | ')}`).join('\n');
+  const prompt = `Un analista de mercados energéticos ha cargado un fichero con históricos para modelizarlos. Propón cómo nombrar y caracterizar cada columna de valores.
 
-VARIABLES DISPONIBLES (cada una es una serie con un valor por paso del horizonte, frecuencia ${FREQS[p.settings.freq]?.label || 'del proyecto'}, horizonte ${p.settings.horizon} pasos):
-${vars || '(ninguna)'}
+Fichero: ${info.fileName}${info.sheet ? ` (hoja ${info.sheet})` : ''}
+Columnas de valores:
+${cols}
 
-CONSTANTES:
-${consts}
-
-OTRAS FUNCIONES YA DEFINIDAS (se pueden usar por su símbolo):
-${fns}
-
-LENGUAJE: números con punto decimal; operadores + - * / ^, comparaciones, y/o/no; los argumentos se separan con coma. Funciones disponibles:
-${builtins}
-
-La expresión puede dar una serie (un valor por paso), que luego se agrega con "aggregate", o directamente un escalar usando una agregación (suma, media, final…).
-
-LO QUE QUIERE EL USUARIO:
-${description}
-
-Responde solo con un objeto JSON con estas claves:
-{"name": nombre corto en castellano, "symbol": identificador sin espacios, "unit": unidad del resultado o "", "expr": la fórmula, "aggregate": "sum"|"mean"|"last"|"first"|"max"|"min", "better": "higher" si un valor mayor es mejor para el usuario (margen, ingreso) o "lower" si es un coste, "explanation": dos o tres frases en castellano que expliquen la fórmula y cualquier supuesto que hayas hecho, "constants": [{"symbol", "name", "value", "unit"}] con las constantes nuevas que la fórmula necesite y no existan}
-Usa solo símbolos que existan en las listas anteriores o constantes nuevas que declares en "constants".`;
-  return askClaudeJson(prompt, { tier: 'default' });
+Responde solo con un array JSON, un objeto por columna y en el mismo orden:
+[{"column": índice, "name": nombre claro en castellano (p. ej. "Gas TTF Cal+1"), "symbol": identificador corto sin espacios ni acentos (p. ej. "P_gas"), "unit": unidad (p. ej. "€/MWh") o "", "category": "spot"|"future"|"spread"|"rate"|"volume"|"index"|"other", "canBeNegative": true|false, "description": una frase sobre qué es la serie}]
+Si no puedes saber qué es una columna, usa su cabecera como nombre y category "other". No inventes unidades que no se deduzcan de la cabecera o de la magnitud de los valores.`;
+  return askClaudeJson(prompt, { tier: 'default', cache: true });
 }
 
 /** Sugiere cómo caracterizar una variable a partir de su nombre y descripción. */
 export function suggestVariableSetup(name, description) {
-  const prompt = `Un analista de mercados energéticos va a modelizar esta variable en una aplicación de riesgo cuantitativo.
+  const prompt = `Un analista de mercados energéticos va a modelizar esta variable para generar trayectorias simuladas.
 
 Nombre: ${name}
 Descripción: ${description || '(sin descripción)'}
@@ -211,29 +196,111 @@ Responde solo con un objeto JSON:
   return askClaudeJson(prompt, { tier: 'default', cache: true });
 }
 
+/**
+ * Redacta el resumen ejecutivo del informe metodológico a partir del informe ya construido
+ * (texto en Markdown). Devuelve texto enriquecido.
+ */
+export function writeExecutiveSummary(reportMarkdown, opts = {}) {
+  const prompt = `Eres un analista cuantitativo sénior. A continuación tienes el informe metodológico (generado automáticamente) de un ejercicio de generación de trayectorias simuladas de variables de mercado. Redacta su RESUMEN EJECUTIVO en castellano de España, en registro formal e impersonal, para un lector que debe decidir si se fía de las trayectorias (dirección de riesgos, auditor de modelos).
+
+Debe tener entre 150 y 280 palabras y decir, en este orden: qué se ha generado (variables, número de trayectorias, puntos y granularidad); con qué enfoque (cómo se ha modelizado cada variable y la dependencia, en una frase por variable o grupo de variables); qué evidencia sostiene las decisiones principales; y las dos o tres limitaciones que más pesan. Usa solo hechos y cifras que aparezcan en el informe; no inventes nada ni añadas recomendaciones genéricas.
+
+${FORMAT_RULES}
+
+INFORME
+${String(reportMarkdown).slice(0, 60000)}`;
+  return askClaude(prompt, { tier: 'default', ...opts });
+}
+
+// ── Cajetín de IA incrustado ─────────────────────────────────────────────────
+
+/**
+ * Cajetín para preguntar a Claude sin salir de la pantalla.
+ * props: id (obligatorio, único), title, hint, placeholder,
+ *        presets: [string | { label, question }],
+ *        extra: string | () => string   datos adicionales para la pregunta (p. ej. el código que se está viendo),
+ *        tier: 'default' | 'complex'
+ */
+export function AiBox({ id, title = 'Pregunta a Claude', hint, placeholder = 'Escribe tu pregunta…', presets = [], extra, tier }) {
+  const claude = useStore((s) => s.caps.claude);
+  const [text, setText] = useState('');
+  const [asked, setAsked] = useState(null);
+  const [answer, setAnswer] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const ctl = useRef(null);
+  useEffect(() => () => { if (ctl.current) ctl.current.abort(); }, []);
+
+  const ask = async (question) => {
+    const q = String(question || '').trim();
+    if (!q || busy) return;
+    setAsked(q);
+    setAnswer('');
+    setError(null);
+    setBusy(true);
+    setText('');
+    ctl.current = new AbortController();
+    try {
+      const ex = typeof extra === 'function' ? extra() : extra;
+      const out = await explainOnce(q, { signal: ctl.current.signal, onText: (t) => setAnswer(t), extra: ex, tier });
+      setAnswer(out);
+    } catch (e) {
+      if (e && e.text) setAnswer(e.text);
+      if (!e || e.code !== 'cancelled') setError(claudeErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toDrawer = () => setUi({ assistantOpen: true, assistantSeed: asked && answer ? [{ role: 'user', content: asked }, { role: 'assistant', content: answer }] : null });
+
+  if (claude === false) {
+    return html`<div class="aibox off"><${Icon} name="spark" /><span class="small muted">El asistente de Claude se activa al abrir el laboratorio dentro de Claude. Todo lo demás funciona igual sin él.</span></div>`;
+  }
+  return html`<section class="aibox" aria-label=${title}>
+    <div class="aibox-head"><${Icon} name="spark" /><strong>${title}</strong></div>
+    ${hint ? html`<p class="small muted">${hint}</p>` : null}
+    ${presets.length ? html`<div class="chat-suggest">${presets.map((p) => {
+      const label = typeof p === 'string' ? p : p.label;
+      const q = typeof p === 'string' ? p : p.question;
+      return html`<button type="button" class="chip" disabled=${busy} onClick=${() => ask(q)}>${label}</button>`;
+    })}</div>` : null}
+    <form class="aibox-form" onSubmit=${(e) => { e.preventDefault(); ask(text); }}>
+      <input id=${id} class="input" type="text" value=${text} placeholder=${placeholder} aria-label=${title}
+        onInput=${(e) => setText(e.target.value)} />
+      ${busy ? html`<${Button} icon="stop" onClick=${() => ctl.current && ctl.current.abort()}>Parar<//>`
+        : html`<${Button} type="submit" icon="send" disabled=${!text.trim()}>Preguntar<//>`}
+    </form>
+    ${asked ? html`<div class="aibox-answer">
+      <div class="chat-who">Tú</div><p class="aibox-q">${asked}</p>
+      <div class="chat-who">Claude</div>
+      ${answer ? html`<${RichText} text=${answer} />` : busy ? html`<span class="row tight muted small"><span class="spinner" />Pensando…</span>` : null}
+      ${!busy && answer ? html`<div class="row tight"><${Button} small variant="ghost" icon="chevronRight" onClick=${toDrawer}>Seguir la conversación<//></div>` : null}
+    </div>` : null}
+    ${error ? html`<${Notice} tone="warn">${error}<//>` : null}
+  </section>`;
+}
+
 // ── Cajón de conversación ────────────────────────────────────────────────────
 
 const SUGGESTIONS = {
-  inicio: ['¿Cómo funciona el laboratorio, paso a paso?', '¿Qué necesito para modelizar el margen de una planta de gas?', '¿Qué histórico me conviene cargar para simular 90 días?'],
-  variables: ['¿Qué variables debería definir para mi análisis?', '¿Cuándo defino una variable por parámetros en vez de con histórico?', '¿Qué pasa si mis variables tienen frecuencias distintas?'],
-  variable: ['Interpreta el diagnóstico de la variable seleccionada.', '¿Qué modelo elegirías para esta variable y por qué?', '¿Están bien los residuos del modelo calibrado?', 'Explícame los parámetros calibrados en llano.'],
+  inicio: ['¿Cómo funciona el laboratorio, paso a paso?', '¿Qué histórico me conviene cargar para simular 90 días?', '¿Qué decisiones voy a tener que tomar?'],
+  datos: ['¿Cómo me conviene cargar los datos: un fichero o varios?', '¿Qué hago si mis series tienen distinta frecuencia?', '¿Cuánto histórico necesito para el horizonte que quiero?'],
+  modelos: ['Interpreta el diagnóstico de la variable seleccionada.', '¿Qué modelo elegirías para esta variable y por qué?', '¿Están bien los residuos del modelo calibrado?', 'Explícame los parámetros calibrados en llano.'],
   dependencia: ['Interpreta la matriz de correlaciones.', '¿Cópula gaussiana o t para estas variables?', '¿Por qué se correlacionan los shocks y no los precios?'],
-  simulacion: ['¿Cuántas trayectorias necesito aquí?', '¿Cómo leo el abanico de percentiles?', '¿Es razonable este horizonte con mi histórico?'],
-  funciones: ['Ayúdame a escribir la función objetivo.', '¿Qué agregación debo usar: suma, media o final?', '¿Cómo expreso un spark spread con rendimiento y CO2?'],
-  resultados: ['Interpreta los resultados de la función objetivo.', '¿Qué variable aporta más riesgo y por qué?', '¿Qué diferencia hay entre el VaR y el CVaR que veo?', '¿Me puedo fiar de estas cifras?'],
-  informe: ['Resume las decisiones de modelización del proyecto.', '¿Qué puntos débiles tiene este modelo?'],
+  trayectorias: ['¿Cuántas trayectorias necesito aquí?', '¿Cómo leo el abanico de percentiles?', '¿Es razonable este horizonte con mi histórico?', '¿Qué significan las comprobaciones que no cuadran?'],
+  entregables: ['¿Qué formato de datos me conviene: largo o ancho?', '¿Cómo ejecuto el script de Python?', '¿Qué puntos débiles tiene este modelo si me lo auditan?'],
   aprender: ['Explícame GARCH con un ejemplo de precios de gas.', '¿Qué es una cópula y para qué la necesito?', '¿Por qué no vale la regla de la raíz del tiempo con reversión a la media?'],
 };
 
 let conversation = [];   // [{ role: 'user'|'assistant', content, error? }]
 
 export function Assistant() {
-  const { route, draft, autoSend, claude } = useStore((s) => ({
-    route: s.ui.route, draft: s.ui.assistantDraft, autoSend: s.ui.assistantAutoSend, claude: s.caps.claude,
+  const { route, draft, autoSend, seed, claude } = useStore((s) => ({
+    route: s.ui.route, draft: s.ui.assistantDraft, autoSend: s.ui.assistantAutoSend, seed: s.ui.assistantSeed, claude: s.caps.claude,
   }));
   const [turns, setTurns] = useState(conversation);
   const [text, setText] = useState('');
-  const [streaming, setStreaming] = useState(null);    // texto parcial
+  const [streaming, setStreaming] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const ctl = useRef(null);
@@ -272,6 +339,14 @@ export function Assistant() {
   };
 
   useEffect(() => {
+    if (seed) {
+      conversation = [...conversation, ...seed];
+      setTurns(conversation);
+      setUi({ assistantSeed: null });
+    }
+  }, [seed]);
+
+  useEffect(() => {
     if (draft) {
       if (autoSend) send(draft); else setText(draft);
       setUi({ assistantDraft: '', assistantAutoSend: false });
@@ -286,14 +361,14 @@ export function Assistant() {
 
   return html`<aside class="drawer" role="complementary" aria-label="Asistente Claude">
     <header class="drawer-head">
-      <${Icon} name="spark" /><h2>Claude, tu tutor de riesgo</h2>
+      <${Icon} name="spark" /><h2>Claude, tu tutor de modelización</h2>
       ${turns.length ? html`<${Button} small variant="ghost" icon="refresh" title="Empezar una conversación nueva" onClick=${clear} />` : null}
       <${Button} variant="ghost" icon="x" title="Cerrar" onClick=${() => setUi({ assistantOpen: false })} />
     </header>
     <div class="drawer-body" ref=${bodyRef}>
       ${claude === false ? html`<${Notice} tone="warn">El asistente funciona cuando abres el laboratorio dentro de Claude y le das permiso para responder. El resto de la aplicación funciona igual sin él.<//>` : null}
       ${turns.length === 0 && !busy ? html`<div class="stack">
-        <${RichText} text=${'Pregúntame lo que quieras sobre lo que tienes en pantalla. Veo tu proyecto: las variables, los diagnósticos, el modelo calibrado y los resultados, y te respondo con esas cifras.'} />
+        <${RichText} text=${'Pregúntame lo que quieras sobre lo que tienes en pantalla. Veo el resumen de tu proyecto (las variables, los diagnósticos, los modelos calibrados y las trayectorias) y te respondo con esas cifras.'} />
         <div class="chat-suggest">${chips.map((c) => html`<button type="button" class="chip" onClick=${() => send(c)}>${c}</button>`)}</div>
       </div>` : null}
       <div class="chat">

@@ -1,43 +1,33 @@
-// Glosario del Laboratorio de riesgo cuantitativo.
+// Glosario del Laboratorio de trayectorias.
 //
-// Formato de los textos largos ("texto enriquecido"): párrafos separados por una línea en
-// blanco; **negrita**, *cursiva*; listas con líneas que empiezan por "- "; matemáticas
-// $…$ (en línea) y $$…$$ (destacadas) en TeX compatible con KaTeX; enlaces al glosario
-// [[id]] o [[id|texto visible]]. Nada más.
+// Formato de los textos largos ("texto enriquecido", ver markup.js): párrafos separados
+// por una línea en blanco; **negrita**, *cursiva*; listas con líneas que empiezan por
+// "- "; matemáticas $…$ (en línea) y $$…$$ (destacadas) en TeX compatible con KaTeX;
+// enlaces al glosario [[id]] o [[id|texto visible]]. Nada más.
 //
 // Campos de cada término:
-//   term     nombre visible                      (texto llano)
-//   aka      otros nombres / término en inglés   (texto llano, opcional)
-//   short    una frase ≤ 200 caracteres, sirve de tooltip (texto llano)
+//   term     nombre visible                              (texto llano)
+//   aka      otros nombres y término en inglés           (lista de textos llanos, opcional)
+//   short    una frase ≤ 200 caracteres, sirve de tooltip (texto llano, sin marcas)
 //   body     1–4 párrafos en texto enriquecido
-//   formula  TeX sin delimitadores, se pinta destacada (opcional)
+//   formula  TeX sin delimitadores, se pinta destacada   (opcional)
 //   seeAlso  ids de otros términos
 //   group    clave de GROUP_LABELS
 
-const clean = (s) => s
-  .replace(/^[ \t]+/gm, '')
-  .replace(/(\d) (?=[%€])/g, '$1\u00A0')
-  .trim();
-const tx = (strings, ...values) => clean(String.raw(strings, ...values));
-const deep = (v) => {
-  if (typeof v === 'string') return clean(v);
-  if (Array.isArray(v)) return v.map(deep);
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)]));
-  return v;
-};
+import { deep, tx } from './markup.js';
 
-export const GROUP_ORDER = ['basicos', 'series', 'volatilidad', 'modelos', 'dependencia', 'simulacion', 'riesgo', 'validacion', 'mercados'];
+export const GROUP_ORDER = ['basicos', 'series', 'modelos', 'volatilidad', 'dependencia', 'simulacion', 'validacion', 'mercados', 'entregables'];
 
 export const GROUP_LABELS = {
   basicos: 'Estadística básica',
   series: 'Series temporales',
-  volatilidad: 'Volatilidad',
   modelos: 'Modelos y calibración',
+  volatilidad: 'Volatilidad',
   dependencia: 'Dependencia entre variables',
   simulacion: 'Simulación',
-  riesgo: 'Medidas de riesgo',
   validacion: 'Contrastes y validación',
   mercados: 'Mercados de energía',
+  entregables: 'Entregables',
 };
 
 const BASICOS = {
@@ -45,11 +35,11 @@ const BASICOS = {
     term: 'Variable aleatoria',
     short: 'Una magnitud cuyo valor futuro no conoces, pero de la que sí puedes decir qué valores son posibles y con qué probabilidad.',
     body: tx`
-      Una variable aleatoria es una cantidad cuyo valor todavía no se conoce: el precio medio del gas el mes que viene, el margen de una central en el próximo trimestre. No sabes qué valor tomará, pero sí puedes describir cuáles son posibles y cuáles más probables. Esa descripción es su [[distribucion|distribución]].
+      Una variable aleatoria es una cantidad cuyo valor todavía no se conoce: el precio medio del gas el mes que viene, el precio de la electricidad mañana a las 20:00, la cotización de un futuro dentro de 90 días. No sabes qué valor tomará, pero sí puedes describir cuáles son posibles y cuáles más probables. Esa descripción es su [[distribucion|distribución]].
 
-      Todo el laboratorio trabaja con esta idea. No intenta acertar el precio de mañana. Caracteriza la incertidumbre de cada variable y calcula cómo se traslada a lo que te importa: tu [[funcion_objetivo|función objetivo]].
+      Todo el laboratorio trabaja con esta idea. No intenta acertar el precio de mañana. Caracteriza la incertidumbre de cada variable con un [[proceso_estocastico|proceso estocástico]] y la convierte en [[trayectoria|trayectorias]]: muchos futuros posibles, cada uno con su valor en cada [[paso]].
     `,
-    seeAlso: ['distribucion', 'proceso_estocastico', 'funcion_objetivo'],
+    seeAlso: ['distribucion', 'proceso_estocastico', 'trayectoria'],
     group: 'basicos',
   },
 
@@ -60,9 +50,9 @@ const BASICOS = {
     body: tx`
       La distribución dice cuánta probabilidad hay en cada tramo de valores. Se dibuja como un histograma o una curva de densidad: donde la curva es alta, los valores son frecuentes; las colas son los valores extremos y raros.
 
-      Se resume con unos pocos números: dónde está el centro ([[media]], [[mediana]]), cuánto se dispersa ([[desviacion_tipica|desviación típica]]), si es simétrica ([[asimetria|asimetría]]) y cuánto pesan los extremos ([[curtosis]]). Para el riesgo importan sobre todo los [[percentil|percentiles]] de las colas.
+      Se resume con unos pocos números: dónde está el centro ([[media]], [[mediana]]), cuánto se dispersa ([[desviacion_tipica|desviación típica]]), si es simétrica ([[asimetria|asimetría]]) y cuánto pesan los extremos ([[curtosis]]). Para describir los extremos, lo más directo son los [[percentil|percentiles]] de las colas.
 
-      En la pantalla de resultados, lo que obtienes de cada función objetivo es precisamente su distribución, construida con miles de [[trayectoria|trayectorias]] simuladas.
+      En la pantalla Trayectorias, la «distribución en un paso» es exactamente esto: el histograma de los valores que toma una variable en una fecha concreta a lo largo de todas las [[trayectoria|trayectorias]] simuladas.
     `,
     seeAlso: ['variable_aleatoria', 'percentil', 'distribucion_normal', 'colas_gruesas'],
     group: 'basicos',
@@ -75,9 +65,9 @@ const BASICOS = {
     body: tx`
       La media es el centro de gravedad de la distribución. En una simulación se estima con el promedio de los resultados de todas las trayectorias.
 
-      Es la medida correcta cuando sumas o repites muchas veces: el coste esperado de un año de compras, el margen medio de una cartera. Pero es sensible a los extremos. En una distribución con cola larga hacia arriba, como un precio simulado en logaritmos o un spot eléctrico con picos, la media queda por encima de la [[mediana]]: unos pocos escenarios muy altos tiran de ella.
+      Es la medida correcta cuando sumas o repites muchas veces: el coste esperado de un año de compras al precio de mercado. Pero es sensible a los extremos. En una distribución con cola larga hacia arriba, como un precio simulado en logaritmos o un spot eléctrico con picos, la media queda por encima de la [[mediana]]: unos pocos escenarios muy altos tiran de ella.
 
-      La estimación tiene su propio error, el [[error_monte_carlo|error de Monte Carlo]], que la app muestra junto a la cifra.
+      La media de las trayectorias es una estimación y tiene su propio error, el [[error_monte_carlo|error de Monte Carlo]], que disminuye al pedir más trayectorias.
     `,
     formula: String.raw`\bar x = \frac{1}{N}\sum_{i=1}^{N} x_i`,
     seeAlso: ['mediana', 'correccion_convexidad', 'error_monte_carlo'],
@@ -93,7 +83,7 @@ const BASICOS = {
 
       A diferencia de la [[media]], no se mueve aunque los extremos se hagan más extremos. Por eso, en distribuciones asimétricas, media y mediana cuentan cosas distintas. Si el precio simulado del gas a un año tiene mediana 30 €/MWh y media 34 €/MWh, lo más habitual es ver precios cerca de 30, pero el promedio de todos los escenarios es 34 porque algunos son muy altos.
 
-      Cuando un modelo trabaja en logaritmos, la senda que fijas como centro es por defecto la mediana, no la media. La diferencia es la [[correccion_convexidad|corrección de convexidad]].
+      Cuando un modelo trabaja en logaritmos, la [[senda_central|senda central]] que fijas es por defecto la mediana de las trayectorias, no su media. La diferencia es la [[correccion_convexidad|corrección de convexidad]].
     `,
     seeAlso: ['media', 'percentil', 'correccion_convexidad', 'asimetria'],
     group: 'basicos',
@@ -104,9 +94,9 @@ const BASICOS = {
     aka: ['desviación estándar', 'sigma'],
     short: 'La dispersión habitual alrededor de la media, en las mismas unidades que la variable. Es la raíz cuadrada de la varianza.',
     body: tx`
-      La desviación típica mide cuánto se alejan los valores de su media, en promedio cuadrático. Tiene las unidades de la variable: si un margen se mide en miles de euros, su desviación típica también.
+      La desviación típica mide cuánto se alejan los valores de su media, en promedio cuadrático. Tiene las unidades de la variable: si un precio se mide en €/MWh, su desviación típica también.
 
-      Con una [[distribucion_normal|distribución normal]], el 68 % de los valores cae a menos de una desviación típica de la media, y el 95 % a menos de dos. Con [[colas_gruesas|colas gruesas]] esa regla falla justo donde importa: los extremos son más frecuentes de lo que dice. Por eso el riesgo no se mide solo con ella, sino con [[percentil|percentiles]], [[var|VaR]] y [[cvar|CVaR]].
+      Con una [[distribucion_normal|distribución normal]], el 68 % de los valores cae a menos de una desviación típica de la media, y el 95 % a menos de dos. Con [[colas_gruesas|colas gruesas]] esa regla falla justo donde importa: los extremos son más frecuentes de lo que dice. Por eso la app resume las trayectorias con [[percentil|percentiles]] y no con «media más o menos dos desviaciones típicas».
 
       Cuando se calcula sobre los [[rendimiento_log|rendimientos]] de un precio se llama [[volatilidad]].
     `,
@@ -135,12 +125,12 @@ const BASICOS = {
     body: tx`
       Una distribución simétrica tiene asimetría cero. Si es positiva, la cola larga está a la derecha: la mayoría de los valores son moderados y unos pocos son muy altos. Si es negativa, la cola larga está a la izquierda.
 
-      El precio spot de la electricidad suele tener asimetría positiva por los picos de escasez. Un margen con un coste que puede dispararse la tiene negativa: casi siempre sale parecido y, de vez en cuando, mucho peor.
+      El precio spot de la electricidad en un sistema tenso tiene asimetría positiva por los picos de escasez. Con mucha fotovoltaica aparece también lo contrario: horas de precio cero o negativo que alargan la cola izquierda.
 
-      Para el riesgo, lo que importa es de qué lado cae la cola larga respecto a tu [[cola_mala|cola mala]]. Una asimetría negativa en una función donde más es mejor significa que las sorpresas grandes son las desfavorables.
+      En el modelo importa porque dos de las tres distribuciones de las [[innovacion|innovaciones]], la normal y la [[t_student|t de Student]], son simétricas. Si los [[residuo_estandarizado|residuos estandarizados]] conservan una asimetría clara, la recogen las innovaciones [[distribucion_empirica|empíricas]] o un componente de [[salto|saltos]] con tamaño medio distinto de cero.
     `,
     formula: String.raw`\text{asimetría} = \frac{\mathbb{E}\big[(X-\mu)^3\big]}{\sigma^3}`,
-    seeAlso: ['curtosis', 'colas_gruesas', 'media', 'mediana'],
+    seeAlso: ['curtosis', 'colas_gruesas', 'media', 'mediana', 'distribucion_empirica'],
     group: 'basicos',
   },
 
@@ -167,7 +157,7 @@ const BASICOS = {
     body: tx`
       Una distribución tiene colas gruesas cuando los valores muy alejados del centro son más probables que en una [[distribucion_normal|normal]] con la misma [[desviacion_tipica|desviación típica]].
 
-      La diferencia es enorme en los extremos. Según la normal, un movimiento diario de más de 4 desviaciones típicas ocurre una vez cada 16.000 sesiones, unos 63 años. En los mercados de energía se ven varios en un solo año. Si simulas con una normal, tu [[var|VaR]] al 99 % saldrá demasiado optimista.
+      La diferencia es enorme en los extremos. Según la normal, un movimiento diario de más de 4 desviaciones típicas ocurre una vez cada 16.000 sesiones, unos 63 años. En los mercados de energía se ven varios en un solo año. Si simulas con una normal, los percentiles extremos de tus trayectorias (P1, P99) saldrán demasiado cerca del centro.
 
       Hay tres causas, y cada una tiene su remedio en el modelo:
 
@@ -188,9 +178,9 @@ const BASICOS = {
 
       Percentil y cuantil son lo mismo con distinta escala: el cuantil 0,05 es el percentil 5.
 
-      Los percentiles son el lenguaje natural del riesgo. «En el 95 % de los escenarios el margen supera 1,2 M€» es una afirmación sobre el P5. El [[var|VaR]] es un percentil medido como pérdida respecto a una referencia. En una simulación se obtienen ordenando los resultados de todas las trayectorias; los percentiles extremos (P1, P99) se apoyan en pocas trayectorias y necesitan más simulaciones para ser estables.
+      Los percentiles son la forma natural de leer una simulación. «En el 95 % de las trayectorias, el precio del gas dentro de 90 días supera los 24 €/MWh» es una afirmación sobre el P5. Se obtienen ordenando, en cada paso, los valores de todas las trayectorias. Los percentiles extremos (P1, P99) se apoyan en pocas trayectorias y necesitan más para ser estables ([[error_monte_carlo|error de Monte Carlo]]).
     `,
-    seeAlso: ['mediana', 'var', 'intervalo_prediccion', 'abanico', 'error_monte_carlo'],
+    seeAlso: ['mediana', 'intervalo_prediccion', 'abanico', 'error_monte_carlo'],
     group: 'basicos',
   },
 
@@ -201,7 +191,7 @@ const BASICOS = {
     body: tx`
       La normal queda descrita por dos números: [[media]] $\mu$ y [[desviacion_tipica|desviación típica]] $\sigma$. Es simétrica y sus colas caen muy deprisa: el 95 % de la probabilidad está a menos de 1,96 desviaciones típicas de la media y el 99,7 % a menos de 3.
 
-      Es el punto de partida de casi todos los modelos porque la suma de muchos efectos pequeños e independientes tiende a ella. Pero los rendimientos de mercado tienen [[colas_gruesas|colas más gruesas]]. En la app, la normal es una de las tres opciones para las [[innovacion|innovaciones]], y los diagnósticos ([[jarque_bera|Jarque-Bera]], [[qq_plot|gráfico QQ]]) te dicen si se queda corta.
+      Es el punto de partida de casi todos los modelos porque la suma de muchos efectos pequeños e independientes tiende a ella. Pero los rendimientos de mercado tienen [[colas_gruesas|colas más gruesas]]. En la app, la normal es una de las tres opciones del bloque de [[innovacion|innovaciones]], y los diagnósticos ([[jarque_bera|Jarque-Bera]], [[qq_plot|gráfico QQ]]) te dicen si se queda corta.
     `,
     formula: String.raw`f(x) = \frac{1}{\sigma\sqrt{2\pi}}\exp\!\left(-\frac{(x-\mu)^2}{2\sigma^2}\right)`,
     seeAlso: ['colas_gruesas', 't_student', 'lognormal', 'jarque_bera'],
@@ -216,7 +206,7 @@ const BASICOS = {
 
       Es la distribución del precio en un [[gbm|movimiento browniano geométrico]] y, en general, la de cualquier modelo de la app con [[transformacion_log|transformación logarítmica]] e innovaciones normales.
 
-      Su [[mediana]] es $e^{\mu}$ y su [[media]] es $e^{\mu+\sigma^2/2}$, siempre mayor. Cuanta más incertidumbre ($\sigma$), más se separan. Esa diferencia es la [[correccion_convexidad|corrección de convexidad]], y decide si una curva de precios que usas como referencia representa el escenario típico o el promedio.
+      Su [[mediana]] es $e^{\mu}$ y su [[media]] es $e^{\mu+\sigma^2/2}$, siempre mayor. Cuanta más incertidumbre ($\sigma$), más se separan. Esa diferencia es la [[correccion_convexidad|corrección de convexidad]], y es la razón de que, al [[anclaje_curva|anclar a una curva]], tengas que decidir si la curva representa el escenario típico (mediana) o el promedio (media).
     `,
     formula: String.raw`\text{mediana} = e^{\mu}, \qquad \text{media} = e^{\mu + \sigma^2/2}`,
     seeAlso: ['transformacion_log', 'correccion_convexidad', 'gbm', 'mediana'],
@@ -263,7 +253,7 @@ const BASICOS = {
 
       Sirve para saber cuántas cifras de un resultado son fiables. Una regla práctica: el valor verdadero está, con un 95 % de confianza, a menos de dos errores estándar de la estimación. Si el parámetro de reversión sale 0,96 con error estándar 0,03, no puedes distinguirlo de 1: los datos no bastan para afirmar que la serie revierte.
 
-      La app muestra dos tipos. Los de los **parámetros** calibrados dependen del tamaño de tu histórico y solo se reducen con más datos. Los de los **resultados de la simulación** son el [[error_monte_carlo|error de Monte Carlo]] y se reducen simulando más trayectorias.
+      En la app hay dos tipos. Los de los **parámetros** calibrados dependen del tamaño de tu histórico y solo se reducen con más datos. Los de los **resultados de la simulación** son el [[error_monte_carlo|error de Monte Carlo]] y se reducen pidiendo más trayectorias.
     `,
     formula: String.raw`\text{EE}(\bar x) = \frac{s}{\sqrt{N}}`,
     seeAlso: ['intervalo_confianza', 'error_monte_carlo', 'incertidumbre_parametros'],
@@ -279,7 +269,7 @@ const BASICOS = {
       No lo confundas con el [[intervalo_prediccion|intervalo de predicción]]. El de confianza habla de un **parámetro** o de una estimación («la volatilidad anual está entre 38 % y 46 %») y se estrecha con más datos. El de predicción habla del **valor futuro de la variable** («el precio estará entre 22 y 41 €/MWh») y no se estrecha por tener más datos: refleja la incertidumbre propia del mercado.
     `,
     formula: String.raw`\hat\theta \pm 1{,}96\cdot \text{EE}(\hat\theta)`,
-    seeAlso: ['error_estandar', 'intervalo_prediccion', 'nivel_confianza'],
+    seeAlso: ['error_estandar', 'intervalo_prediccion', 'incertidumbre_parametros'],
     group: 'basicos',
   },
 
@@ -339,9 +329,9 @@ const BASICOS = {
 
       Como el diagnóstico ejecuta muchos contrastes a la vez, es normal que alguno «rechace» por puro azar. Busca patrones coherentes entre varios, no un p-valor aislado.
 
-      No lo confundas con el [[nivel_confianza|nivel de confianza]] de un VaR, que se refiere a la distribución simulada y no a un contraste.
+      No lo confundas con el nivel de una [[intervalo_prediccion|horquilla de predicción]] (el 90 % de la banda P5–P95), que se refiere a la distribución simulada y no a un contraste.
     `,
-    seeAlso: ['p_valor', 'contraste_hipotesis', 'nivel_confianza'],
+    seeAlso: ['p_valor', 'contraste_hipotesis', 'hipotesis_nula'],
     group: 'basicos',
   },
 };
@@ -356,7 +346,7 @@ const SERIES = {
 
       El histórico que cargas es una sola trayectoria: la que ocurrió. Modelizar consiste en encontrar un proceso del que esa trayectoria sea una realización creíble, para después generar miles de futuros alternativos con las mismas propiedades.
 
-      En la app, el proceso de cada variable se construye con cinco decisiones (la [[familia_dinamica|familia dinámica]]): transformación, estacionalidad, ecuación de la media, volatilidad e innovaciones, con saltos opcionales.
+      En la app, el proceso de cada variable se construye por bloques (la [[familia_dinamica|familia dinámica]]): transformación, estacionalidad, media, volatilidad e innovaciones, con saltos opcionales y una [[senda_central|senda central]] que decides tú.
     `,
     seeAlso: ['serie_temporal', 'familia_dinamica', 'trayectoria', 'monte_carlo'],
     group: 'series',
@@ -371,7 +361,7 @@ const SERIES = {
 
       Lo que la distingue de una muestra cualquiera es que el orden importa. El valor de hoy se parece al de ayer, la agitación de esta semana anuncia la de la siguiente, hay patrones por hora y por mes. Los métodos de esta app existen para describir esa estructura: [[autocorrelacion|autocorrelación]], [[agrupamiento_volatilidad|agrupamiento de volatilidad]], [[estacionalidad]].
 
-      Para trabajar con ella necesita una [[frecuencia]] regular, sin fechas duplicadas y con los huecos identificados. De eso se ocupa la pantalla de datos.
+      Para trabajar con ella necesita una [[frecuencia]] regular, sin fechas duplicadas y con los huecos identificados. De eso se ocupa la pantalla Datos.
     `,
     seeAlso: ['frecuencia', 'proceso_estocastico', 'autocorrelacion'],
     group: 'series',
@@ -379,31 +369,46 @@ const SERIES = {
 
   frecuencia: {
     term: 'Frecuencia',
-    aka: ['periodicidad', 'granularidad'],
+    aka: ['periodicidad'],
     short: 'El intervalo entre dos observaciones consecutivas: cuartohoraria, horaria, diaria, laborable, semanal, mensual, trimestral o anual.',
     body: tx`
       La frecuencia es cada cuánto hay un dato. La app distingue ocho: cuartohoraria, horaria, diaria de siete días, diaria de días laborables, semanal, mensual, trimestral y anual. La distinción entre las dos diarias importa: el spot eléctrico o del gas tiene precio todos los días; un futuro solo cotiza de lunes a viernes.
 
-      El proyecto tiene **una** frecuencia, y todas las variables se simulan en ella. Un [[paso]] de simulación es un intervalo de esa frecuencia. Los parámetros de los modelos se expresan por paso y la app los traduce a términos anuales con el número de periodos por año: 8.760 horas, 365 días, 252 sesiones, 52 semanas, 12 meses.
+      El proyecto tiene **una** frecuencia, y todas las variables se simulan en ella. Un [[paso]] de simulación es un intervalo de esa frecuencia. Los parámetros de los modelos se expresan por paso y la app los traduce a términos anuales con el número de periodos por año: 35.040 cuartos de hora, 8.760 horas, 365 días, 252 sesiones, 52 semanas, 12 meses.
 
-      Una serie fina puede agregarse a una frecuencia más gruesa (de horaria a diaria, promediando). Lo contrario no es posible: no hay información para inventar el detalle horario de un dato mensual.
+      Una serie fina puede agregarse a una frecuencia más gruesa (de horaria a diaria, promediando): es el [[remuestreo]]. Lo contrario no es posible: no hay información para inventar el detalle horario de un dato mensual.
     `,
-    seeAlso: ['paso', 'horizonte', 'volatilidad_anualizada'],
+    seeAlso: ['granularidad', 'paso', 'remuestreo', 'volatilidad_anualizada'],
+    group: 'series',
+  },
+
+  granularidad: {
+    term: 'Granularidad',
+    aka: ['resolución temporal', 'paso de tiempo de los datos'],
+    short: 'El tamaño del intervalo entre dos puntos de una serie o de una trayectoria: un cuarto de hora, una hora, un día, un mes.',
+    body: tx`
+      La granularidad es el grano del tiempo: cada cuánto hay un punto. Es otra forma de decir [[frecuencia]], vista desde el resultado: cuando pides 90 puntos, la granularidad dice si son 90 días, 90 horas o 90 cuartos de hora.
+
+      En la app no se elige al pedir las trayectorias. Viene dada por la frecuencia del proyecto, que se fija en la pantalla Datos al llevar todas las series a una frecuencia común. La regla es sencilla: puedes simular a la granularidad de tus datos o a una más gruesa, nunca a una más fina. Con históricos diarios no hay de dónde sacar el [[perfil_horario|perfil horario]].
+
+      Elegirla es una decisión con coste. Una granularidad fina multiplica los puntos (un año son 365 días, 8.760 horas o 35.040 cuartos de hora) y obliga a modelizar más estructura: perfil intradiario, patrón semanal, picos. Usa la más gruesa que conserve lo que necesitas del resultado.
+    `,
+    seeAlso: ['frecuencia', 'paso', 'horizonte', 'remuestreo'],
     group: 'series',
   },
 
   horizonte: {
     term: 'Horizonte',
     aka: ['horizonte de simulación'],
-    short: 'Hasta dónde simulas, medido en pasos de la frecuencia del proyecto: 90 días, 12 meses, 8.760 horas.',
+    short: 'Hasta dónde llegan las trayectorias: el número de puntos por el tamaño de cada paso. 90 puntos diarios son un horizonte de 90 días.',
     body: tx`
-      El horizonte es la longitud de cada [[trayectoria]] simulada. Se fija en [[paso|pasos]]: con frecuencia diaria, 90 pasos son 90 días.
+      El horizonte es la longitud de cada [[trayectoria]] simulada. Se fija en [[paso|pasos]] (el número de puntos $H$): con frecuencia diaria, 90 puntos son 90 días; con frecuencia horaria, 90 días son 2.160 puntos.
 
       Cuanto más lejos, más ancha es la incertidumbre, pero no siempre al mismo ritmo. En un [[paseo_aleatorio|paseo aleatorio]] las bandas se abren sin límite. En un modelo con [[reversion_media|reversión a la media]] se abren al principio y luego se estabilizan.
 
       El horizonte que puedes defender depende de tu histórico. Simular un año con seis meses de datos es extrapolar: el modelo no ha visto un ciclo estacional completo ni un cambio de régimen. Como orientación, procura que el histórico sea varias veces más largo que el horizonte, y recuerda que a horizontes largos pesa más tu hipótesis de [[deriva]] o de curva que la volatilidad estimada.
     `,
-    seeAlso: ['paso', 'frecuencia', 'raiz_tiempo', 'abanico'],
+    seeAlso: ['paso', 'granularidad', 'raiz_tiempo', 'abanico'],
     group: 'series',
   },
 
@@ -416,7 +421,7 @@ const SERIES = {
 
       Todos los parámetros de los modelos están expresados **por paso**: la volatilidad $\sigma$ es la de un paso, la [[deriva]] $c$ es el cambio medio en un paso, la frecuencia de [[salto|saltos]] $\lambda_J$ es el número esperado en un paso. Para que puedas compararlos con cifras que conoces, la app los traduce: [[volatilidad_anualizada|volatilidad anualizada]], deriva anual, saltos por año, [[semivida]] en días.
     `,
-    seeAlso: ['frecuencia', 'horizonte', 'volatilidad_anualizada'],
+    seeAlso: ['frecuencia', 'granularidad', 'horizonte', 'volatilidad_anualizada'],
     group: 'series',
   },
 
@@ -494,7 +499,7 @@ const SERIES = {
 
       Es la propiedad que decide la **ecuación de la media** del modelo. Si el nivel es estacionario, hay un equilibrio al que la serie vuelve y corresponde un modelo con [[reversion_media|reversión a la media]]. Si no lo es, tiene una [[raiz_unitaria|raíz unitaria]] y corresponde un [[paseo_aleatorio|paseo aleatorio]].
 
-      La diferencia para el riesgo es grande. Con reversión, la incertidumbre a largo plazo está acotada. Sin ella, crece sin límite con el [[horizonte]].
+      La diferencia en las trayectorias es grande. Con reversión, la incertidumbre a largo plazo está acotada. Sin ella, crece sin límite con el [[horizonte]].
 
       Se contrasta con dos pruebas de hipótesis opuestas, [[adf|ADF]] y [[kpss|KPSS]], que conviene leer juntas. Antes hay que descontar la [[estacionalidad]] y la [[tendencia]], que también hacen que la media cambie en el tiempo, pero de forma previsible.
     `,
@@ -511,7 +516,7 @@ const SERIES = {
 
       Una serie con raíz unitaria no tiene [[nivel_largo_plazo|nivel de largo plazo]]. Su mejor previsión es el último valor (más la [[deriva]]) y su incertidumbre crece con la raíz del horizonte, sin techo. Sus incrementos, en cambio, sí son [[estacionariedad|estacionarios]], y por eso se modelizan los [[rendimiento_log|rendimientos]].
 
-      La hipótesis nula del [[adf|contraste ADF]] es que hay raíz unitaria. Distinguir $\phi = 1$ de $\phi = 0{,}98$ con unos pocos años de datos es muy difícil, y sin embargo a largo plazo la diferencia es enorme. Cuando los contrastes no deciden, pesa el conocimiento del mercado: un futuro financiero se comporta como raíz unitaria; un spot físico tiende a revertir.
+      La hipótesis nula del [[adf|contraste ADF]] es que hay raíz unitaria. Distinguir $\phi = 1$ de $\phi = 0{,}98$ con unos pocos años de datos es muy difícil, y sin embargo a largo plazo la diferencia es enorme. Cuando los contrastes no deciden, pesa el conocimiento del mercado: la cotización de un [[futuro]] se comporta como raíz unitaria; un [[precio_spot|spot]] físico tiende a revertir.
     `,
     seeAlso: ['paseo_aleatorio', 'estacionariedad', 'adf', 'ar1'],
     group: 'series',
@@ -558,9 +563,9 @@ const SERIES = {
 
       En la app es la opción **ar1** de la ecuación de la media: $u_t = c + \phi\,u_{t-1} + \varepsilon_t$ con $|\phi| \lt 1$. Cada paso conserva una fracción $\phi$ de la desviación anterior. La velocidad se lee con la [[semivida]]: el tiempo que tarda en deshacerse la mitad de una desviación.
 
-      La consecuencia para el riesgo es que la incertidumbre **no crece indefinidamente**. La varianza a $k$ pasos tiende a un techo, $\sigma^2/(1-\phi^2)$, y las bandas del [[abanico]] se aplanan a horizontes largos, al contrario que en un [[paseo_aleatorio|paseo aleatorio]].
+      La consecuencia para las trayectorias es que la incertidumbre **no crece indefinidamente**. La varianza a $k$ pasos tiende a un techo, $\sigma^2/(1-\phi^2)$, y las bandas del [[abanico]] se aplanan a horizontes largos, al contrario que en un [[paseo_aleatorio|paseo aleatorio]].
 
-      Los precios spot de electricidad y gas suelen revertir, a menudo deprisa. El precio de un contrato de futuros concreto, no.
+      Los [[precio_spot|precios spot]] de electricidad y gas suelen revertir, a menudo deprisa. La cotización de un contrato de [[futuro|futuros]] concreto, no.
     `,
     formula: String.raw`\operatorname{Var}(u_{t+k}\mid u_t) = \sigma^2\,\frac{1-\phi^{2k}}{1-\phi^2} \;\xrightarrow[k\to\infty]{}\; \frac{\sigma^2}{1-\phi^2}`,
     seeAlso: ['semivida', 'nivel_largo_plazo', 'ar1', 'ornstein_uhlenbeck', 'estacionariedad'],
@@ -738,11 +743,11 @@ const SERIES = {
     body: tx`
       El perfil horario es el promedio del precio en cada hora del día. En un mercado con mucha fotovoltaica tiene una forma reconocible: precios bajos en las horas centrales, a veces cero o [[precios_negativos|negativos]], y puntas al amanecer y, sobre todo, al anochecer, cuando el sol se va y la demanda sigue.
 
-      Es el componente «hora del día» de la [[estacionalidad]]. En la pantalla de diagnóstico aparece como un gráfico de 24 barras con un contraste que dice si las diferencias entre horas son reales o ruido.
+      Es el componente «hora del día» de la [[estacionalidad]]. En la pestaña Diagnóstico aparece como un gráfico de barras, una por hora, con un contraste que dice si las diferencias entre horas son reales o ruido.
 
-      Importa para cualquier [[funcion_objetivo|función objetivo]] que no sea plana: una planta solar cobra el precio de las horas de sol, no el precio medio. Esa diferencia es el coste de [[perfilado]]. El perfil no es fijo: cambia con la estación y con la potencia renovable instalada, así que un perfil estimado con datos de hace cinco años puede no valer.
+      Importa siempre que lo que te interesa no sea plano: una planta solar cobra el precio de las horas de sol, no el precio medio del día. Unas trayectorias horarias sin perfil no sirven para valorarla. El perfil no es fijo: cambia con la estación y con la potencia renovable instalada, así que un perfil estimado con datos de hace cinco años puede no valer.
     `,
-    seeAlso: ['estacionalidad', 'perfilado', 'base_peak', 'precio_spot'],
+    seeAlso: ['estacionalidad', 'base_peak', 'precio_spot', 'precios_negativos'],
     group: 'series',
   },
 
@@ -751,7 +756,7 @@ const SERIES = {
     aka: ['trend'],
     short: 'Un cambio sostenido del nivel de la serie a lo largo del tiempo, distinto de las oscilaciones alrededor de él.',
     body: tx`
-      Hay dos tipos de tendencia, y confundirlos cambia el riesgo.
+      Hay dos tipos de tendencia, y confundirlos cambia por completo la anchura de las bandas.
 
       La **determinista** es una recta (o una curva) fija alrededor de la cual oscila la serie. Las desviaciones se corrigen, así que la incertidumbre futura está acotada. En la app es la opción de tendencia dentro de la [[estacionalidad]], y tiene sentido combinada con [[reversion_media|reversión a la media]]: la serie revierte hacia una recta en vez de hacia un nivel fijo.
 
@@ -800,7 +805,7 @@ const VOLATILIDAD = {
 
       - Mide dispersión, no dirección. Una volatilidad alta no dice si el precio subirá o bajará.
       - No es constante. En casi todos los mercados hay épocas tranquilas y épocas agitadas ([[agrupamiento_volatilidad|agrupamiento de volatilidad]]). La app ofrece volatilidad constante, [[ewma|EWMA]] y la familia [[garch|GARCH]].
-      - No es el riesgo completo. Dos series con la misma volatilidad pueden tener colas muy distintas.
+      - No lo dice todo. Dos series con la misma volatilidad pueden tener colas muy distintas.
 
       Para comparar entre frecuencias se expresa en términos anuales: la [[volatilidad_anualizada|volatilidad anualizada]].
     `,
@@ -834,8 +839,8 @@ const VOLATILIDAD = {
       La regla es exacta para un [[paseo_aleatorio|paseo aleatorio]] con volatilidad constante. Falla, y puede fallar mucho, en estos casos:
 
       - **Reversión a la media.** Los shocks se deshacen, así que la incertidumbre crece más despacio y acaba tocando techo. La regla la sobrestima.
-      - **Volatilidad variable.** Si hoy la volatilidad está muy por encima de su nivel habitual, la regla aplicada a la de hoy sobrestima el riesgo a un año; si está por debajo, lo subestima. Un [[garch|GARCH]] proyecta la vuelta gradual a la [[volatilidad_largo_plazo|volatilidad de largo plazo]].
-      - **Colas gruesas y saltos.** La regla escala la desviación típica, no los percentiles. Multiplicar un [[var|VaR]] diario por $\sqrt{k}$ solo es correcto con rendimientos normales e independientes.
+      - **Volatilidad variable.** Si hoy la volatilidad está muy por encima de su nivel habitual, la regla aplicada a la de hoy sobrestima la dispersión a un año; si está por debajo, la subestima. Un [[garch|GARCH]] proyecta la vuelta gradual a la [[volatilidad_largo_plazo|volatilidad de largo plazo]].
+      - **Colas gruesas y saltos.** La regla escala la desviación típica, no los percentiles. Multiplicar un percentil diario por $\sqrt{k}$ solo es correcto con rendimientos normales e independientes.
 
       Por eso la app no escala: simula la trayectoria completa paso a paso y mide la dispersión directamente en el horizonte que te interesa.
     `,
@@ -851,7 +856,7 @@ const VOLATILIDAD = {
     body: tx`
       Una serie es heterocedástica cuando el tamaño de sus shocks cambia a lo largo del tiempo. En los mercados lo habitual es la heterocedasticidad **condicional**: la volatilidad de hoy depende de lo ocurrido en los días anteriores. De ahí el nombre ARCH, *autoregressive conditional heteroskedasticity*.
 
-      Ignorarla tiene un coste concreto. Un modelo de volatilidad constante usa el promedio histórico. Si hoy el mercado está agitado, subestima el riesgo inmediato; si está en calma, lo sobrestima. Además, los contrastes clásicos sobre la media pierden fiabilidad.
+      Ignorarla tiene un coste concreto. Un modelo de volatilidad constante usa el promedio histórico. Si hoy el mercado está agitado, las primeras semanas simuladas salen demasiado estrechas; si está en calma, demasiado anchas. Además, los contrastes clásicos sobre la media pierden fiabilidad.
 
       Se detecta con el [[arch_lm|contraste ARCH-LM]] y con el [[ljung_box|Ljung-Box]] sobre los rendimientos al cuadrado, y se modeliza con [[ewma|EWMA]] o [[garch|GARCH]].
     `,
@@ -868,7 +873,7 @@ const VOLATILIDAD = {
 
       La huella estadística es característica: los rendimientos apenas tienen [[autocorrelacion|autocorrelación]] (el signo de mañana es imprevisible), pero sus **cuadrados** sí la tienen (el tamaño de mañana es previsible en parte).
 
-      Tiene dos consecuencias para la simulación. El riesgo de corto plazo depende de en qué régimen estés hoy. Y a horizontes de varias semanas, las rachas hacen que las pérdidas acumuladas tengan [[colas_gruesas|colas más gruesas]] que si la volatilidad fuera constante: los días malos vienen juntos.
+      Tiene dos consecuencias para la simulación. La anchura de las bandas a corto plazo depende de en qué régimen estés hoy. Y a horizontes de varias semanas, las rachas hacen que los cambios acumulados tengan [[colas_gruesas|colas más gruesas]] que si la volatilidad fuera constante: los días grandes vienen juntos.
 
       Es la razón de ser de los modelos [[garch|GARCH]] y [[ewma|EWMA]].
     `,
@@ -1017,7 +1022,7 @@ const VOLATILIDAD = {
 const MODELOS = {
   familia_dinamica: {
     term: 'Familia dinámica',
-    aka: ['las cinco decisiones', 'modelo por bloques'],
+    aka: ['modelo por bloques', 'los bloques del modelo'],
     short: 'El marco común de los modelos de la app: transformación, estacionalidad, media, volatilidad e innovaciones, con saltos opcionales.',
     body: tx`
       En lugar de ofrecer una lista cerrada de modelos con nombre propio, la app los construye todos con las mismas piezas. Cada modelo es la respuesta a cinco preguntas:
@@ -1030,10 +1035,12 @@ const MODELOS = {
 
       Los modelos clásicos son combinaciones concretas: el [[gbm|browniano geométrico]] es logaritmo, paseo aleatorio, volatilidad constante y normal; el de [[schwartz|Schwartz]], lo mismo con reversión. Verlos así ayuda a entender qué supone cada uno y a cambiar una sola pieza cuando los diagnósticos lo piden.
 
-      Aparte queda una sexta decisión que no sale de los datos: hacia dónde apunta el centro de la simulación, la [[deriva]].
+      Aparte queda una decisión que no sale de los datos: hacia dónde apunta el centro de la simulación, la [[senda_central|senda central]] ([[deriva]] histórica, nula, manual o [[anclaje_curva|anclada a una curva]]).
+
+      Dos restricciones de la app: la estacionalidad exige media con reversión, y los saltos exigen volatilidad constante.
     `,
     formula: String.raw`\begin{aligned} x_t &= g(y_t), \quad g = \ln \text{ o identidad} \\ x_t &= s(\tau_t) + u_t \\ u_t &= c + \phi\,u_{t-1} + \varepsilon_t \\ \varepsilon_t &= \sigma_t\,z_t + J_t \end{aligned}`,
-    seeAlso: ['transformacion_log', 'estacionalidad', 'ar1', 'garch', 'innovacion', 'deriva'],
+    seeAlso: ['transformacion_log', 'estacionalidad', 'ar1', 'garch', 'innovacion', 'senda_central'],
     group: 'modelos',
   },
 
@@ -1065,7 +1072,7 @@ const MODELOS = {
 
       En la app es la combinación logaritmo, paseo aleatorio, volatilidad constante e innovaciones normales. Tiene dos parámetros: la deriva y la volatilidad.
 
-      Es un buen punto de partida para precios de **futuros** y un mal modelo para precios **spot** de energía: no tiene [[reversion_media|reversión]], ni [[estacionalidad]], ni [[agrupamiento_volatilidad|rachas de volatilidad]], ni [[colas_gruesas|colas gruesas]]. Úsalo como referencia contra la que comparar modelos más ricos y deja que los diagnósticos te digan qué pieza cambiar.
+      Es un buen punto de partida para precios de [[futuro|futuros]] y un mal modelo para [[precio_spot|precios spot]] de energía: no tiene [[reversion_media|reversión]], ni [[estacionalidad]], ni [[agrupamiento_volatilidad|rachas de volatilidad]], ni [[colas_gruesas|colas gruesas]]. Úsalo como referencia contra la que comparar modelos más ricos y deja que los diagnósticos te digan qué pieza cambiar.
     `,
     formula: String.raw`\ln y_t = \ln y_{t-1} + c + \sigma\,z_t, \qquad z_t \sim \mathcal{N}(0,1)`,
     seeAlso: ['paseo_aleatorio', 'lognormal', 'familia_dinamica', 'raiz_tiempo'],
@@ -1099,10 +1106,10 @@ const MODELOS = {
 
       En la app es logaritmo, media **ar1** y volatilidad constante. El nivel de largo plazo se estima en logaritmos: $e^{\theta}$ es la mediana de equilibrio del precio.
 
-      Es el punto de partida natural para precios spot o de entrega próxima de gas, petróleo o CO₂ cuando los contrastes indican reversión. Sus limitaciones: un solo factor hace que toda la curva de futuros se mueva en bloque y que los precios a plazo lejano apenas tengan volatilidad. Si lo que modelizas es un futuro lejano, que sí se mueve, un [[paseo_aleatorio|paseo aleatorio]] lo describe mejor.
+      Es el punto de partida natural para precios spot o de entrega próxima de gas, petróleo o CO₂ cuando los contrastes indican reversión. Sus limitaciones: con un solo factor, todo shock acaba deshaciéndose, así que el modelo no admite cambios duraderos del nivel de equilibrio. Si lo que modelizas es la cotización de un [[futuro]] lejano, cuyos movimientos sí son permanentes, un [[paseo_aleatorio|paseo aleatorio]] lo describe mejor.
     `,
     formula: String.raw`\ln y_t = \theta + \phi\,(\ln y_{t-1} - \theta) + \sigma\,z_t`,
-    seeAlso: ['ornstein_uhlenbeck', 'reversion_media', 'transformacion_log', 'gbm'],
+    seeAlso: ['ornstein_uhlenbeck', 'reversion_media', 'transformacion_log', 'gbm', 'precio_spot'],
     group: 'modelos',
   },
 
@@ -1133,7 +1140,7 @@ const MODELOS = {
 
       Dos precisiones. Un pico que sube y baja son, para el modelo, un salto hacia arriba seguido de una [[reversion_media|reversión]] rápida; por eso en spot los saltos se combinan con la media **ar1**. Y no todo movimiento grande es un salto: si los movimientos grandes llegan en rachas, lo que hay es [[agrupamiento_volatilidad|agrupamiento de volatilidad]] y lo indicado es un [[garch|GARCH]].
 
-      La app simula los saltos de cada variable por separado: no ocurren a la vez en dos variables salvo por casualidad.
+      Una limitación de la app que debes conocer: los saltos de cada variable se simulan por separado. No ocurren a la vez en dos variables salvo por casualidad, aunque en la realidad un pico del gas arrastre a la electricidad.
     `,
     seeAlso: ['merton', 'colas_gruesas', 'reversion_media', 'precio_spot'],
     group: 'modelos',
@@ -1229,7 +1236,7 @@ const MODELOS = {
 
       La app simula con las estimaciones puntuales. No propaga su incertidumbre. Las bandas que ves reflejan el azar del mercado **dado** el modelo, no la duda sobre el propio modelo, y por tanto la incertidumbre real es algo mayor que la simulada. El efecto es pequeño con históricos largos y apreciable con cortos.
 
-      Cómo tenerla en cuenta: mira los errores estándar en la pantalla del modelo; repite la simulación con los parámetros clave movidos a los extremos de su [[intervalo_confianza|intervalo de confianza]] (por ejemplo, la volatilidad un 20 % mayor) y observa cuánto cambia tu [[var|VaR]]. Los parámetros peor determinados suelen ser la [[deriva]], el [[nivel_largo_plazo|nivel de largo plazo]] y todo lo que describe las colas.
+      Cómo tenerla en cuenta: mira los errores estándar en la pestaña Modelo; repite la generación con los parámetros clave movidos a los extremos de su [[intervalo_confianza|intervalo de confianza]] (por ejemplo, la volatilidad un 20 % mayor) y observa cuánto cambian las bandas. Los parámetros peor determinados suelen ser la [[deriva]], el [[nivel_largo_plazo|nivel de largo plazo]] y todo lo que describe las colas.
     `,
     seeAlso: ['error_estandar', 'riesgo_modelo', 'intervalo_confianza', 'deriva'],
     group: 'modelos',
@@ -1238,18 +1245,18 @@ const MODELOS = {
   riesgo_modelo: {
     term: 'Riesgo de modelo',
     aka: ['model risk'],
-    short: 'El riesgo de que las conclusiones sean erróneas porque el modelo no describe bien la realidad, por muy bien calculado que esté.',
+    short: 'La posibilidad de que las trayectorias engañen porque el modelo no describe bien la realidad, por muy bien calculadas que estén.',
     body: tx`
-      Toda cifra de riesgo es condicional a un modelo. El riesgo de modelo es lo que queda fuera: que la estructura elegida sea inadecuada, que los parámetros estén mal estimados ([[incertidumbre_parametros|incertidumbre de parámetros]]) o que el futuro no se parezca al periodo con el que se calibró.
+      Toda trayectoria simulada es condicional a un modelo. El riesgo de modelo es lo que queda fuera: que la estructura elegida sea inadecuada, que los parámetros estén mal estimados ([[incertidumbre_parametros|incertidumbre de parámetros]]) o que el futuro no se parezca al periodo con el que se calibró.
 
       Lo tercero es lo más grave en energía. Un modelo calibrado con datos de 2015 a 2020 no contenía nada parecido a 2022. Ningún contraste estadístico protege contra un cambio de régimen que no está en la muestra.
 
       No se elimina, pero se gestiona:
 
-      - Compara dos o tres modelos razonables y mira cuánto cambian los resultados. Esa diferencia es una medida honesta de lo que no sabes.
+      - Compara dos o tres modelos razonables y mira cuánto cambian las bandas. Esa diferencia es una medida honesta de lo que no sabes.
       - Valida con [[backtesting]], que mide el comportamiento con datos no usados al calibrar.
-      - Completa la simulación con escenarios de estrés definidos a mano.
-      - Deja constancia de cada decisión. El informe del proyecto existe para eso.
+      - No te quedes solo con lo simulado: pregúntate qué escenario relevante no cabe en tu histórico.
+      - Deja constancia de cada decisión. El informe metodológico existe para eso.
     `,
     seeAlso: ['incertidumbre_parametros', 'sobreajuste', 'backtesting'],
     group: 'modelos',
@@ -1264,13 +1271,13 @@ const MODELOS = {
 
       Con [[paseo_aleatorio|paseo aleatorio]], la senda parte del último dato y avanza con la deriva. Con [[reversion_media|reversión a la media]], la senda es el nivel hacia el que revierte la serie; las trayectorias parten del último dato y convergen hacia ella a la velocidad que marca $\phi$.
 
-      No la confundas con la [[media]] de las trayectorias. Con transformación logarítmica, la senda central marca aproximadamente la **mediana** de la simulación, y la media queda por encima. Si necesitas que sea la media la que coincida con tu curva, elige el anclaje a la media ([[correccion_convexidad|corrección de convexidad]]).
+      No la confundas con la [[media]] de las trayectorias. Con transformación logarítmica, la senda central marca la **mediana** de la simulación (si los shocks son simétricos), y la media queda por encima. Si necesitas que sea la media la que coincida con tu curva, elige el anclaje a la media ([[correccion_convexidad|corrección de convexidad]]).
 
-      También es el valor al que se fija una variable cuando la «congelas» para medir cuánto riesgo aporta.
+      Si el modelo tiene [[salto|saltos]], su efecto medio ya está incluido en la senda central: el componente de saltos que se simula está centrado en cero.
     `,
     formula: String.raw`x_k = m_k + d_k \qquad (m_k:\ \text{senda central},\quad d_k:\ \text{desviación simulada})`,
-    seeAlso: ['deriva', 'anclaje_curva', 'correccion_convexidad', 'mediana', 'sensibilidad'],
-    group: 'modelos',
+    seeAlso: ['deriva', 'anclaje_curva', 'correccion_convexidad', 'mediana', 'abanico'],
+    group: 'simulacion',
   },
 };
 
@@ -1282,7 +1289,7 @@ const DEPENDENCIA = {
     body: tx`
       La correlación de Pearson dice cuánto tienden dos variables a moverse a la vez y en proporción. Vale 1 si se mueven en perfecta proporción directa, $-1$ si lo hacen en sentido contrario y 0 si no hay relación lineal.
 
-      Es la que entra en la fórmula de la [[varianza]] de una suma, y por eso gobierna la diversificación: dos riesgos con correlación 0,9 casi se suman; con correlación $-0{,}5$ se compensan en buena parte.
+      Es la que entra en la fórmula de la [[varianza]] de una suma, y por eso gobierna cuánto se compensan dos variables: con correlación 0,9 sus movimientos casi se suman; con correlación $-0{,}5$ se compensan en buena parte.
 
       Dos advertencias. Unos pocos días extremos pueden dominarla: una sola jornada en la que gas y electricidad se disparan juntos puede subirla varias décimas. Para eso están las correlaciones de rangos, [[correlacion_spearman|Spearman]] y [[correlacion_kendall|Kendall]]. Y solo mide relación lineal: una correlación baja no garantiza independencia ([[correlacion_vs_dependencia|correlación frente a dependencia]]).
 
@@ -1303,11 +1310,9 @@ const DEPENDENCIA = {
       Como solo importa el orden, un día extremo cuenta igual que cualquier otro: no puede dominar el cálculo. Con shocks de [[colas_gruesas|colas gruesas]] es una estimación más estable que Pearson.
 
       Para usarla en una [[copula_gaussiana|cópula gaussiana]] se traduce al parámetro de correlación de la cópula con $\rho = 2\sin(\pi\,\rho_S/6)$. La corrección es pequeña: 0,50 pasa a 0,52.
-
-      También es la medida que usa el gráfico de [[sensibilidad|tornado]] de los resultados.
     `,
     formula: String.raw`\rho = 2\,\sin\!\left(\frac{\pi\,\rho_S}{6}\right)`,
-    seeAlso: ['correlacion_pearson', 'correlacion_kendall', 'copula_gaussiana', 'sensibilidad'],
+    seeAlso: ['correlacion_pearson', 'correlacion_kendall', 'copula_gaussiana', 'matriz_psd'],
     group: 'dependencia',
   },
 
@@ -1334,7 +1339,7 @@ const DEPENDENCIA = {
     body: tx`
       Dos variables son **independientes** si conocer una no dice nada sobre la otra. La correlación es solo un resumen de la dependencia: mide su parte lineal (Pearson) o monótona (Spearman, Kendall).
 
-      De ahí salen dos avisos. Correlación cero no implica independencia: la volatilidad de dos mercados puede subir a la vez aunque el signo de sus movimientos no tenga relación. Y la misma correlación es compatible con estructuras muy diferentes. Dos mercados con correlación 0,5 pueden moverse juntos de forma parecida todos los días, o apenas tener relación en días normales y desplomarse juntos en las crisis. Para tu riesgo no es lo mismo.
+      De ahí salen dos avisos. Correlación cero no implica independencia: la volatilidad de dos mercados puede subir a la vez aunque el signo de sus movimientos no tenga relación. Y la misma correlación es compatible con estructuras muy diferentes. Dos mercados con correlación 0,5 pueden moverse juntos de forma parecida todos los días, o apenas tener relación en días normales y dispararse juntos en las crisis. Las trayectorias conjuntas que salen de un caso y del otro no se parecen.
 
       Esa diferencia es la [[dependencia_colas|dependencia en colas]], y la estructura completa de la dependencia es la [[copula|cópula]]. En la app eliges ambas cosas por separado: la matriz de correlación fija la intensidad media y el tipo de cópula, lo que ocurre en los extremos.
     `,
@@ -1372,7 +1377,7 @@ const DEPENDENCIA = {
 
       - [[copula_gaussiana|Gaussiana]]: la de una normal multivariante. Sin dependencia en los extremos.
       - [[copula_t|t de Student]]: añade [[dependencia_colas|dependencia en colas]].
-      - Remuestreo histórico conjunto: no supone ninguna forma; reutiliza las fechas del pasado.
+      - Remuestreo histórico conjunto: no supone ninguna forma; reutiliza fechas completas del pasado ([[bootstrap]]).
     `,
     formula: String.raw`F(x_1,\dots,x_d) = C\big(F_1(x_1),\dots,F_d(x_d)\big)`,
     seeAlso: ['copula_gaussiana', 'copula_t', 'dependencia_colas', 'correlacion_vs_dependencia'],
@@ -1388,7 +1393,7 @@ const DEPENDENCIA = {
 
       Su único parámetro es la matriz de correlación, lo que la hace fácil de estimar y de explicar.
 
-      Su debilidad está en los extremos: **no tiene [[dependencia_colas|dependencia en colas]]**. Con cualquier correlación menor que 1, cuanto más extremo es el movimiento de una variable, menos probable es que la otra la acompañe con un movimiento igual de extremo. En las crisis reales ocurre lo contrario: todo cae o sube a la vez. Si tu riesgo depende de que varias variables se muevan mal al mismo tiempo, la cópula gaussiana lo subestima y conviene comparar con la [[copula_t|cópula t]].
+      Su debilidad está en los extremos: **no tiene [[dependencia_colas|dependencia en colas]]**. Con cualquier correlación menor que 1, cuanto más extremo es el movimiento de una variable, menos probable es que la otra la acompañe con un movimiento igual de extremo. En las crisis reales ocurre lo contrario: todo cae o sube a la vez. Si lo que vas a hacer con las trayectorias depende de que varias variables se muevan mucho al mismo tiempo, la cópula gaussiana genera esos episodios con menos frecuencia de la real y conviene comparar con la [[copula_t|cópula t]].
     `,
     formula: String.raw`g \sim \mathcal{N}(0, R), \qquad u_j = \Phi(g_j), \qquad z_j = Q_j(u_j)`,
     seeAlso: ['copula', 'copula_t', 'dependencia_colas', 'cholesky'],
@@ -1420,9 +1425,9 @@ const DEPENDENCIA = {
     body: tx`
       La dependencia en colas responde a esta pregunta: si una variable tiene uno de sus peores días, ¿qué probabilidad hay de que la otra también lo tenga? El coeficiente teórico es el límite de esa probabilidad cuando «peor» se hace cada vez más extremo.
 
-      Es lo que distingue una cartera diversificada de verdad de otra que solo lo parece en días normales. La [[copula_gaussiana|cópula gaussiana]] tiene coeficiente cero; la [[copula_t|cópula t]], positivo.
+      Es lo que distingue dos variables que se compensan de verdad de dos que solo lo parecen en días normales. La [[copula_gaussiana|cópula gaussiana]] tiene coeficiente cero; la [[copula_t|cópula t]], positivo e igual en las dos colas.
 
-      La app la mide de forma empírica al 5 %: de las veces que una variable estuvo en su 5 % peor, en qué fracción lo estuvo también la otra. Y lo compara con lo que daría una cópula gaussiana con la misma correlación. Con independencia sale 0,05; con una gaussiana de correlación 0,5, 0,24. Si observas 0,40, tus variables se acompañan en los extremos más de lo que la gaussiana reproduce.
+      La app la mide de forma empírica al 5 %, por separado en cada cola: de las veces que el shock de una variable estuvo en su 5 % más bajo, en qué fracción lo estuvo también el de la otra (cola inferior), y lo mismo con el 5 % más alto (cola superior). Y lo compara con lo que daría una cópula gaussiana con la misma correlación. Con independencia sale 0,05; con una gaussiana de correlación 0,5, 0,24. Si observas 0,40, tus variables se acompañan en los extremos más de lo que la gaussiana reproduce.
 
       Es una estimación ruidosa, porque se apoya en pocas observaciones: con 1.000 datos, solo 50 están en la cola. Diferencias pequeñas respecto al valor gaussiano no significan nada.
     `,
@@ -1438,7 +1443,7 @@ const DEPENDENCIA = {
     body: tx`
       No cualquier tabla de números entre $-1$ y 1 es una matriz de correlación posible. Las correlaciones se condicionan entre sí. Si A y B tienen correlación 0,9, y A y C también, entonces B y C no pueden tener $-0{,}9$: dos cosas que se parecen mucho a una tercera no pueden ser opuestas entre sí.
 
-      La condición exacta es que la matriz sea **semidefinida positiva**: simétrica, con unos en la diagonal y sin autovalores negativos. Equivale a que ninguna cartera formada con esas variables tenga varianza negativa. Sin esa propiedad no existe la [[cholesky|descomposición de Cholesky]] y no se puede simular.
+      La condición exacta es que la matriz sea **semidefinida positiva**: simétrica, con unos en la diagonal y sin autovalores negativos. Equivale a que ninguna combinación de esas variables tenga varianza negativa. Sin esa propiedad no existe la [[cholesky|descomposición de Cholesky]] y no se puede simular.
 
       Una matriz de Pearson estimada con las mismas fechas para todas las parejas siempre la cumple. Puede dejar de cumplirla cuando editas correlaciones a mano, cuando cada pareja se estima con un tramo distinto de datos o cuando se convierten correlaciones de rangos (Spearman, Kendall) al parámetro de la cópula.
 
@@ -1470,18 +1475,18 @@ const SIMULACION = {
   monte_carlo: {
     term: 'Simulación de Monte Carlo',
     aka: ['Monte Carlo', 'simulación estocástica'],
-    short: 'Método que genera miles de futuros posibles al azar, según un modelo, y mide el riesgo contando qué ocurre en ellos.',
+    short: 'Método que genera al azar, según un modelo, muchos futuros posibles y estudia qué ocurre en ellos.',
     body: tx`
-      Cuando una magnitud depende de varias variables inciertas, correlacionadas y a lo largo de muchos pasos, casi nunca existe una fórmula para su distribución. Monte Carlo evita la fórmula: sortea miles de [[trayectoria|trayectorias]] de las variables, calcula tu [[funcion_objetivo|función objetivo]] en cada una y estudia la colección de resultados.
+      Cuando una magnitud depende de varias variables inciertas, correlacionadas y a lo largo de muchos pasos, casi nunca existe una fórmula para su distribución. Monte Carlo evita la fórmula: sortea miles de [[trayectoria|trayectorias]] de las variables y deja que cualquier cálculo posterior se haga sobre ellas, trayectoria a trayectoria.
 
-      Sus ventajas: admite cualquier modelo y cualquier fórmula, por complicada que sea, y da la distribución completa, no solo una media y una desviación.
+      Eso es lo que entrega esta app: las trayectorias. Sus ventajas: admite cualquier modelo, por rico que sea, y cualquier cálculo que quieras hacer después con las cifras (el precio medio de un trimestre, el ingreso de una planta, el coste de un contrato), y da la distribución completa, no solo una media y una desviación.
 
       Sus dos límites:
 
-      - El resultado es una estimación con [[error_monte_carlo|error de muestreo]], que disminuye con el número de trayectorias. La app lo mide y lo muestra.
+      - Todo lo que midas sobre las trayectorias es una estimación con [[error_monte_carlo|error de muestreo]], que disminuye con el número de trayectorias.
       - La simulación es fiel al modelo, no a la realidad. Si el modelo ignora algo, ninguna cantidad de trayectorias lo arregla. Eso es [[riesgo_modelo|riesgo de modelo]].
     `,
-    seeAlso: ['trayectoria', 'semilla', 'error_monte_carlo', 'convergencia', 'funcion_objetivo'],
+    seeAlso: ['trayectoria', 'semilla', 'error_monte_carlo', 'convergencia', 'riesgo_modelo'],
     group: 'simulacion',
   },
 
@@ -1490,9 +1495,9 @@ const SIMULACION = {
     aka: ['escenario', 'senda simulada', 'path'],
     short: 'Un futuro posible completo: la evolución simulada de todas las variables, paso a paso, hasta el horizonte.',
     body: tx`
-      Cada trayectoria es una historia coherente de principio a fin. En ella, todas las variables evolucionan a la vez, con sus correlaciones, y la [[funcion_objetivo|función objetivo]] toma un valor concreto. Una simulación típica genera entre 5.000 y 50.000.
+      Cada trayectoria es una historia coherente de principio a fin. En ella, todas las variables evolucionan a la vez, con su [[copula|dependencia]]: en el paso 37 de la trayectoria 212, el gas, la electricidad y el CO₂ tienen cada uno un valor, y esos valores van juntos. Por eso las salidas llevan siempre el número de trayectoria: no mezcles el gas de una con la electricidad de otra.
 
-      Ninguna trayectoria es una previsión. Lo que tiene valor es el conjunto: qué fracción de ellas acaba en pérdida, cuánto vale el peor 5 %.
+      Ninguna trayectoria es una previsión. Lo que tiene valor es el conjunto: qué fracción de ellas supera un precio, cuánto vale el 5 % más bajo. Una petición típica tiene entre 1.000 y 10.000 trayectorias.
 
       En los gráficos de [[abanico|abanico]] verás unas pocas dibujadas sobre las bandas. Sirven para recordar que una trayectoria real es irregular, sube y baja, y **no** sigue la línea de un percentil: la banda del P95 no es un escenario, es el borde que en cada paso solo supera el 5 % de las trayectorias, y no son siempre las mismas.
     `,
@@ -1507,11 +1512,13 @@ const SIMULACION = {
     body: tx`
       Los números «aleatorios» de un ordenador salen de una fórmula que parte de un número inicial, la semilla. Misma semilla y misma configuración producen exactamente las mismas [[trayectoria|trayectorias]].
 
-      Eso es deliberado y útil. Permite **reproducir** un resultado meses después y **comparar** dos configuraciones con los mismos sorteos: si cambias un parámetro y mantienes la semilla, la diferencia en el resultado se debe al parámetro, no al azar. La descomposición del riesgo por variables se apoya en esto.
+      Eso es deliberado y útil. Permite **reproducir** un resultado meses después ([[reproducibilidad]]) y **comparar** dos configuraciones con los mismos sorteos: si cambias un parámetro y mantienes la semilla, la diferencia en el resultado se debe al parámetro, no al azar.
 
-      Cambiar la semilla sirve para lo contrario: ver cuánto varía el resultado solo por azar. Si el [[var|VaR]] pasa de 1,82 a 1,95 M€ al cambiarla, esa diferencia es [[error_monte_carlo|error de Monte Carlo]] y la solución es simular más trayectorias, no buscar la semilla que da el número que prefieres.
+      Cambiar la semilla sirve para lo contrario: ver cuánto varía el resultado solo por azar. Si el P5 del precio a 90 días pasa de 24,1 a 24,9 €/MWh al cambiarla, esa diferencia es [[error_monte_carlo|error de Monte Carlo]] y la solución es pedir más trayectorias, no buscar la semilla que da el número que prefieres.
+
+      En la app la semilla es un entero que forma parte de la [[receta]], junto con el [[philox|generador]] que la usa.
     `,
-    seeAlso: ['monte_carlo', 'error_monte_carlo', 'convergencia'],
+    seeAlso: ['philox', 'reproducibilidad', 'error_monte_carlo', 'receta'],
     group: 'simulacion',
   },
 
@@ -1520,13 +1527,13 @@ const SIMULACION = {
     aka: ['error de simulación', 'error de muestreo'],
     short: 'La imprecisión de un resultado por haber simulado un número finito de trayectorias. Se reduce con la raíz del número de trayectorias.',
     body: tx`
-      Una simulación con $N$ trayectorias es una muestra, y sus resultados tienen [[error_estandar|error estándar]]. Para la media es $s/\sqrt{N}$, con $s$ la desviación típica de los resultados. Si el margen simulado tiene una desviación de 400.000 € y usas 5.000 trayectorias, la media tiene un error de unos 5.700 €.
+      Una simulación con $N$ trayectorias es una muestra, y sus resultados tienen [[error_estandar|error estándar]]. Para la media es $s/\sqrt{N}$, con $s$ la desviación típica de los resultados. Si el precio simulado a 90 días tiene una desviación típica de 12 €/MWh y usas 5.000 trayectorias, su media tiene un error de unos 0,17 €/MWh.
 
       La raíz cuadrada manda: para reducir el error a la mitad hay que **cuadruplicar** las trayectorias.
 
-      Los percentiles de las colas convergen más despacio que la media, porque se apoyan en pocas trayectorias. Con 5.000 trayectorias, el [[cvar|CVaR]] al 99 % es el promedio de solo 50. Como orientación, con resultados de forma normal, el error del P1 es casi cuatro veces el de la media, y con colas gruesas, más.
+      Los percentiles de las colas convergen más despacio que la media, porque se apoyan en pocas trayectorias. Con 5.000 trayectorias, por debajo del P1 solo quedan 50. Como orientación, con resultados de forma normal, el error del P5 es el doble del de la media y el del P1, casi cuatro veces; con colas gruesas, más.
 
-      Este error es el único que se arregla con más cálculo. No lo confundas con la [[incertidumbre_parametros|incertidumbre de los parámetros]] ni con el [[riesgo_modelo|riesgo de modelo]], que no disminuyen por muchas trayectorias que simules: no tiene sentido afinar el VaR al tercer decimal si la volatilidad de entrada tiene un error del 10 %.
+      Este error es el único que se arregla con más cálculo. No lo confundas con la [[incertidumbre_parametros|incertidumbre de los parámetros]] ni con el [[riesgo_modelo|riesgo de modelo]], que no disminuyen por muchas trayectorias que simules: no tiene sentido afinar un percentil al tercer decimal si la volatilidad de entrada tiene un error del 10 %.
     `,
     formula: String.raw`\text{EE}(\bar x) = \frac{s}{\sqrt{N}}, \qquad \text{EE}(\hat q_p) \approx \frac{\sqrt{p\,(1-p)/N}}{f(q_p)}`,
     seeAlso: ['convergencia', 'semilla', 'error_estandar', 'monte_carlo'],
@@ -1536,13 +1543,13 @@ const SIMULACION = {
   convergencia: {
     term: 'Convergencia',
     aka: ['estabilidad de la simulación'],
-    short: 'La estabilización de los resultados a medida que aumenta el número de trayectorias. Si la cifra aún se mueve, faltan trayectorias.',
+    short: 'La estabilización de un resultado a medida que aumenta el número de trayectorias. Si la cifra aún se mueve, faltan trayectorias.',
     body: tx`
-      El gráfico de convergencia muestra cómo cambia una estimación (la media, el [[var|VaR]], el [[cvar|CVaR]]) según se van acumulando trayectorias. Al principio oscila mucho; después se asienta.
+      Una estimación hecha con trayectorias (una media, un percentil) cambia según se van acumulando. Al principio oscila mucho; después se asienta. Eso es converger, y lo hace al ritmo de $1/\sqrt{N}$ que marca el [[error_monte_carlo|error de Monte Carlo]].
 
-      La lectura es sencilla. Si en el último tercio del gráfico la línea es plana, con oscilaciones mucho menores que la precisión que necesitas, el número de trayectorias basta. Si sigue derivando o serpenteando, hay que aumentarlo.
+      Hay una prueba sencilla. Genera dos veces con [[semilla|semillas]] distintas y compara la cifra que te importa. Si la diferencia es mucho menor que la precisión que necesitas, el número de trayectorias basta. Si no, auméntalo: cuadruplicarlo reduce la diferencia a la mitad.
 
-      La media converge pronto. El VaR al 99 % y el CVaR tardan bastante más. Exige convergencia a la métrica que vayas a usar para decidir, no a la más fácil.
+      La media y la mediana convergen pronto. Los percentiles extremos (P1, P99) tardan bastante más. Exige convergencia a la cifra que vayas a usar, no a la más fácil.
     `,
     seeAlso: ['error_monte_carlo', 'monte_carlo', 'semilla'],
     group: 'simulacion',
@@ -1557,7 +1564,7 @@ const SIMULACION = {
 
       La forma del abanico describe el modelo. Bandas que se abren sin parar: [[paseo_aleatorio|paseo aleatorio]]. Bandas que se abren y luego quedan paralelas: [[reversion_media|reversión a la media]]. Bandas más anchas hacia arriba: escala logarítmica o saltos positivos. Ondulación regular: [[estacionalidad]].
 
-      Una advertencia sobre su lectura. Las bandas se calculan **paso a paso**. Dicen dónde está la variable en una fecha dada, no cómo se comporta su promedio a lo largo del horizonte. El precio medio del trimestre tiene mucha menos dispersión que el precio de un día concreto, porque los días altos y bajos se compensan. Para el riesgo de un agregado, define una [[funcion_objetivo|función objetivo]] y mira su distribución; no lo deduzcas del abanico.
+      Una advertencia sobre su lectura. Las bandas se calculan **paso a paso**. Dicen dónde está la variable en una fecha dada, no cómo se comporta su promedio a lo largo del horizonte. El precio medio del trimestre tiene mucha menos dispersión que el precio de un día concreto, porque los días altos y bajos se compensan. Para la incertidumbre de un agregado, calcúlalo trayectoria a trayectoria con los datos exportados y mira su distribución; no lo deduzcas del abanico.
     `,
     seeAlso: ['percentil', 'trayectoria', 'intervalo_prediccion', 'senda_central'],
     group: 'simulacion',
@@ -1565,12 +1572,14 @@ const SIMULACION = {
 
   bootstrap: {
     term: 'Bootstrap',
-    aka: ['remuestreo', 'remuestreo con reposición'],
+    aka: ['remuestreo con reposición', 'resampling'],
     short: 'Técnica que genera muestras nuevas sorteando, con reposición, entre los datos observados, sin suponer ninguna distribución.',
     body: tx`
       El bootstrap trata los datos observados como si fueran la población completa. Para generar un valor nuevo, elige uno de los observados al azar. Como se sortea con reposición, un mismo dato puede salir varias veces.
 
-      Se usa para dos cosas. Para medir la precisión de un estadístico cuando no hay fórmula para su error. Y para simular sin imponer una distribución: en la app, las innovaciones [[distribucion_empirica|empíricas]] son un bootstrap de los [[residuo_estandarizado|residuos estandarizados]], y el modo de dependencia «histórico» es un bootstrap de fechas completas.
+      Se usa para dos cosas. Para medir la precisión de un estadístico cuando no hay fórmula para su error. Y para simular sin imponer una distribución: en la app, las innovaciones [[distribucion_empirica|empíricas]] son un bootstrap de los [[residuo_estandarizado|residuos estandarizados]], y el modo de dependencia «remuestreo histórico conjunto» es un bootstrap de fechas completas.
+
+      No lo confundas con el [[remuestreo]] de una serie a otra frecuencia, que comparte palabra en español y no tiene nada que ver.
 
       El bootstrap simple supone que los datos son independientes entre sí. Si queda dependencia temporal, hay que remuestrear por tramos: el [[bootstrap_bloques|bootstrap por bloques]].
     `,
@@ -1620,190 +1629,10 @@ const SIMULACION = {
 
       El bootstrap por bloques sortea un punto de inicio y toma de ahí un tramo de varias fechas consecutivas; luego sortea otro tramo, y así hasta cubrir el horizonte. Dentro de cada bloque se conserva la secuencia real.
 
-      En la app es el parámetro **longitud de bloque** del modo de dependencia «histórico». Con longitud 1 se sortean fechas sueltas. Auméntala si los [[residuo_estandarizado|residuos estandarizados]] muestran dependencia temporal que el modelo no ha eliminado. El coste: cuanto más largos los bloques, menos bloques distintos hay en el histórico y menos variedad tienen los escenarios.
+      En la app es el parámetro **longitud de bloque** del modo de dependencia «remuestreo histórico conjunto». Con longitud 1 se sortean fechas sueltas. Con longitud $L$ mayor, en cada paso se continúa con la fecha siguiente del histórico salvo que, con probabilidad $1/L$, se salte a una fecha nueva al azar: los bloques tienen longitud variable y duran $L$ pasos de media (es el llamado *bootstrap estacionario*). Auméntala si los [[residuo_estandarizado|residuos estandarizados]] muestran dependencia temporal que el modelo no ha eliminado. El coste: cuanto más largos los bloques, menos bloques distintos hay en el histórico y menos variedad tienen los escenarios.
     `,
     seeAlso: ['bootstrap', 'simulacion_historica', 'autocorrelacion'],
     group: 'simulacion',
-  },
-
-  funcion_objetivo: {
-    term: 'Función objetivo',
-    aka: ['magnitud de interés', 'métrica de negocio', 'función de resultado'],
-    short: 'La magnitud que te importa de verdad (un margen, un coste, un ingreso), escrita como fórmula de las variables simuladas.',
-    body: tx`
-      Las variables de mercado son el medio; la función objetivo es el fin. Es la fórmula que traduce precios en lo que afecta a tu cuenta de resultados: el margen de una central, el coste de aprovisionamiento de un trimestre, el ingreso de una planta solar.
-
-      La escribes con los símbolos de tus variables y constantes. La app la evalúa en cada [[trayectoria]] y obtiene un valor por trayectoria; el conjunto de esos valores es la [[distribucion|distribución]] sobre la que se miden el [[var|VaR]], el [[cvar|CVaR]] y las probabilidades.
-
-      Un ejemplo: el margen de un ciclo combinado con el [[spark_spread|clean spark spread]]. Si $P$ es el precio de la electricidad, $G$ el del gas y $C$ el del CO₂, el margen por paso es $(P - G/0{,}55 - 0{,}37\cdot C)$ por la energía producida, y la función objetivo es su suma en el horizonte.
-
-      Tres cosas definen una función además de la fórmula: cómo se [[agregacion|agrega]] en el tiempo, cuál es su [[cola_mala|cola mala]] y contra qué [[referencia_perdida|referencia]] se miden las pérdidas.
-    `,
-    seeAlso: ['agregacion', 'cola_mala', 'referencia_perdida', 'var', 'spark_spread'],
-    group: 'simulacion',
-  },
-
-  agregacion: {
-    term: 'Agregación temporal',
-    aka: ['suma, media, final, máximo, mínimo'],
-    short: 'La forma de resumir en un solo número por trayectoria una fórmula que da un valor en cada paso: suma, media, valor final, máximo o mínimo.',
-    body: tx`
-      Una fórmula con variables de mercado produce un valor en cada paso de cada trayectoria. Para medir el riesgo hace falta **un número por trayectoria**, y la agregación dice cómo obtenerlo:
-
-      - **Suma**: magnitudes que se acumulan, como un margen o un coste total del periodo.
-      - **Media**: precios medios, como el precio medio del trimestre.
-      - **Final**: el valor en el último paso, como el precio al vencimiento.
-      - **Inicial**: el valor en el primer paso.
-      - **Máximo** y **mínimo**: el peor o el mejor momento del periodo.
-
-      La elección cambia el riesgo más de lo que parece. Sumar o promediar compensa los pasos buenos con los malos: el precio medio de 90 días es mucho menos incierto que el precio de un día cualquiera. Cuánto se compensan depende del modelo. Con [[reversion_media|reversión]] rápida, mucho; con [[paseo_aleatorio|paseo aleatorio]], poco, porque un shock temprano afecta a todos los pasos posteriores.
-    `,
-    seeAlso: ['funcion_objetivo', 'abanico', 'horizonte'],
-    group: 'simulacion',
-  },
-};
-
-const RIESGO = {
-  var: {
-    term: 'Valor en riesgo (VaR)',
-    aka: ['VaR', 'value at risk', 'margen en riesgo', 'earnings at risk'],
-    short: 'La pérdida que solo se supera en un pequeño porcentaje de los escenarios. El VaR al 95 % se supera en 1 de cada 20.',
-    body: tx`
-      El VaR responde a una pregunta concreta: ¿cuánto puedo llegar a perder, como mucho, salvo en los escenarios más raros? El VaR al 95 % es la pérdida que solo se supera en el 5 % de las [[trayectoria|trayectorias]]; el VaR al 99 %, en el 1 %.
-
-      Técnicamente es un [[percentil]] de la distribución de tu [[funcion_objetivo|función objetivo]], expresado como pérdida respecto a una [[referencia_perdida|referencia]]. Si el margen esperado es 5,0 M€ y su percentil 5 es 3,2 M€, el VaR al 95 % respecto a la media es 1,8 M€. Cuando la magnitud es un margen o un beneficio a lo largo de un periodo, en las empresas se le llama a menudo margen en riesgo o *earnings at risk*.
-
-      Siempre va acompañado de tres datos sin los cuales no significa nada: el [[nivel_confianza|nivel de confianza]], el [[horizonte]] y la referencia.
-
-      Su limitación principal: marca dónde empieza la cola, pero no dice nada de lo que hay dentro. Dos posiciones con el mismo VaR pueden tener pérdidas extremas muy distintas. Para eso está el [[cvar|CVaR]]. Tampoco es el peor caso: por definición, se supera una vez de cada veinte.
-    `,
-    formula: String.raw`\text{VaR}_{95\,\%} = \text{referencia} - q_{5\,\%} \quad \text{(si más es mejor)}`,
-    seeAlso: ['cvar', 'nivel_confianza', 'referencia_perdida', 'cola_mala', 'percentil'],
-    group: 'riesgo',
-  },
-
-  cvar: {
-    term: 'CVaR',
-    aka: ['expected shortfall', 'VaR condicional', 'pérdida esperada en la cola', 'ES'],
-    short: 'La pérdida media en los escenarios que superan el VaR: lo que pierdes, de media, cuando las cosas van realmente mal.',
-    body: tx`
-      El CVaR al 95 % es el promedio de las pérdidas en el 5 % peor de los escenarios. Si el [[var|VaR]] dice dónde empieza la cola, el CVaR dice cuánto pesa.
-
-      Siguiendo el ejemplo: si el margen medio es 5,0 M€, su percentil 5 es 3,2 M€ y la media de los escenarios por debajo de ese percentil es 2,6 M€, el VaR al 95 % es 1,8 M€ y el CVaR al 95 %, 2,4 M€. El CVaR es siempre igual o mayor que el VaR del mismo nivel.
-
-      La distancia entre los dos es informativa. Si el CVaR apenas supera al VaR, la cola es corta. Si lo supera con holgura, hay escenarios mucho peores más allá del VaR: [[colas_gruesas|colas gruesas]], [[salto|saltos]] o no linealidades en tu función.
-
-      Tiene además una propiedad que el VaR no garantiza: el CVaR de una cartera nunca es mayor que la suma de los CVaR de sus partes. Diversificar no lo empeora nunca.
-
-      Su coste es estadístico: se apoya en muy pocas trayectorias y necesita más simulación para ser estable ([[error_monte_carlo|error de Monte Carlo]]).
-    `,
-    formula: String.raw`\text{CVaR}_{95\,\%} = \text{referencia} - \mathbb{E}\big[X \mid X \le q_{5\,\%}\big] \quad \text{(si más es mejor)}`,
-    seeAlso: ['var', 'nivel_confianza', 'colas_gruesas', 'error_monte_carlo'],
-    group: 'riesgo',
-  },
-
-  nivel_confianza: {
-    term: 'Nivel de confianza',
-    aka: ['95 %, 99 %'],
-    short: 'El porcentaje de escenarios que una medida de riesgo deja cubiertos. Un VaR al 95 % deja fuera el 5 % peor.',
-    body: tx`
-      El nivel de confianza fija cuánta cola miras. Al 95 %, el [[var|VaR]] es la pérdida que no se supera en 95 de cada 100 escenarios; al 99 %, en 99 de cada 100.
-
-      No hay un nivel correcto. Depende del uso:
-
-      - El **90 % o 95 %** describen años malos pero verosímiles. Son útiles para presupuestos y límites operativos, y se estiman bien.
-      - El **99 %** describe sucesos raros. Es propio de análisis de solvencia. Exige más trayectorias y, sobre todo, depende mucho más de las hipótesis sobre las colas (normal o t, saltos, cópula), que son justo lo que peor se conoce.
-
-      La app calcula el 95 % y el 99 % por defecto. Si las dos cifras cuentan historias muy distintas, la cola de tu distribución es pesada y merece que la mires con detalle.
-
-      No lo confundas con el [[nivel_significacion|nivel de significación]] de un contraste estadístico ni con el [[intervalo_confianza|intervalo de confianza]] de un parámetro.
-    `,
-    seeAlso: ['var', 'cvar', 'intervalo_prediccion', 'nivel_significacion'],
-    group: 'riesgo',
-  },
-
-  intervalo_prediccion: {
-    term: 'Intervalo de predicción',
-    aka: ['horquilla', 'banda de predicción', 'rango de escenarios'],
-    short: 'El rango entre dos percentiles que contiene un porcentaje dado de los escenarios: «en el 90 % de los casos, entre A y B».',
-    body: tx`
-      Una horquilla es la forma más directa de comunicar incertidumbre. La del 90 % va del [[percentil]] 5 al 95; la del 95 %, del 2,5 al 97,5; la del 99 %, del 0,5 al 99,5. Se lee tal cual: «en el 90 % de los escenarios simulados, el margen del trimestre queda entre 3,2 y 6,9 M€».
-
-      Es una afirmación sobre el **valor futuro de la variable**, condicionada al modelo. No es un [[intervalo_confianza|intervalo de confianza]], que habla de la precisión de una estimación.
-
-      Tres cosas que recordar. La horquilla es central: deja la misma probabilidad fuera por cada lado, aunque a ti solo te preocupe uno. Fuera de ella sigue habiendo escenarios: uno de cada diez con la del 90 %. Y su anchura es tan fiable como el modelo: el [[backtesting]] comprueba si, en el pasado, las horquillas del 90 % contuvieron de verdad el 90 % de los valores que después se observaron.
-    `,
-    seeAlso: ['percentil', 'intervalo_confianza', 'abanico', 'cobertura'],
-    group: 'riesgo',
-  },
-
-  probabilidad_perdida: {
-    term: 'Probabilidad de pérdida',
-    aka: ['probabilidad de no alcanzar un umbral', 'probabilidad de quedar por debajo'],
-    short: 'La fracción de escenarios en los que el resultado queda por debajo, o por encima, de un umbral que tú fijas.',
-    body: tx`
-      A veces la pregunta no es «cuánto puedo perder» sino «qué probabilidad hay de no llegar». La probabilidad de pérdida es el porcentaje de [[trayectoria|trayectorias]] en las que la función objetivo cruza un umbral: margen negativo, coste por encima del presupuesto, ingreso por debajo de lo necesario para atender la deuda.
-
-      Es el complemento natural del [[var|VaR]]. El VaR fija la probabilidad y devuelve la cifra; aquí fijas la cifra y obtienes la probabilidad. Suele ser más fácil de comunicar: «hay un 12 % de probabilidad de cerrar el año por debajo del presupuesto».
-
-      Su precisión depende de cuántas trayectorias caen al otro lado del umbral. Una probabilidad del 12 % estimada con 5.000 trayectorias tiene un error de medio punto. Una del 0,2 % se apoya en diez trayectorias y es poco más que un orden de magnitud.
-    `,
-    formula: String.raw`\hat p = \frac{\text{trayectorias por debajo del umbral}}{N}, \qquad \text{EE}(\hat p) = \sqrt{\frac{\hat p\,(1-\hat p)}{N}}`,
-    seeAlso: ['var', 'percentil', 'error_monte_carlo', 'referencia_perdida'],
-    group: 'riesgo',
-  },
-
-  sensibilidad: {
-    term: 'Análisis de sensibilidad',
-    aka: ['tornado', 'gráfico de tornado', 'contribución al riesgo'],
-    short: 'Estudio de qué variables de entrada explican la mayor parte de la incertidumbre del resultado.',
-    body: tx`
-      Saber que el margen tiene un VaR de 1,8 M€ es la mitad de la respuesta. La otra mitad es saber de dónde viene, porque eso dice qué cubrir. La app lo mide de dos formas.
-
-      El **tornado** ordena las variables por su [[correlacion_spearman|correlación de rangos]] con el resultado, calculada entre trayectorias. Una barra larga significa que, cuando esa variable sale alta, el resultado tiende a salir alto (o bajo, si la barra es negativa). Es inmediato, pero mide asociación: si dos variables están muy correlacionadas entre sí, las dos mostrarán barras largas aunque solo una afecte de verdad a la fórmula.
-
-      **Congelar una variable** responde a la pregunta causal. Se repite la simulación con esa variable fijada en su [[senda_central|senda central]] y los mismos números aleatorios para el resto, y se mira cuánto bajan la varianza, el [[var|VaR]] y el [[cvar|CVaR]]. Lo que baja es lo que aportaba.
-
-      Las contribuciones no tienen por qué sumar el 100 %. Cuando las variables interactúan o están correlacionadas, parte del riesgo es conjunto y no se puede atribuir a ninguna por separado.
-    `,
-    seeAlso: ['correlacion_spearman', 'senda_central', 'var', 'funcion_objetivo'],
-    group: 'riesgo',
-  },
-
-  referencia_perdida: {
-    term: 'Referencia de la pérdida',
-    aka: ['nivel de referencia', 'pérdida respecto a presupuesto'],
-    short: 'El valor respecto al cual se miden las pérdidas: la media de los escenarios, su mediana o una cifra fija como el presupuesto.',
-    body: tx`
-      Una pérdida siempre es respecto a algo. El [[var|VaR]] y el [[cvar|CVaR]] miden la distancia entre un punto de la cola y un nivel de referencia, y ese nivel lo eliges tú en cada función objetivo:
-
-      - **Media**: la pérdida respecto al resultado esperado. Mide cuánto puede desviarse el resultado de su valor medio.
-      - **Mediana**: la pérdida respecto al escenario típico. Preferible cuando la distribución es muy asimétrica y unos pocos escenarios extremos desplazan la media.
-      - **Una cifra fija**: tu presupuesto, el umbral de rentabilidad o cero. Es la más útil para decidir, porque mide la pérdida frente a un compromiso real.
-
-      El percentil de la cola no cambia con la referencia; cambia la resta. Con un presupuesto de 5,5 M€, una media simulada de 5,0 M€ y un percentil 5 de 3,2 M€, el VaR al 95 % es 1,8 M€ respecto a la media y 2,3 M€ respecto al presupuesto. La segunda cifra incluye que, de partida, esperas quedar medio millón por debajo.
-
-      Al comunicar un VaR, di siempre la referencia.
-    `,
-    seeAlso: ['var', 'cvar', 'cola_mala', 'media', 'mediana'],
-    group: 'riesgo',
-  },
-
-  cola_mala: {
-    term: 'Cola mala',
-    aka: ['sentido de la función', 'más es mejor', 'menos es mejor'],
-    short: 'El lado de la distribución que te perjudica: valores bajos si la función es un margen, valores altos si es un coste.',
-    body: tx`
-      El riesgo está en un solo lado de la distribución, y cuál sea depende de qué mide la función.
-
-      Si **más es mejor** (un margen, un ingreso), la cola mala es la izquierda: los valores bajos. El [[var|VaR]] al 95 % usa el percentil 5 y la pérdida es la referencia menos ese percentil.
-
-      Si **menos es mejor** (un coste, un precio de compra), la cola mala es la derecha: los valores altos. El VaR al 95 % usa el percentil 95 y la pérdida es ese percentil menos la referencia.
-
-      Es un ajuste de cada [[funcion_objetivo|función objetivo]], y equivocarlo no da error: da una cifra de riesgo calculada sobre la cola buena, que parece razonable y no lo es. Compruébalo siempre que crees una función, sobre todo en magnitudes de signo ambiguo. Un coste escrito en negativo es, a efectos de la app, una función donde más es mejor.
-    `,
-    seeAlso: ['var', 'cvar', 'referencia_perdida', 'asimetria'],
-    group: 'riesgo',
   },
 };
 
@@ -1820,7 +1649,7 @@ const VALIDACION = {
       Qué se comprueba:
 
       - La [[cobertura|cobertura]]: si las horquillas del 90 % contuvieron el 90 % de los valores observados.
-      - La frecuencia y el reparto de las excepciones al [[var|VaR]], con los contrastes de [[kupiec|Kupiec]] y [[christoffersen|Christoffersen]].
+      - La frecuencia y el reparto de las **excepciones** (las veces que el valor real cayó fuera de la horquilla), con los contrastes de [[kupiec|Kupiec]] y [[christoffersen|Christoffersen]].
       - La forma completa de las distribuciones previstas, con el histograma [[pit|PIT]].
 
       Que un modelo pase el backtest significa que no hay pruebas de que falle en el periodo examinado. No garantiza el futuro, y con pocas fechas de origen casi cualquier modelo pasa.
@@ -1837,9 +1666,9 @@ const VALIDACION = {
       Si tus horquillas del 90 % están bien calibradas, nueve de cada diez valores reales deben caer dentro. La cobertura empírica es la fracción que de verdad cayó dentro en el [[backtesting|backtest]].
 
       - Cobertura **menor** que la nominal (por ejemplo, 78 % frente a 90 %): las horquillas son demasiado estrechas. El modelo subestima la incertidumbre. Es el fallo peligroso.
-      - Cobertura **mayor** (99 % frente a 90 %): las horquillas son demasiado anchas. El modelo es conservador de más, lo que también cuesta dinero si dimensionas coberturas o límites con él.
+      - Cobertura **mayor** (99 % frente a 90 %): las horquillas son demasiado anchas. El modelo exagera la incertidumbre, y eso también cuesta dinero si tomas decisiones con sus bandas.
 
-      Ten en cuenta el ruido: con 100 fechas de origen, una cobertura observada entre el 84 % y el 96 % es compatible con un 90 % verdadero. El contraste de [[kupiec|Kupiec]] hace esa cuenta con rigor.
+      Ten en cuenta el ruido: con 100 fechas de origen, una cobertura observada entre el 84 % y el 95 % es compatible con un 90 % verdadero. El contraste de [[kupiec|Kupiec]] hace esa cuenta con rigor.
 
       Aquí «cobertura» significa esto, la de un intervalo de predicción. No es la cobertura financiera de una posición con futuros.
     `,
@@ -1850,36 +1679,36 @@ const VALIDACION = {
   kupiec: {
     term: 'Contraste de Kupiec',
     aka: ['test de Kupiec', 'proportion of failures', 'POF', 'cobertura incondicional'],
-    short: 'Contrasta si el número de veces que se superó el VaR en el backtest es compatible con el nivel de confianza del VaR.',
+    short: 'Contrasta si el número de veces que el valor real cayó fuera de la horquilla prevista es compatible con el nivel nominal de la horquilla.',
     body: tx`
-      Un [[var|VaR]] al 95 % debe superarse el 5 % de las veces. El contraste de Kupiec compara el número de **excepciones** observadas en el [[backtesting|backtest]] con el esperado.
+      Una horquilla del 90 % debe dejar fuera el valor real el 10 % de las veces. Cada vez que ocurre es una **excepción**. El contraste de Kupiec compara el número de excepciones observadas en el [[backtesting|backtest]] con el esperado.
 
-      Su [[hipotesis_nula|hipótesis nula]] es que la frecuencia real de excepciones es la nominal. Si el [[p_valor|p-valor]] es menor que 0,05, se rechaza: hay demasiadas excepciones (el modelo subestima el riesgo) o demasiado pocas (lo sobrestima). El contraste no distingue el sentido; míralo en el recuento.
+      Su [[hipotesis_nula|hipótesis nula]] es que la frecuencia real de excepciones es la nominal. Si el [[p_valor|p-valor]] es menor que 0,05, se rechaza: hay demasiadas excepciones (las bandas del modelo son demasiado estrechas) o demasiado pocas (son demasiado anchas). El contraste no distingue el sentido; míralo en el recuento.
 
-      Para hacerse una idea de su tolerancia: con 250 previsiones y un VaR al 95 % se esperan 12 o 13 excepciones, y el contraste no rechaza si hay entre 7 y 19.
+      Para hacerse una idea de su tolerancia: con 250 previsiones y una frecuencia nominal del 5 % se esperan 12 o 13 excepciones, y el contraste no rechaza si hay entre 7 y 19.
 
-      Su debilidad es la potencia. Con pocas previsiones, o al 99 %, donde se esperan muy pocas excepciones, acepta casi cualquier modelo. Y solo cuenta excepciones: no mira si llegan agrupadas, que es lo que añade el contraste de [[christoffersen|Christoffersen]].
+      Su debilidad es la potencia. Con pocas previsiones, o con niveles muy altos, donde se esperan muy pocas excepciones, acepta casi cualquier modelo. Y solo cuenta excepciones: no mira si llegan agrupadas, que es lo que añade el contraste de [[christoffersen|Christoffersen]].
     `,
     formula: String.raw`LR_{\text{uc}} = -2\,\ln\frac{(1-p)^{\,n-x}\,p^{\,x}}{(1-\hat p)^{\,n-x}\,\hat p^{\,x}} \;\sim\; \chi^2_1, \qquad \hat p = \frac{x}{n}`,
-    seeAlso: ['christoffersen', 'backtesting', 'cobertura', 'var'],
+    seeAlso: ['christoffersen', 'backtesting', 'cobertura', 'intervalo_prediccion'],
     group: 'validacion',
   },
 
   christoffersen: {
     term: 'Contraste de Christoffersen',
     aka: ['test de Christoffersen', 'cobertura condicional', 'independencia de excepciones'],
-    short: 'Contrasta si las excepciones al VaR llegan repartidas al azar o agrupadas en rachas, además de comprobar su frecuencia.',
+    short: 'Contrasta si las excepciones del backtest llegan repartidas al azar o agrupadas en rachas, además de comprobar su frecuencia.',
     body: tx`
-      Un buen modelo de riesgo no solo acierta el número de excepciones al [[var|VaR]]: además las reparte al azar. Si tras una excepción es mucho más probable otra al día siguiente, el modelo tarda en reaccionar a los cambios de volatilidad, aunque el total de excepciones cuadre.
+      Un buen modelo no solo acierta el número de excepciones (valores reales fuera de la horquilla prevista): además las reparte al azar. Si tras una excepción es mucho más probable otra en la previsión siguiente, el modelo tarda en reaccionar a los cambios de volatilidad, aunque el total de excepciones cuadre.
 
-      El contraste de Christoffersen mira la secuencia. Su parte de **independencia** tiene como [[hipotesis_nula|hipótesis nula]] que la probabilidad de una excepción hoy no depende de si ayer hubo otra. La versión de **cobertura condicional** junta esta prueba con la de [[kupiec|Kupiec]]: frecuencia correcta e independencia a la vez.
+      El contraste de Christoffersen mira la secuencia. Su parte de **independencia** tiene como [[hipotesis_nula|hipótesis nula]] que la probabilidad de una excepción no depende de si en la previsión anterior hubo otra. La versión de **cobertura condicional** junta esta prueba con la de [[kupiec|Kupiec]]: frecuencia correcta e independencia a la vez.
 
       Rechazar la independencia apunta a un defecto concreto: volatilidad constante donde hay [[agrupamiento_volatilidad|agrupamiento de volatilidad]]. El remedio es un [[garch|GARCH]] o un [[ewma|EWMA]].
 
       Una precaución: si el horizonte del backtest es de varios pasos y las ventanas de previsión se solapan, las excepciones salen agrupadas por construcción y el contraste rechaza sin que el modelo tenga culpa. Solo es interpretable con previsiones que no se solapan.
     `,
     formula: String.raw`LR_{\text{cc}} = LR_{\text{uc}} + LR_{\text{ind}} \;\sim\; \chi^2_2`,
-    seeAlso: ['kupiec', 'backtesting', 'agrupamiento_volatilidad', 'var'],
+    seeAlso: ['kupiec', 'backtesting', 'agrupamiento_volatilidad', 'cobertura'],
     group: 'validacion',
   },
 
@@ -1915,7 +1744,7 @@ const VALIDACION = {
 
       Ese matiz importa porque el ADF tiene **poca potencia**: le cuesta rechazar cuando la reversión es lenta o la muestra es corta. Una serie con [[semivida]] de 200 días observada durante tres años pasará por paseo aleatorio.
 
-      Por eso se lee junto al [[kpss|KPSS]], cuya hipótesis nula es la contraria. La app ajusta el número de retardos de forma automática y aplica el contraste una vez descontada la estacionalidad.
+      Por eso se lee junto al [[kpss|KPSS]], cuya hipótesis nula es la contraria. Y cuidado con las series de [[estacionalidad]] muy marcada: un ciclo diario o anual regular hace que la serie «vuelva» una y otra vez, y el contraste puede rechazar la raíz unitaria por el ciclo y no por una reversión real de las desviaciones.
     `,
     formula: String.raw`\Delta x_t = a + \rho\,x_{t-1} + \sum_{i=1}^{p}\delta_i\,\Delta x_{t-i} + e_t, \qquad H_0:\ \rho = 0`,
     seeAlso: ['kpss', 'raiz_unitaria', 'estacionariedad', 'contraste_hipotesis'],
@@ -2037,10 +1866,419 @@ const VALIDACION = {
   },
 };
 
-// @@MERCADOS@@X
 
-// @@MERCADOS@@
+const SERIES_2 = {
+  remuestreo: {
+    term: 'Remuestreo (cambio de frecuencia)',
+    aka: ['cambio de frecuencia', 'agregación temporal', 'resampling'],
+    short: 'Llevar una serie a una frecuencia más gruesa: de horaria a diaria, de diaria a mensual. Se agrega con la media, el último valor o la suma.',
+    body: tx`
+      Para simular varias variables juntas hacen falta todas en la misma [[frecuencia]]. Si el spot eléctrico es horario y el futuro de gas tiene un cierre por sesión, hay que llevar el spot a diario. Eso es remuestrear: agrupar las observaciones de cada periodo nuevo y resumirlas en una.
+
+      La regla de agregación depende de qué mide la variable:
+
+      - **Media**: precios que representan el periodo entero. La media de las 24 horas de un día es su precio [[base_peak|base]].
+      - **Último valor**: cotizaciones de cierre. El cierre semanal de un [[futuro]] es el del viernes.
+      - **Suma**: cantidades que se acumulan, como una energía o un volumen.
+
+      Solo funciona hacia frecuencias más gruesas, y cambia las propiedades de la serie. Promediar suaviza: desaparece el [[perfil_horario|perfil intradiario]] y baja la [[volatilidad]]. Además introduce una [[autocorrelacion|autocorrelación]] artificial en los incrementos: los cambios entre medias consecutivas de un [[paseo_aleatorio|paseo aleatorio]] tienen una autocorrelación de primer orden de hasta 0,25 que no está en los datos originales. Tomar el último valor no tiene ese efecto.
+
+      Vigila los periodos incompletos del principio y del final: la media de un día con 9 horas no es el precio de ese día.
+    `,
+    seeAlso: ['frecuencia', 'granularidad', 'alineacion_temporal', 'base_peak'],
+    group: 'series',
+  },
+
+  alineacion_temporal: {
+    term: 'Alineación temporal',
+    aka: ['fechas comunes', 'sincronización de series'],
+    short: 'Emparejar las observaciones de varias series instante a instante. La dependencia solo se puede medir en las fechas que todas comparten.',
+    body: tx`
+      Para saber cómo se mueven juntas dos variables necesitas parejas de observaciones del mismo instante. Alinear es quedarse con las fechas en las que todas las series tienen dato.
+
+      En la app, cada variable se calibra con **todo** su histórico. La alineación solo afecta a la dependencia: las correlaciones se estiman con los [[residuo_estandarizado|residuos estandarizados]] de las fechas comunes. Una variable con poco histórico (un contrato que cotiza desde hace seis meses) recorta la muestra de las correlaciones, pero no la calibración de las demás.
+
+      Tres trampas habituales:
+
+      - **Calendarios distintos.** El spot tiene precio los siete días; un futuro, de lunes a viernes. Al juntarlos en frecuencia laborable se pierden los fines de semana del spot.
+      - **Horas de fijación distintas.** Si un precio se fija a mediodía y otro cierra a las 17:00, las noticias de la tarde entran en uno hoy y en el otro mañana. La correlación medida sale más baja que la real.
+      - **Husos y cambio de hora.** La app trabaja con la hora que figura en tu fichero, sin convertirla. Si una serie viene en hora local y otra en UTC, quedan desplazadas una o dos horas y la correlación horaria se destruye. Usa el mismo criterio en todos los ficheros.
+
+      La pantalla Datos muestra cómo se solapan las series en el tiempo para que veas cuánto tramo común hay.
+    `,
+    seeAlso: ['remuestreo', 'frecuencia', 'residuo_estandarizado', 'correlacion_pearson'],
+    group: 'series',
+  },
+};
+
+const MODELOS_2 = {
+  consejero: {
+    term: 'Consejero',
+    aka: ['recomendación de modelo', 'asesor de modelos'],
+    short: 'El sistema de reglas de la app que lee el diagnóstico de una serie y propone un modelo, decisión a decisión y con la evidencia a la vista.',
+    body: tx`
+      El consejero convierte el diagnóstico en una propuesta. Para cada bloque de la [[familia_dinamica|familia dinámica]] (transformación, estacionalidad, media, volatilidad, innovaciones, saltos y senda central) dice qué opción recomienda, por qué y qué resultados lo respaldan: «volatilidad GARCH, porque el [[arch_lm|ARCH-LM]] rechaza con p-valor 0,001 y la volatilidad móvil ha oscilado entre el 25 % y el 90 %».
+
+      Son reglas fijas, no una caja negra: con los mismos datos propone siempre lo mismo, y puedes leer cada regla en su justificación. También ofrece alternativas razonables y avisos, por ejemplo cuando la muestra es corta para un GARCH.
+
+      Tú decides. Puedes aceptar cada bloque o cambiarlo, y conviene hacerlo cuando sabes algo que los datos no dicen: que la serie es la cotización de un [[futuro]], que el periodo incluye una crisis irrepetible, que la regulación ha cambiado. El informe metodológico deja constancia de quién tomó cada decisión: el consejero, tú o el asistente.
+    `,
+    seeAlso: ['familia_dinamica', 'aic', 'bic', 'sobreajuste', 'informe_metodologico'],
+    group: 'modelos',
+  },
+
+  variable_parametrica: {
+    term: 'Variable sin histórico',
+    aka: ['variable por parámetros', 'variable paramétrica', 'variable iid'],
+    short: 'Variable que no se calibra con datos: tú eliges su distribución o su modelo y escribes los parámetros.',
+    body: tx`
+      No todo lo que necesitas simular tiene un histórico utilizable: la disponibilidad de una planta, un volumen, un precio de un mercado nuevo. Para esos casos la app permite definir la variable por parámetros, de dos maneras.
+
+      La primera es una **distribución**: eliges una de las disponibles (normal, lognormal, triangular, PERT, Bernoulli, Poisson…) y sus parámetros. Después decides cómo se sortea. **En cada paso**: un valor nuevo e independiente en cada punto, sin memoria. **Una vez por trayectoria**: un único valor que se mantiene en todos los puntos de esa trayectoria; sirve para la incertidumbre sobre un nivel que no cambia dentro del horizonte.
+
+      La segunda es un **modelo dinámico con parámetros escritos a mano**: los mismos bloques que una variable con histórico, pero la volatilidad anual, la [[semivida]] o el [[nivel_largo_plazo|nivel de largo plazo]] los pones tú, junto con el valor inicial.
+
+      Ten presente lo que supone cada elección. Una distribución sorteada en cada paso no tiene persistencia: el valor de hoy no dice nada del de mañana. Para un precio casi nunca es razonable. Y como no hay [[residuo_estandarizado|residuos]] de los que estimar nada, su correlación con las demás variables la escribes tú en la matriz.
+    `,
+    seeAlso: ['variable_determinista', 'distribucion', 'copula', 'matriz_psd'],
+    group: 'modelos',
+  },
+
+  variable_determinista: {
+    term: 'Variable determinista',
+    aka: ['variable fija', 'senda dada'],
+    short: 'Variable sin incertidumbre: toma en cada paso el valor que tú fijas, constante o según una tabla de fechas, igual en todas las trayectorias.',
+    body: tx`
+      Algunas magnitudes se conocen de antemano: un peaje regulado, un precio fijo de contrato, un calendario de volúmenes. Una variable determinista las incorpora al proyecto sin modelizar nada: escribes un valor constante o una lista de puntos (fecha, valor) y eliges si entre puntos el valor se mantiene (escalonada) o se interpola en línea recta.
+
+      Vale lo mismo en todas las [[trayectoria|trayectorias]] y no participa en la dependencia. Se incluye en las salidas como una columna más, con su símbolo, para que tengas en una sola tabla todo lo que necesitas en tus cálculos posteriores.
+    `,
+    seeAlso: ['variable_parametrica', 'senda_central', 'trayectoria'],
+    group: 'modelos',
+  },
+};
+
+const SIMULACION_2 = {
+  intervalo_prediccion: {
+    term: 'Intervalo de predicción',
+    aka: ['horquilla', 'banda de predicción', 'rango de escenarios'],
+    short: 'El rango entre dos percentiles que contiene un porcentaje dado de las trayectorias: «en el 90 % de los casos, entre A y B».',
+    body: tx`
+      Una horquilla es la forma más directa de comunicar incertidumbre. La del 90 % va del [[percentil]] 5 al 95; la del 80 %, del 10 al 90; la del 98 %, del 1 al 99. Se lee tal cual: «en el 90 % de las trayectorias, el precio del gas dentro de 90 días queda entre 24 y 47 €/MWh».
+
+      Es una afirmación sobre el **valor futuro de la variable**, condicionada al modelo. No es un [[intervalo_confianza|intervalo de confianza]], que habla de la precisión de una estimación.
+
+      Tres cosas que recordar. La horquilla es central: deja la misma probabilidad fuera por cada lado. Fuera de ella sigue habiendo trayectorias: una de cada diez con la del 90 %. Y su anchura es tan fiable como el modelo: el [[backtesting]] comprueba si, en el pasado, las horquillas del 90 % contuvieron de verdad el 90 % de los valores que después se observaron ([[cobertura]]).
+    `,
+    seeAlso: ['percentil', 'intervalo_confianza', 'abanico', 'cobertura'],
+    group: 'simulacion',
+  },
+
+  philox: {
+    term: 'Generador basado en contador (Philox)',
+    aka: ['Philox4x32-10', 'counter-based RNG', 'generador de números aleatorios'],
+    short: 'Generador aleatorio en el que cada número se calcula directamente a partir de la semilla y de su posición (trayectoria, paso, flujo), sin depender de los anteriores.',
+    body: tx`
+      Los generadores clásicos son secuenciales: para obtener el número un millón hay que producir antes los 999.999 anteriores, y el resultado depende del orden en que se consumen. Un generador basado en contador es una **función**: le das la [[semilla]] y la posición del número que quieres, y te lo devuelve.
+
+      La app usa Philox4x32-10 (Salmon y otros, 2011). La posición tiene cuatro coordenadas: el [[paso]], la [[trayectoria]], el **flujo** y la tirada. El flujo distingue para qué sirve el número: cada variable tiene los suyos (el shock, el número de saltos, el tamaño del salto, el sorteo por trayectoria) y hay flujos comunes para la [[copula_t|cópula t]] y el remuestreo histórico. De la salida se obtiene un número uniforme entre 0 y 1 con 53 bits, y de él, por la función cuantil, una normal o lo que haga falta.
+
+      Tiene tres consecuencias prácticas:
+
+      - **Mismo resultado en cualquier lenguaje.** Philox solo usa aritmética de enteros de 32 bits, definida sin ambigüedad. El motor de la app y el [[script_python|script de Python]] obtienen los mismos números.
+      - **Cualquier trozo se puede regenerar por separado.** La trayectoria 4.317 sola, o los pasos 100 a 200, sin recorrer el resto.
+      - **Pedir más trayectorias no cambia las primeras.** Las 1.000 primeras de una petición de 5.000 son las mismas que si hubieras pedido 1.000.
+
+      Su calidad estadística está contrastada: supera las baterías de pruebas de aleatoriedad más exigentes (BigCrush).
+    `,
+    formula: String.raw`(x_0, x_1, x_2, x_3) = \text{Philox}_{\text{semilla}}\big(\text{paso},\ \text{trayectoria},\ \text{flujo},\ \text{tirada}\big), \qquad u = \frac{\lfloor x_0/2^{5}\rfloor\cdot 2^{26} + \lfloor x_1/2^{6}\rfloor + 0{,}5}{2^{53}}`,
+    seeAlso: ['semilla', 'reproducibilidad', 'receta', 'monte_carlo'],
+    group: 'simulacion',
+  },
+
+  reproducibilidad: {
+    term: 'Reproducibilidad',
+    aka: ['replicabilidad', 'resultados reproducibles'],
+    short: 'Poder volver a obtener las mismas trayectorias a partir de lo mismo: datos, decisiones, parámetros y semilla.',
+    body: tx`
+      Un resultado es reproducible si otra persona, o tú dentro de un año, puede regenerar las mismas cifras con los mismos ingredientes. En una simulación eso exige fijar tres cosas: **qué** se simula (modelos, parámetros, dependencia, fechas), **con qué azar** ([[semilla]] y [[philox|generador]]) y **con qué algoritmo**.
+
+      La app las fija todas. Lo primero y lo segundo están escritos en la [[receta]]. Lo tercero es un procedimiento paso a paso que el motor de la app y el [[script_python|script de Python]] implementan por separado. Misma receta y misma semilla dan las mismas trayectorias en los dos.
+
+      «Las mismas» significa iguales salvo el redondeo de coma flotante: las diferencias relativas son del orden de una milmillonésima, es decir, coinciden unas nueve cifras significativas. No es igualdad bit a bit porque funciones como la exponencial o el logaritmo pueden diferir en el último bit entre un navegador y Python.
+
+      Reproducible no quiere decir correcto. Garantiza que las cifras salen del procedimiento declarado, no que el modelo sea bueno: de eso se ocupan la validación y el [[backtesting]]. Y si recalibras con datos nuevos, la receta cambia y las trayectorias también: es una versión nueva, no un fallo de reproducibilidad.
+    `,
+    seeAlso: ['semilla', 'philox', 'receta', 'paquete_reproducible', 'script_python'],
+    group: 'simulacion',
+  },
+
+  correccion_convexidad: {
+    term: 'Corrección de convexidad',
+    aka: ['ajuste de convexidad', 'desigualdad de Jensen'],
+    short: 'La diferencia entre la media y la mediana de un precio simulado en logaritmos. Aparece porque la exponencial estira las subidas más que las bajadas.',
+    body: tx`
+      Si simulas el logaritmo del precio con shocks simétricos alrededor de una senda $m_k$, la mitad de las trayectorias queda por encima de $e^{m_k}$ y la mitad por debajo: $e^{m_k}$ es la [[mediana]]. Pero al deshacer el logaritmo, las que quedan por encima se alejan más que las que quedan por debajo. La [[media]] sale mayor que la mediana.
+
+      Con shocks normales la relación es exacta: la media es la mediana multiplicada por $e^{s_k^2/2}$, donde $s_k$ es la desviación típica acumulada hasta el paso $k$ (en logaritmos). Con volatilidad anual del 40 % y [[paseo_aleatorio|paseo aleatorio]], al cabo de un año la media supera a la mediana en un 8 %; con el 80 %, en un 38 %. Con [[reversion_media|reversión a la media]] la diferencia se estabiliza, porque $s_k$ toca techo.
+
+      Por eso, cuando [[anclaje_curva|anclas]] un modelo en logaritmos a una curva, tienes que decir qué debe seguirla. Si eliges la **mediana**, no se corrige nada. Si eliges la **media**, la app resta a la senda central, paso a paso, el logaritmo del factor de convexidad. Lo estima con una tirada piloto de trayectorias, porque con GARCH, colas t o saltos no hay fórmula. El resultado: la media de las trayectorias sigue la curva y la mediana queda algo por debajo.
+
+      Sin transformación logarítmica no hay convexidad que corregir: la senda central es directamente la media.
+    `,
+    formula: String.raw`\mathbb{E}\big[e^{\,m_k + d_k}\big] = e^{\,m_k}\;\mathbb{E}\big[e^{\,d_k}\big] = e^{\,m_k + s_k^2/2} \quad \text{(si } d_k \text{ es normal con desviación típica } s_k\text{)}`,
+    seeAlso: ['mediana', 'media', 'lognormal', 'anclaje_curva', 'senda_central'],
+    group: 'simulacion',
+  },
+};
+
+const MERCADOS = {
+  precio_spot: {
+    term: 'Precio spot',
+    aka: ['precio de contado', 'mercado diario', 'day-ahead'],
+    short: 'El precio de la energía para entrega inmediata o al día siguiente. En electricidad, el del mercado diario, hora a hora o cada cuarto de hora.',
+    body: tx`
+      El precio spot es el de la entrega inmediata. En electricidad, la referencia es el **mercado diario**: una subasta fija la víspera un precio para cada hora del día siguiente y, desde 2025, para cada cuarto de hora. En gas, es el producto diario de un punto de negociación como el TTF o el MIBGAS.
+
+      La electricidad no se almacena a gran escala, y eso da a su spot un carácter propio. El precio de cada hora refleja el equilibrio de esa hora. De ahí salen una [[estacionalidad]] muy marcada (diaria, semanal y anual), una [[reversion_media|reversión a la media]] rápida, [[salto|picos]] cuando el sistema está tenso y precios [[precios_negativos|cero o negativos]] cuando sobra generación renovable. El spot del gas, que sí se almacena, es más suave y más persistente.
+
+      Para el modelo, eso se traduce en una combinación típica: estacionalidad, reversión a la media y saltos, sin transformación logarítmica si el precio puede ser cero o negativo. Es lo contrario de un [[futuro]], que se comporta como un [[paseo_aleatorio|paseo aleatorio]] y no tiene patrón horario.
+    `,
+    seeAlso: ['futuro', 'perfil_horario', 'precios_negativos', 'salto', 'base_peak'],
+    group: 'mercados',
+  },
+
+  futuro: {
+    term: 'Futuro',
+    aka: ['contrato de futuros', 'contrato a plazo', 'forward'],
+    short: 'Contrato que fija hoy el precio de una entrega de energía en un periodo futuro: un mes, un trimestre o un año.',
+    body: tx`
+      Un futuro fija hoy el precio de la energía que se entregará durante un periodo posterior. «El Cal-27 base español cotiza a 57 €/MWh» quiere decir que hoy puedes comprar o vender a ese precio la entrega de todas las horas de 2027. Cada sesión tiene un precio de cierre, y esa serie diaria es la que cargas en la app.
+
+      Su precio es el de un activo financiero. Los cambios de un día no ayudan a prever los del siguiente, y por eso el modelo de partida es un [[paseo_aleatorio|paseo aleatorio]] en logaritmos, con [[agrupamiento_volatilidad|rachas de volatilidad]] y [[colas_gruesas|colas gruesas]]. No tiene patrón horario ni semanal, y cotiza de lunes a viernes.
+
+      Dos trampas al preparar el histórico:
+
+      - **El contrato envejece.** Un contrato concreto solo existe hasta su entrega, y su volatilidad suele crecer a medida que se acerca (efecto Samuelson). La volatilidad medida a dos años de la entrega no vale para el último mes.
+      - **Las series continuas tienen empalmes.** Una serie como «el mes siguiente» se construye encadenando contratos. Cada cambio de contrato produce un escalón que no es un movimiento de mercado. En gas y electricidad, donde invierno y verano valen distinto, esos escalones son grandes y contaminan los rendimientos. Localízalos y decide: depurarlos o trabajar con un contrato fijo.
+
+      Un *forward* es lo mismo negociado fuera de un mercado organizado. Para modelizarlo no hay diferencia.
+    `,
+    seeAlso: ['curva_forward', 'precio_spot', 'contango_backwardation', 'paseo_aleatorio', 'gbm'],
+    group: 'mercados',
+  },
+
+  curva_forward: {
+    term: 'Curva forward',
+    aka: ['curva de futuros', 'curva a plazo', 'forward curve'],
+    short: 'Los precios a los que hoy se puede contratar la entrega en cada periodo futuro: un precio por mes, trimestre o año de entrega.',
+    body: tx`
+      La curva forward es la foto de hoy del mercado de [[futuro|futuros]]: para cada periodo de entrega, el precio al que cotiza. Por ejemplo, gas TTF a 31 €/MWh para el mes que viene, 33 para el invierno y 28 para el verano siguiente.
+
+      Conviene tener claro qué es. Es el precio al que puedes cerrar hoy una compra o una venta. No es una previsión en sentido estricto: incorpora una prima de riesgo, así que puede quedar por encima o por debajo del precio spot que el mercado espera de verdad ([[medida_real|medida real frente a riesgo-neutral]]). Y no es una trayectoria: el spot no la va a seguir.
+
+      En la app, una curva es una lista de puntos (fecha, valor) que escribes o pegas en el bloque de [[senda_central|senda central]]. Entre puntos puede ser **escalonada** (cada valor rige hasta el punto siguiente, lo natural para precios mensuales o trimestrales) o **lineal**. El mismo mecanismo sirve para una curva de presupuesto o un escenario propio.
+
+      Si la curva es mensual y simulas por horas o por días, la app puede superponerle la forma estacional estimada con tu histórico, centrada en media cero para que no altere el nivel que marca la curva.
+    `,
+    seeAlso: ['anclaje_curva', 'futuro', 'contango_backwardation', 'medida_real', 'senda_central'],
+    group: 'mercados',
+  },
+
+  contango_backwardation: {
+    term: 'Contango y backwardation',
+    aka: ['curva creciente', 'curva invertida'],
+    short: 'La pendiente de la curva forward: en contango los plazos lejanos cotizan más caros que los cercanos; en backwardation, más baratos.',
+    body: tx`
+      Una [[curva_forward|curva forward]] está en **contango** cuando el precio sube con el plazo de entrega, y en **backwardation** cuando baja. En el verano de 2022, el gas TTF para el mes siguiente superó los 200 €/MWh mientras la entrega a tres años cotizaba a menos de la mitad: una backwardation extrema, propia de una escasez que el mercado consideraba transitoria.
+
+      En una materia prima almacenable, el contango refleja el coste de guardar y financiar el producto, y la backwardation, el valor de tenerlo disponible ya. En electricidad, que no se almacena, la forma de la curva refleja lo que se espera de los fundamentales de cada periodo: precio del gas y del CO₂, nueva potencia renovable, estación del año. No confundas la pendiente con la [[estacionalidad]]: que el invierno cotice por encima del verano es forma estacional, no backwardation.
+
+      Te afecta de dos maneras. Si [[anclaje_curva|anclas]] la senda central a la curva, las trayectorias heredan su pendiente: con backwardation, el centro baja con el horizonte, algo que la [[deriva]] histórica no haría. Y en las series continuas de [[futuro|futuros]], la pendiente produce un escalón en cada cambio de contrato, hacia arriba en contango y hacia abajo en backwardation, que no es un rendimiento real.
+    `,
+    seeAlso: ['curva_forward', 'futuro', 'anclaje_curva', 'deriva'],
+    group: 'mercados',
+  },
+
+  anclaje_curva: {
+    term: 'Anclaje a la curva',
+    aka: ['anclar a la curva forward', 'senda central por curva', 'anclaje al presupuesto'],
+    short: 'Hacer que el centro de las trayectorias siga una curva que tú aportas (forward o presupuesto) en lugar de la deriva del histórico.',
+    body: tx`
+      El histórico informa bien de **cuánto y cómo** se mueve un precio alrededor de su centro: volatilidad, colas, reversión, dependencia. Informa muy mal de **dónde** estará ese centro, porque la [[deriva]] es el parámetro peor estimado. Una [[curva_forward|curva forward]] aporta justo la pieza que falta: un nivel para cada fecha futura. Anclar es combinar las dos fuentes: la forma de la incertidumbre sale del histórico; el centro, de la curva.
+
+      En la app es el modo «anclada a una curva» de la [[senda_central|senda central]]. Con [[paseo_aleatorio|paseo aleatorio]], las trayectorias quedan centradas en la curva desde el primer paso: comprueba que la curva arranca cerca del último dato, o habrá un escalón en el origen. Con [[reversion_media|reversión a la media]], las trayectorias parten del último dato y revierten hacia la curva con la [[semivida]] estimada. En logaritmos tienes que decidir además si la curva la sigue la mediana o la media ([[correccion_convexidad|corrección de convexidad]]).
+
+      Qué significa, sin exagerarlo. La simulación sigue siendo de [[medida_real|medida real]]: volatilidades y dependencias son las históricas. Anclar a la curva forward es una convención práctica que equivale a suponer que la prima de riesgo es nula y que el centro de la distribución es el precio al que hoy puedes cubrirte. Es razonable cuando quieres escenarios coherentes con los precios de mercado, sin una apuesta implícita contra ellos. Si tienes una visión propia, usa tu curva o el modo manual. No convierte las trayectorias en una herramienta de valoración de derivados.
+    `,
+    seeAlso: ['curva_forward', 'senda_central', 'correccion_convexidad', 'medida_real', 'deriva'],
+    group: 'mercados',
+  },
+
+  medida_real: {
+    term: 'Medida real frente a riesgo-neutral',
+    aka: ['medida P', 'medida Q', 'probabilidad real', 'probabilidad riesgo-neutral'],
+    short: 'Dos formas de asignar probabilidades al futuro: la real describe lo que puede ocurrir; la riesgo-neutral es la que hace cuadrar los precios de mercado.',
+    body: tx`
+      Con la **medida real** (la llaman $\mathbb{P}$), las probabilidades intentan describir con qué frecuencia ocurrirán las cosas. Se calibra con históricos: volatilidades, colas y correlaciones observadas. Es la que hace falta para planificar, presupuestar, medir exposiciones y analizar escenarios.
+
+      Con la **medida riesgo-neutral** ($\mathbb{Q}$), las probabilidades se ajustan para que el precio de hoy de cualquier contrato negociado sea el valor esperado de su pago. Bajo ella, el valor esperado del spot en una fecha es exactamente su precio a plazo. Se calibra con precios de mercado ([[curva_forward|curva forward]], volatilidades implícitas de opciones) y sirve para valorar derivados. No dice lo probable que es nada.
+
+      La distancia entre las dos es la **prima de riesgo**: lo que el precio a plazo se aparta del spot esperado en el mundo real. Puede ser positiva o negativa, y no se observa directamente.
+
+      Esta app simula bajo la medida real: toda la dinámica sale de tus históricos. Cuando [[anclaje_curva|anclas]] la senda central a la curva forward, tomas prestado de la riesgo-neutral un solo elemento, el nivel, y supones con ello una prima de riesgo nula. Es una convención habitual y defendible si la declaras. Lo que no debes hacer es presentar las trayectorias como probabilidades de mercado ni usarlas sin más para valorar opciones.
+    `,
+    formula: String.raw`F(0,T) = \mathbb{E}^{\mathbb{Q}}[S_T] = \mathbb{E}^{\mathbb{P}}[S_T] + \text{prima de riesgo}`,
+    seeAlso: ['anclaje_curva', 'curva_forward', 'deriva', 'riesgo_modelo'],
+    group: 'mercados',
+  },
+
+  base_peak: {
+    term: 'Carga base y punta',
+    aka: ['base', 'punta', 'baseload', 'peakload'],
+    short: 'Los dos perfiles de entrega habituales en electricidad: base, todas las horas; punta, de 8:00 a 20:00 en días laborables.',
+    body: tx`
+      Un contrato de **carga base** entrega la misma potencia todas las horas del periodo. Uno de **punta** solo la entrega en las horas de más demanda: en el estándar europeo, de 8:00 a 20:00 de lunes a viernes.
+
+      El precio base de un día es la media simple de sus precios horarios. Por eso, al [[remuestreo|remuestrear]] un spot horario a diario con la media obtienes el precio base diario, que es el subyacente natural de los [[futuro|futuros]] de base.
+
+      La relación entre punta y base ha cambiado. Históricamente la punta cotizaba con prima. Con mucha fotovoltaica, las horas centrales del día, que están dentro de la punta, son las más baratas, y en España la punta llega a quedar por debajo de la base en primavera y verano. Es otro motivo para desconfiar de un [[perfil_horario|perfil horario]] estimado con años antiguos.
+
+      En la app no hay un tratamiento especial. Si necesitas base y punta, tienes dos caminos: construir antes las dos series (la media de las horas de cada una) y cargarlas como dos variables, o simular por horas y agregar tú las trayectorias.
+    `,
+    seeAlso: ['perfil_horario', 'precio_spot', 'futuro', 'remuestreo'],
+    group: 'mercados',
+  },
+
+  precios_negativos: {
+    term: 'Precios negativos y cero',
+    aka: ['precios no positivos', 'precio cero'],
+    short: 'El spot eléctrico puede valer cero o menos. Eso impide tomar logaritmos y obliga a modelizar el precio en niveles.',
+    body: tx`
+      Cuando la generación que no puede o no quiere parar supera a la demanda (mucho sol o viento y poco consumo), el precio del [[precio_spot|mercado diario]] cae a cero o por debajo: hay quien paga por seguir produciendo. En España las horas a cero son frecuentes desde 2023 y los primeros precios negativos llegaron en abril de 2024.
+
+      Para el modelo tiene una consecuencia inmediata: el logaritmo no existe. La app detecta los valores no positivos y desactiva la [[transformacion_log|transformación logarítmica]]. El modelo trabaja entonces en niveles: los shocks son aditivos, la [[volatilidad]] se mide en €/MWh y las trayectorias pueden cruzar el cero, como el precio real.
+
+      Qué puedes hacer:
+
+      - **Modelizar en niveles**, con estacionalidad y reversión. Es el camino directo.
+      - **Remuestrear a medias diarias**, que rara vez son negativas, si no necesitas el detalle horario. Vuelve a ser posible el logaritmo.
+      - **No «arreglar» los datos.** Sumar una constante para hacerlos positivos distorsiona la proporcionalidad que justifica el logaritmo, y borrar las horas a cero elimina justo el fenómeno que quieres reproducir.
+
+      Lo mismo vale para cualquier variable que cruce el cero, como un diferencial entre dos precios.
+    `,
+    seeAlso: ['transformacion_log', 'diferencia', 'precio_spot', 'ornstein_uhlenbeck'],
+    group: 'mercados',
+  },
+};
+
+const ENTREGABLES = {
+  receta: {
+    term: 'Receta',
+    aka: ['receta de simulación', 'fichero de receta'],
+    short: 'El fichero que contiene todo lo necesario para generar las trayectorias: modelos, parámetros, dependencia, fechas, número de trayectorias y semilla.',
+    body: tx`
+      La receta es un fichero JSON autocontenido. Guarda los ajustes de la petición (frecuencia, número de puntos, número de trayectorias, [[semilla]], origen y fechas de cada paso); para cada variable, su modelo con los parámetros en cifras, su estado de partida (último nivel, varianza del primer paso), su [[senda_central|senda central]] paso a paso y, si las innovaciones son empíricas, la muestra de residuos; y la dependencia: el modo, la matriz de correlación con su [[cholesky|factor de Cholesky]], los grados de libertad de la [[copula_t|cópula t]] o la tabla de residuos históricos.
+
+      Es el contrato entre la app y el [[script_python|script de Python]]: los dos leen la misma receta y aplican el mismo algoritmo. Con la receta basta para regenerar las trayectorias. Los históricos solo vuelven a hacer falta si quieres recalibrar.
+
+      Su valor es que no deja nada implícito. Todo lo que influye en las cifras está escrito en un fichero legible. Dos personas con la misma receta tienen las mismas trayectorias.
+
+      No la edites a mano a la ligera: sus piezas tienen que ser coherentes entre sí (la matriz con su factor, la senda central con las fechas). Para cambiar algo, cámbialo en la app y vuelve a generar.
+    `,
+    seeAlso: ['reproducibilidad', 'semilla', 'philox', 'script_python', 'paquete_reproducible'],
+    group: 'entregables',
+  },
+
+  formato_largo: {
+    term: 'Formato largo',
+    aka: ['long format', 'formato apilado', 'datos ordenados'],
+    short: 'Tabla con una fila por trayectoria y paso, y una columna por variable. Es el formato natural para Python, R, bases de datos o Power BI.',
+    body: tx`
+      En formato largo, cada fila es un punto de una [[trayectoria]]: unas columnas dicen qué trayectoria, qué paso y qué fecha, y las demás dan el valor de cada variable, con su símbolo como nombre de columna. La tabla tiene tantas filas como trayectorias por puntos.
+
+      Su ventaja es que mantiene juntas todas las variables de un mismo instante de una misma trayectoria, que es como hay que usarlas. Filtrar, agrupar o calcular una fórmula entre columnas es inmediato en cualquier herramienta de análisis.
+
+      Su inconveniente es el número de filas. 5.000 trayectorias de 90 puntos son 450.000 filas y caben en una hoja de Excel, cuyo límite es 1.048.576. 5.000 trayectorias de 365 puntos son 1,8 millones y ya no caben: usa CSV, o el [[formato_ancho|formato ancho]].
+    `,
+    seeAlso: ['formato_ancho', 'trayectoria', 'paquete_reproducible'],
+    group: 'entregables',
+  },
+
+  formato_ancho: {
+    term: 'Formato ancho',
+    aka: ['wide format', 'formato matricial'],
+    short: 'Para cada variable, una tabla con una fila por paso (fecha) y una columna por trayectoria. Es el formato cómodo para mirar y graficar en Excel.',
+    body: tx`
+      En formato ancho, cada variable es una matriz: las filas son los pasos, con su fecha, y las columnas son las [[trayectoria|trayectorias]]. Con varias variables hay una tabla por variable (en Excel, una hoja cada una).
+
+      Es compacto y se lee bien: dibujas unas cuantas columnas y ves trayectorias; calculas un percentil por fila y tienes una banda del [[abanico]].
+
+      Tiene dos cautelas. El vínculo entre variables es la **posición de la columna**: la trayectoria 17 del gas va con la trayectoria 17 de la electricidad. Si ordenas o borras columnas en una hoja y no en las demás, rompes la dependencia. Y Excel admite 16.384 columnas por hoja: con más trayectorias que eso hay que usar CSV o el [[formato_largo|formato largo]].
+    `,
+    seeAlso: ['formato_largo', 'trayectoria', 'abanico'],
+    group: 'entregables',
+  },
+
+  script_python: {
+    term: 'Script de Python',
+    aka: ['código Python', 'código reproducible'],
+    short: 'Programa autónomo que regenera las mismas trayectorias a partir de la receta y la semilla, fuera de la app.',
+    body: tx`
+      El script es la versión ejecutable de lo que has hecho en la app. Lleva dentro la [[receta]], el [[philox|generador aleatorio]], las funciones cuantil, la construcción de los shocks con dependencia, la recursión de cada modelo y la exportación. Lo ejecutas en tu ordenador y obtienes las mismas trayectorias, iguales salvo el redondeo de coma flotante (unas nueve cifras significativas).
+
+      Es una implementación independiente del mismo algoritmo, no una copia del motor de la app. Que dos programas distintos den las mismas cifras es, en sí, una comprobación de que ninguno hace nada distinto de lo declarado.
+
+      Sirve para tres cosas: para **auditar**, porque el procedimiento completo se puede leer; para **integrar**, porque puedes llamarlo desde tus propios procesos; y para **escalar**, porque puedes pedirle más trayectorias de las que el navegador maneja con comodidad. Puedes cambiar el número de trayectorias y la semilla sin tocar nada más. Incluye también, como parte opcional, la recalibración de los parámetros desde los históricos.
+
+      Se descarga dentro de un .zip (el [[paquete_reproducible|paquete reproducible]]) y también puedes verlo y copiarlo en pantalla.
+    `,
+    seeAlso: ['receta', 'reproducibilidad', 'philox', 'paquete_reproducible'],
+    group: 'entregables',
+  },
+
+  informe_metodologico: {
+    term: 'Informe metodológico',
+    aka: ['informe', 'documentación del modelo'],
+    short: 'Documento que recoge qué se decidió en cada bloque de cada variable, con qué evidencia, qué se validó y qué límites tiene el resultado.',
+    body: tx`
+      El informe cuenta cómo se han obtenido las trayectorias, con el detalle suficiente para que un tercero pueda juzgarlo. Recorre los datos de partida y su tratamiento; para cada variable, las decisiones de cada bloque con la evidencia que las respalda (contrastes, criterios [[aic|AIC]] y [[bic|BIC]], parámetros con su [[error_estandar|error estándar]]); la validación de residuos y el [[backtesting]]; la dependencia elegida; la petición (trayectorias, puntos, semilla) y las comprobaciones de lo simulado.
+
+      Termina con las **limitaciones**, y esa parte no es un trámite. Un modelo se defiende mejor cuando dice con claridad qué supone y qué no cubre: parámetros constantes, saltos independientes entre variables, muestra corta, [[medida_real|medida real]].
+
+      Se genera a partir del estado del proyecto, así que refleja lo que realmente se hizo, incluido quién tomó cada decisión: tú, el [[consejero]] o el asistente. Las notas que escribas en cada bloque aparecen como justificación.
+    `,
+    seeAlso: ['paquete_reproducible', 'riesgo_modelo', 'consejero', 'reproducibilidad'],
+    group: 'entregables',
+  },
+
+  paquete_reproducible: {
+    term: 'Paquete reproducible',
+    aka: ['paquete completo', 'zip reproducible'],
+    short: 'Un .zip con los datos de entrada, la receta, el script de Python y el informe: todo lo necesario para regenerar y auditar las trayectorias.',
+    body: tx`
+      El paquete reúne en un solo fichero lo que hace falta para rehacer el trabajo sin la app: los históricos tal como entraron en los modelos, la [[receta]], el [[script_python|script de Python]] y el [[informe_metodologico|informe metodológico]].
+
+      Guárdalo con cada entrega. Si dentro de un año alguien pregunta de dónde salieron unas cifras, el paquete lo responde: qué datos, qué decisiones, qué parámetros, qué semilla y qué código. Quien lo reciba puede ejecutar el script y obtener las mismas trayectorias, o recalibrar desde los datos y comprobar los parámetros.
+
+      Es también la vía para llevarte el script, porque el código solo se puede descargar dentro de un .zip.
+    `,
+    seeAlso: ['receta', 'script_python', 'informe_metodologico', 'reproducibilidad'],
+    group: 'entregables',
+  },
+};
 
 export const GLOSSARY = deep({
   ...BASICOS,
+  ...SERIES,
+  ...SERIES_2,
+  ...MODELOS,
+  ...MODELOS_2,
+  ...VOLATILIDAD,
+  ...DEPENDENCIA,
+  ...SIMULACION,
+  ...SIMULACION_2,
+  ...VALIDACION,
+  ...MERCADOS,
+  ...ENTREGABLES,
 });

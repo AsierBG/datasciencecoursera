@@ -552,6 +552,33 @@ export async function readFile(file) {
 }
 
 /**
+ * Lee varios archivos a la vez (lo habitual: un fichero por variable). Cada archivo se procesa
+ * por separado y en orden: si uno falla, su entrada lleva `ok: false` y el mensaje de error en
+ * castellano, y los demás siguen adelante.
+ * @param {ArrayLike<File|Blob>|Iterable<File|Blob>} files  p. ej. `input.files` o `dataTransfer.files`
+ * @param {{ onProgress?: (done: number, total: number, name: string) => void }} [opts]
+ * @returns {Promise<Array<{ name: string, ok: true, kind: 'csv'|'xlsx', sheets: Array<{ name, rows }>, meta: object }
+ *                        | { name: string, ok: false, error: string }>>}  en el mismo orden que `files`.
+ */
+export async function readFiles(files, opts = {}) {
+  const list = files ? Array.from(files) : [];
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const file = list[i];
+    const name = typeof file?.name === 'string' && file.name !== '' ? file.name : `Archivo ${i + 1}`;
+    try {
+      const r = await readFile(file);
+      out.push({ name, ok: true, kind: r.kind, sheets: r.sheets, meta: r.meta });
+    } catch (err) {
+      const msg = err instanceof Error && typeof err.message === 'string' && err.message !== '' ? err.message : String(err);
+      out.push({ name, ok: false, error: /^[A-ZÁÉÍÓÚÑ¿¡«]/.test(msg) && !/^(TypeError|RangeError|Error|Cannot|Unexpected|Invalid)\b/.test(msg) ? msg : `No se ha podido leer el archivo: ${msg}` });
+    }
+    if (typeof opts.onProgress === 'function') opts.onProgress(i + 1, list.length, name);
+  }
+  return out;
+}
+
+/**
  * Texto pegado desde el portapapeles (Excel copia las celdas separadas por tabuladores).
  * Misma forma que un fichero de una sola hoja.
  */

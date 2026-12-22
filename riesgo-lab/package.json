@@ -2,7 +2,7 @@
   "name": "riesgo-lab",
   "private": true,
   "type": "module",
-  "description": "Laboratorio de riesgo cuantitativo: modelización y simulación Monte Carlo de variables de mercado",
+  "description": "Laboratorio de trayectorias: modelización y generación Monte Carlo de trayectorias de variables de mercado",
   "scripts": {
     "test": "node --test tests/",
     "serve": "node tools/serve.mjs"

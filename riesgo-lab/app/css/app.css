@@ -420,3 +420,31 @@ table.table { border-collapse: collapse; width: 100%; font-size: var(--fs-1); }
 }
 
 @media (min-width: 861px) { .only-narrow { display: none !important; } }
+
+/* ── Cajetín de IA ──────────────────────────────────────────────── */
+
+.aibox { border: 1px dashed var(--line-strong); border-radius: var(--radius); padding: var(--sp-3) var(--sp-4); background: var(--surface-1); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.aibox.off { flex-direction: row; align-items: center; gap: var(--sp-2); color: var(--ink-3); }
+.aibox-head { display: flex; align-items: center; gap: var(--sp-2); color: var(--accent); }
+.aibox-head strong { color: var(--ink); }
+.aibox-form { display: flex; gap: var(--sp-2); }
+.aibox-form .input { flex: 1; min-width: 0; }
+.aibox-answer { border-left: 2px solid var(--accent); padding-left: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+.aibox-q { color: var(--ink-2); }
+
+/* ── Decisiones (bloques del modelo) ────────────────────────────── */
+
+.decision { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); }
+.decision-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); cursor: pointer; background: none; border: 0; width: 100%; text-align: left; color: var(--ink); }
+.decision-num { font-family: var(--font-num); font-size: var(--fs-0); width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--ink-2); }
+.decision-q { font-weight: 600; }
+.decision-choice { font-size: var(--fs-1); color: var(--ink-2); }
+.decision-body { padding: 0 var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); border-top: 1px solid var(--line); padding-top: var(--sp-3); }
+
+/* ── Código ─────────────────────────────────────────────────────── */
+
+.code { font-family: var(--font-num); font-size: var(--fs-1); line-height: 1.5; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); overflow: auto; max-height: 70vh; margin: 0; padding: var(--sp-3) var(--sp-4); white-space: pre; tab-size: 4; color: var(--ink); }
+.code .c-com { color: var(--ink-3); font-style: italic; }
+.code .c-str { color: var(--good-ink); }
+.code .c-kw { color: var(--accent); font-weight: 500; }
+.code .c-num { color: var(--serious-ink); }

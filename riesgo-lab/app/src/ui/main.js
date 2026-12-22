@@ -2,32 +2,31 @@
 // asistente, glosario y avisos.
 
 import { html, render, useEffect, useState } from '../../vendor/htm-preact.js';
-import { getState, navigate, ROUTES, scenarioKey, setUi, useStore, variableKey } from './store.js';
+import { getState, navigate, ROUTES, setUi, useStore } from './store.js';
+import { projectProgress } from './progress.js';
 import { initPlatform, insideClaude } from './platform.js';
 import { initStorage, lastProjectId, openProject } from './storage.js';
 import { Button, GlossaryPopover, Icon, Toasts, toast } from './components.js';
 import { Assistant } from './assistant.js';
 import Inicio from './screens/inicio.js';
-import Variables from './screens/variables.js';
-import Variable from './screens/variable.js';
+import Datos from './screens/datos.js';
+import Modelos from './screens/modelos.js';
 import Dependencia from './screens/dependencia.js';
-import Simulacion from './screens/simulacion.js';
-import Funciones from './screens/funciones.js';
-import Resultados from './screens/resultados.js';
-import Informe from './screens/informe.js';
+import Trayectorias from './screens/trayectorias.js';
+import Entregables from './screens/entregables.js';
 import Aprender from './screens/aprender.js';
 
 const SCREENS = {
-  inicio: Inicio, variables: Variables, variable: Variable, dependencia: Dependencia, simulacion: Simulacion,
-  funciones: Funciones, resultados: Resultados, informe: Informe, aprender: Aprender,
+  inicio: Inicio, datos: Datos, modelos: Modelos, dependencia: Dependencia,
+  trayectorias: Trayectorias, entregables: Entregables, aprender: Aprender,
 };
 
-const STEPS_NAV = [
-  { route: 'variables', step: 1, label: 'Variables', also: ['variable'] },
-  { route: 'dependencia', step: 2, label: 'Dependencia' },
-  { route: 'simulacion', step: 3, label: 'Simulación' },
-  { route: 'funciones', step: 4, label: 'Funciones objetivo' },
-  { route: 'resultados', step: 5, label: 'Resultados' },
+export const STEPS_NAV = [
+  { route: 'datos', step: 1, label: 'Datos' },
+  { route: 'modelos', step: 2, label: 'Modelos' },
+  { route: 'dependencia', step: 3, label: 'Dependencia' },
+  { route: 'trayectorias', step: 4, label: 'Trayectorias' },
+  { route: 'entregables', step: 5, label: 'Entregables' },
 ];
 
 // ── Tema ─────────────────────────────────────────────────────────────────────
@@ -60,20 +59,7 @@ function ThemeButton() {
 // ── Progreso del flujo ───────────────────────────────────────────────────────
 
 function useProgress() {
-  return useStore((s) => {
-    const p = s.project;
-    if (!p) return { variables: false, dependencia: false, simulacion: false, funciones: false, resultados: false };
-    const stoch = p.variables.filter((v) => v.kind !== 'deterministic');
-    const modelled = p.variables.length > 0 && p.variables.every((v) => v.model && (v.kind !== 'historical' || v.fit));
-    const fresh = !!s.runtime.scenario && s.runtime.scenario.key === scenarioKey(p);
-    return {
-      variables: modelled,
-      dependencia: stoch.length < 2 || p.dependence.manual || !!p.dependence.estimated || p.dependence.mode === 'independent',
-      simulacion: fresh,
-      funciones: p.functions.length > 0,
-      resultados: fresh && p.functions.length > 0,
-    };
-  });
+  return useStore(projectProgress);
 }
 
 // ── Armazón ──────────────────────────────────────────────────────────────────
@@ -91,7 +77,7 @@ function TopBar() {
   }));
   return html`<header class="topbar">
     <a class="brand" href="#inicio" onClick=${(e) => { e.preventDefault(); navigate('inicio'); }}>
-      <span class="brand-mark" aria-hidden="true">σ√t</span><span class="hide-narrow">Laboratorio de riesgo</span>
+      <span class="brand-mark" aria-hidden="true">σ√t</span><span class="hide-narrow">Laboratorio de trayectorias</span>
     </a>
     ${name ? html`<div class="topbar-project"><span class="faint">/</span><span class="name" title=${name}>${name}</span></div>` : null}
     <span class="topbar-spacer" />
@@ -119,11 +105,10 @@ function Rail() {
   return html`<nav class="rail" aria-label="Pasos del laboratorio">
     ${item('inicio', 'Inicio', null, 'home')}
     <div class="rail-label">Flujo de trabajo</div>
-    ${STEPS_NAV.map((s) => item(s.route, s.label, s.step, null, s.also || []))}
+    ${STEPS_NAV.map((s) => item(s.route, s.label, s.step, null))}
     <div class="rail-label">Apoyo</div>
-    ${item('informe', 'Informe', null, 'doc')}
     ${item('aprender', 'Aprender', null, 'book')}
-    <div class="rail-foot">Cada paso explica qué haces, por qué y cómo leer el resultado.</div>
+    <div class="rail-foot">Cada paso explica qué decides, por qué y cómo leer el resultado.</div>
   </nav>`;
 }
 
@@ -158,7 +143,9 @@ async function boot() {
   const initial = (location.hash || '').replace(/^#/, '');
   if (ROUTES.includes(initial)) setUi({ route: initial });
   initPlatform();
-  render(html`<${App} />`, document.getElementById('app'));
+  const root = document.getElementById('app');
+  root.textContent = '';
+  render(html`<${App} />`, root);
   try {
     await initStorage();
     const last = lastProjectId();
@@ -174,4 +161,3 @@ async function boot() {
 
 boot();
 
-export { variableKey };

@@ -1,118 +1,122 @@
-# Laboratorio de riesgo cuantitativo — arquitectura y contratos
+# Laboratorio de trayectorias — arquitectura y contratos
 
-Aplicación web (artefacto de Claude, instalable después como app de escritorio) para
-modelizar y simular variables de mercado (electricidad, gas, materias primas, futuros)
-y medir el riesgo de funciones objetivo que dependen de ellas. Interfaz en castellano,
-muy didáctica: cada paso explica qué se hace, por qué y cómo leer el resultado.
+Aplicación web (artefacto de Claude, instalable después como app de escritorio) que
+**genera trayectorias simuladas de variables de mercado** (electricidad, gas, materias
+primas, futuros): el usuario carga históricos (CSV/Excel), la aplicación le guía en las
+decisiones de modelización de cada variable y de su dependencia, y genera N trayectorias
+de H puntos a la granularidad de los datos (cuartohoraria, horaria, diaria…).
 
-Este documento es el contrato entre módulos. Si algo aquí choca con lo que necesitas
-para hacer bien tu parte, respeta las firmas públicas y deja la discrepancia anotada
-en tu informe final; no cambies archivos de otro dueño.
+Entregables que produce la aplicación:
+
+1. **Datos**: las trayectorias (todas las variables, todos los puntos, todas las
+   trayectorias) en CSV, Excel y JSON.
+2. **Código Python**: un script que reproduce exactamente esas trayectorias (misma
+   receta y misma semilla → mismas cifras) y que incluye la calibración.
+3. **Informe metodológico**: qué se decidió en cada paso, con qué evidencia y con qué
+   límites.
+
+Interfaz en castellano, muy didáctica: cada paso explica qué se hace, por qué, qué
+decisión hay que tomar y qué recomienda la aplicación. Claude está integrado (asistente
+y cajetines de ayuda en los puntos clave).
+
+Quedan **fuera de alcance**: funciones objetivo, VaR/CVaR y métricas de riesgo.
+
+Este documento es el contrato entre módulos. Respeta las firmas públicas; si algo choca
+con hacer bien tu parte, anótalo en tu informe final y no cambies archivos de otro dueño.
 
 ## 1. Pila y reglas
 
-- **Sin paso de compilación.** ES modules nativos (`type: module`), sin bundler ni
-  minificado. El mismo archivo corre en el navegador y en Node 22 (tests).
-- **Motor puro** en `app/src/engine/`: sin DOM, sin `window`, sin estado global, sin
-  `Date.now()`/`Math.random()` (todo determinista a partir de una semilla). Solo importa
-  otros módulos del motor con rutas relativas.
-- **Interfaz** en `app/src/ui/` con Preact + htm vendorizado:
-  `import { html, render, useState, useEffect, useMemo, useRef, useCallback } from '../../vendor/htm-preact.js'`.
-- **Bibliotecas vendorizadas** en `app/vendor/` (no se cargan de CDN; la app debe
-  funcionar servida en local por `node tools/serve.mjs` sin red): `htm-preact.js`,
-  `echarts.min.js` (UMD, global `echarts`), `katex/`, `exceljs.min.js` (UMD, global
-  `ExcelJS`, cargar de forma perezosa), `fflate.js` (ESM).
-- **Prohibido** `eval`/`new Function`, `alert/confirm/prompt`, `window.print`,
-  `<a download>` como única vía de descarga (usar `platform.saveFile`), `fetch` a otros
-  hosts, `localStorage` para datos que deban durar. Todo valor que venga de ficheros del
-  usuario o de Claude se pinta como texto (nunca `innerHTML` sin escapar).
-- **Idioma:** todo texto visible en castellano de España. Identificadores de código en
-  inglés. Números con formato `es-ES` (`fmt.js`).
-- **Series numéricas:** `Float64Array`. Tiempos: `Float64Array` de epoch ms **en hora de
-  pared codificada como UTC** (se parsea "2024-03-31 02:00" como si fuera UTC y se usan
-  siempre `getUTC*`); así no hay saltos por cambio de hora.
-- **Tests:** `node --test tests/` desde `riesgo-lab/`. Cada módulo del motor tiene su
-  `tests/engine/<modulo>.test.js`. Los valores de referencia se generan con Python
-  (`/opt/riesgo-venv/bin/python`, con numpy, scipy, pandas, statsmodels, arch, openpyxl)
-  mediante un script `tests/reference/gen_<modulo>.py` que escribe
-  `tests/reference/<modulo>.json`; el JSON se versiona. Un test que compara contra
-  referencia indica la tolerancia usada y por qué.
+- **Sin paso de compilación.** ES modules nativos, sin bundler. El mismo archivo corre en
+  el navegador y en Node 22 (tests).
+- **Motor puro** en `app/src/engine/`: sin DOM, sin estado global, sin `Date.now()` ni
+  `Math.random()`. Determinista a partir de la semilla.
+- **Interfaz** en `app/src/ui/` con Preact + htm vendorizado
+  (`import { html, useState, … } from '../../vendor/htm-preact.js'`).
+- **Vendorizado** en `app/vendor/` (nada de CDN; debe funcionar con `node tools/serve.mjs`
+  sin red): `htm-preact.js`, `echarts.min.js` (global `echarts`), `katex/`,
+  `exceljs.min.js` (global `ExcelJS`, carga perezosa, solo para **leer** Excel),
+  `fflate.js` (ESM: zip/deflate).
+- **Prohibido**: `eval`/`new Function`, `alert/confirm/prompt`, `window.print`, `fetch` a
+  otros hosts, `<a download>` como única vía (usar `platform.saveFile`), `innerHTML` con
+  datos del usuario o de Claude.
+- **Descargas**: la plataforma solo admite ciertas extensiones (`csv`, `xlsx`, `json`,
+  `txt`, `md`, `html`, `zip`, `png`…). **No admite `.py`**: el script va dentro de un
+  `.zip` y se puede ver y copiar en pantalla.
+- **Idioma**: todo texto visible en castellano de España; identificadores en inglés;
+  números en formato `es-ES` (`ui/fmt.js`).
+- **Series**: `Float64Array`. Tiempos: epoch ms en **hora de pared codificada como UTC**
+  (se usan siempre `getUTC*`), ver `core/time.js`.
+- **Tests**: `node --test tests/` desde `riesgo-lab/`. Referencias con Python
+  (`/opt/riesgo-venv/bin/python`: numpy, scipy, pandas, statsmodels, arch, openpyxl):
+  script `tests/reference/gen_<modulo>.py` → `tests/reference/<modulo>.json` versionado.
 
-## 2. Estructura y dueños
+## 2. Estructura
 
 ```
 riesgo-lab/
-  ARCHITECTURE.md  package.json  tools/serve.mjs
-  app/                          ← raíz del artefacto publicado
-    index.html
-    css/tokens.css  css/app.css  css/<pantalla>.css
-    vendor/
-    data/                       ← datos de ejemplo (.csv / .json)
+  app/                           ← raíz del artefacto publicado
+    index.html  css/  vendor/  data/ (ejemplos)
+    python/                      ← código Python que se entrega (texto estático que la app lee)
+      nucleo.py                  generador aleatorio + simulación (réplica exacta del motor JS)
+      calibracion.py             re-estimación de parámetros (misma verosimilitud que el motor JS)
     src/
       engine/
-        core/time.js            frecuencias y calendario
-        core/rng.js special.js dist.js linalg.js optim.js stats.js
-        tests.js                contrastes estadísticos
-        diagnostics.js          diagnóstico de una serie
-        models/dynamic.js       familia media×volatilidad×innovaciones (MLE, filtro, simulación)
-        models/jumps.js         saltos (mezcla)
-        models/seasonal.js      estacionalidad determinista
-        models/parametric.js    variables iid/deterministas y ajuste de distribuciones
-        model.js                composición: fitModel / centralPath / simulador de desviaciones
-        dependence.js           correlaciones, cópulas, remuestreo conjunto
-        scenario.js             orquestador de la simulación Monte Carlo
-        formula.js              lenguaje de funciones objetivo
-        risk.js                 métricas de riesgo, convergencia, sensibilidad
-        backtest.js             validación fuera de muestra
-        advisor.js              consejero por reglas
-      io/                       importación CSV/Excel, limpieza, exportación
-      worker/                   worker del motor + cliente
-      ui/                       pantallas y componentes
-      content/                  textos didácticos y glosario
+        core/time.js philox.js rng.js special.js dist.js linalg.js optim.js stats.js
+        tests.js                 contrastes estadísticos
+        diagnostics.js           diagnóstico de una serie
+        models/dynamic.js        familia media×volatilidad×innovaciones (+ saltos)
+        models/seasonal.js       estacionalidad determinista
+        models/parametric.js     variables sin histórico (iid / deterministas)
+        model.js                 fitModel, centralPath, toRecipeVar
+        dependence.js            estimación de correlaciones y cópulas
+        recipe.js                construye y valida la receta
+        simulate.js              núcleo de simulación (interpreta la receta)
+        checks.js                comprobaciones de lo simulado frente al histórico
+        backtest.js              validación fuera de muestra
+        advisor.js               consejero por reglas
+        report.js                informe metodológico (modelo → Markdown / HTML)
+        pycode.js                ensambla el script Python a partir de la receta
+      io/                        importación CSV/Excel, limpieza, exportación de trayectorias
+      worker/                    worker del motor + manejadores
+      ui/                        pantallas y componentes
+      content/                   textos didácticos y glosario
   tests/
 ```
 
-## 3. Frecuencias (`core/time.js`, ya escrito)
+## 3. Frecuencias (`core/time.js`, escrito)
 
-Códigos: `QH` (15 min), `H` (horaria), `D` (diaria, 7 días), `B` (diaria laborable
-L–V), `W`, `M`, `Q`, `Y`. Ver las funciones exportadas en el archivo
-(`periodsPerYear`, `detectFreq`, `nextTimes`, `timeFeatures`, `FREQS`…).
+`QH` (15 min), `H`, `D` (7 días), `B` (laborables L–V), `W`, `M`, `Q`, `Y`. Funciones:
+`periodsPerYear`, `detectFreq`, `nextTime(s)`, `timeFeatures`, `seasonalComponentsFor`.
 
-## 4. Modelo de datos (JSON serializable salvo las series)
+## 4. Modelo de datos
 
 ```js
 Project = {
-  schema: 1, id, name, description, createdAt, updatedAt,
-  settings: { freq: 'D', horizon: 90, nPaths: 5000, seed: 20240101, startTime: null },
+  schema: 2, id, name, description, createdAt, updatedAt,
+  settings: { freq, nSteps: 90, nPaths: 1000, seed: 20260101,
+              start: { mode: 'afterHistory'|'date', date: ms|null } },
   variables: Variable[],
-  constants: [{ id, symbol, name, value, unit }],
   dependence: Dependence,
-  functions: Fn[],
-  decisions: [{ ts, scope, title, detail, source: 'usuario'|'consejero'|'claude' }]
+  decisions: [{ ts, scope, key, title, detail, choice, source: 'usuario'|'consejero'|'claude' }]
 }
 Variable = {
-  id, name, symbol,            // symbol: /^[A-Za-z_][A-Za-z0-9_]*$/, único en el proyecto
+  id, name, symbol,              // symbol: /^[A-Za-z_][A-Za-z0-9_]*$/, único; nombre de columna en las salidas
   description, unit,
   kind: 'historical' | 'parametric' | 'deterministic',
-  nature: { category: 'spot'|'future'|'spread'|'rate'|'volume'|'index'|'other',
-            canBeNegative: boolean|null },
-  freq,                        // null en paramétricas "por trayectoria"
-  seriesId,                    // si kind = 'historical'
+  nature: { category: 'spot'|'future'|'spread'|'rate'|'volume'|'index'|'other', canBeNegative: boolean|null },
+  freq, seriesId,
   model: ModelSpec | null,
-  fit: FitSummary | null       // resumen serializable de la última calibración
+  fit: FitSummary | null,        // resumen serializable de la calibración
+  advice: AdviceSnapshot | null, // lo que recomendó el consejero y con qué evidencia (para el informe)
+  notes: { [bloque]: string }    // justificación escrita por el usuario (opcional, para el informe)
 }
-Series  = { id, t: Float64Array, y: Float64Array, freq, source: { fileName, column, importedAt } }
-Fn = { id, name, symbol, description, unit, expr,
-       aggregate: 'sum'|'mean'|'last'|'first'|'max'|'min',   // si expr devuelve serie
-       better: 'higher'|'lower',                             // qué cola es la mala
-       reference: 'mean'|'median'|number,                    // contra qué se mide la pérdida
-       levels: [0.95, 0.99] }
+Series = { id, t: Float64Array, y: Float64Array, freq, source: { fileName, sheet, column, importedAt } }
 Dependence = {
   mode: 'independent'|'gaussian'|'t'|'historical',
   method: 'pearson'|'spearman'|'kendall',
-  order: [variableId…], matrix: number[][],   // correlación de los shocks, en ese orden
+  order: [variableId…], matrix: number[][],     // correlación de los shocks
   manual: boolean, nu: 8, blockLength: 1,
-  estimated: null | { matrix, nObs, method, at }
+  estimated: null | { matrix, nObs, method, at, tail?: […], tCopula?: { nu, logLik, logLikGaussian } }
 }
 ```
 
@@ -121,8 +125,7 @@ Dependence = {
 ```js
 ModelSpec = {
   family: 'dynamic' | 'iid' | 'det',
-
-  // ── family 'dynamic' ─────────────────────────────────────────────
+  // ── 'dynamic' ──
   transform: 'none' | 'log',
   seasonality: null | { components: ['hod'|'dow'|'moy'…], trend: false },
   mean: 'rw' | 'ar1',
@@ -134,23 +137,20 @@ ModelSpec = {
            level: number,               // manual, ar1: nivel de largo plazo en unidades originales
            curve: { points: [{ t, v }], interp: 'step'|'linear',
                     applySeasonalShape: boolean, anchor: 'median'|'mean' } },
-  params: Params | null,                // calibrados o manuales
-  paramsSource: 'fit' | 'manual',
+  params: Params | null, paramsSource: 'fit' | 'manual',
   start: { value: number } | null,      // nivel inicial si no hay histórico
-
-  // ── family 'iid' ─────────────────────────────────────────────────
+  // ── 'iid' ──
   iid: { dist: 'normal'|'lognormal'|'t'|'uniform'|'triangular'|'pert'|'gamma'|'beta'|
-               'weibull'|'empirical'|'bernoulli'|'poisson',
+               'weibull'|'exponential'|'empirical'|'bernoulli'|'poisson',
          params: {…}, draw: 'perStep'|'perPath' },
-
-  // ── family 'det' ─────────────────────────────────────────────────
+  // ── 'det' ──
   det: { points: [{ t, v }] | null, value: number, interp: 'step'|'linear' }
 }
 ```
 
-### La familia dinámica (matemática común)
+### La familia dinámica
 
-Sea `y_t` la serie, `x_t = g(y_t)` con `g = ln` o identidad.
+Sea `y_t` la serie y `x_t = g(y_t)`, con `g = ln` o identidad.
 
 ```
 x_t = s(τ_t) + u_t                         s: estacionalidad determinista (0 si no hay)
@@ -158,197 +158,248 @@ u_t = c + φ·u_{t−1} + ε_t                  'rw': φ = 1 fijo;  'ar1': φ es
 ε_t = σ_t·z_t + J_t                        z_t iid, E z = 0, Var z = 1
 ```
 
-- `dist`: `normal`; `t` = t de Student estandarizada (varianza 1, ν > 2);
-  `empirical` = residuos estandarizados del propio ajuste.
+- `dist`: `normal` · `t` = t de Student estandarizada (varianza 1, ν > 2) · `empirical` =
+  residuos estandarizados del ajuste.
 - `vol`:
-  - `const`: σ_t = σ
-  - `ewma`:  σ²_t = λ·σ²_{t−1} + (1−λ)·ε²_{t−1}
-  - `garch`: σ²_t = ω + α·ε²_{t−1} + β·σ²_{t−1}
-  - `gjr`:   σ²_t = ω + α·ε²_{t−1} + γ·ε²_{t−1}·1[ε_{t−1}<0] + β·σ²_{t−1}
+  - `const`:  σ_t = σ
+  - `ewma`:   σ²_t = λ·σ²_{t−1} + (1−λ)·ε²_{t−1}
+  - `garch`:  σ²_t = ω + α·ε²_{t−1} + β·σ²_{t−1}
+  - `gjr`:    σ²_t = ω + (α + γ·1[ε_{t−1}<0])·ε²_{t−1} + β·σ²_{t−1}
   - `egarch`: ln σ²_t = ω + β·ln σ²_{t−1} + α·(|z_{t−1}| − E|z|) + γ·z_{t−1}
-- `jumps` (solo `vol: 'const'`): J_t = Σ_{k≤N_t} ξ_k, N_t ~ Poisson(λ_J) por paso,
-  ξ ~ N(μ_J, σ_J²).
+- `jumps` (solo `vol: 'const'`): J_t = suma de N_t saltos, N_t ~ Poisson(λ_J) por paso,
+  cada salto ~ N(μ_J, σ_J²).
 
 ```js
 Params = { c, phi, sigma, omega, alpha, beta, gamma, lambda, nu,
-           jump: { lambda, mu, sigma } | null,
-           seasonal: {…} | null }       // todo por paso y en el espacio transformado
+           jump: { lambda, mu, sigma } | null, seasonal: {…} | null }   // por paso, espacio transformado
 ```
 
-Nombres clásicos = combinaciones (los presenta `advisor.js` como "presets"):
-GBM = log+rw+const+normal · paseo aleatorio aritmético = none+rw+const+normal ·
-Ornstein-Uhlenbeck / Schwartz 1 factor = (log)+ar1+const · GARCH(1,1), GJR, EGARCH,
-EWMA (RiskMetrics) · Merton = log+rw+const+saltos · reversión con saltos (spot
-eléctrico) = estacionalidad+ar1+saltos · simulación histórica = rw+const+empirical ·
-simulación histórica filtrada (FHS) = rw+garch+empirical.
+Nombres clásicos = combinaciones ("presets" de `advisor.js`): GBM = log+rw+const+normal ·
+paseo aleatorio aritmético = none+rw+const+normal · Ornstein-Uhlenbeck / Schwartz 1 factor
+= (log)+ar1+const · GARCH(1,1), GJR, EGARCH, EWMA · Merton = log+rw+const+saltos ·
+reversión con saltos (spot eléctrico) = estacionalidad+ar1+saltos · simulación histórica =
+rw+const+empirical · histórica filtrada (FHS) = rw+garch+empirical.
 
-### FittedModel (objeto en memoria, con arrays) y FitSummary (serializable)
+### FittedModel y FitSummary
 
 ```js
 FittedModel = {
-  spec,                       // el ModelSpec con params rellenos
-  params, stderr,             // stderr: mismo esquema que params, null donde no se calcula
-  nObs, nParams, logLik, aic, bic, converged: boolean, message,
-  fitted: { t, u, eps, sigma, z },     // Float64Array alineados (longitud nObs−1 para eps/sigma/z; t = tiempos de esos residuos)
-  seasonalFit: Float64Array | null,    // s(τ_t) sobre el histórico
-  state: { lastT, lastX, lastU, lastSigma2, lastEps, lastZ },
-  innov: { dist, nu, sample: Float64Array|null },   // sample: z ordenados (para 'empirical')
-  derived: { halfLife, longRunLevel, longRunVol, persistence, annualVol, annualDrift,
-             jumpsPerYear, … },        // lo que tenga sentido para ese modelo
-  residualDiagnostics: { jb, lbZ, lbZ2, archLM }   // resultados de tests.js sobre z
+  spec, params, stderr,
+  nObs, nParams, logLik, aic, bic, converged, message,
+  fitted: { t, u, eps, sigma, z },      // Float64Array alineados (residuos desde la 2.ª observación)
+  seasonalFit: Float64Array | null,
+  state: { lastT, lastY, lastX, lastU, sigma2Next },   // sigma2Next = varianza condicional del primer paso simulado
+  innov: { dist, nu, sample: Float64Array|null },      // sample: z ordenados (dist 'empirical')
+  derived: { halfLife, longRunLevel, longRunVol, persistence, annualVol, annualDrift, jumpsPerYear, … },
+  residualDiagnostics: { jb, lbZ, lbZ2, archLM }
 }
 FitSummary = FittedModel sin `fitted`, `seasonalFit` ni `innov.sample`
 ```
 
-## 5. API del motor
+## 5. Generador aleatorio (normativo: JS y Python deben coincidir)
 
-Las firmas de `core/*` están en la cabecera de cada archivo (JSDoc). Resumen:
+**Philox4x32-10** (Salmon et al., 2011, Random123), basado en contador: cada número es una
+función pura de `(semilla, paso, trayectoria, flujo, tirada)`, así que cualquier trozo de
+la simulación se puede regenerar sin recorrer el resto.
 
-### core/rng.js
-`createRng(seed) → { next(): [0,1), nextU32(), normal(), fork(label): rng }`
-(seed: entero o string; `fork` da un flujo independiente y reproducible).
+```
+clave    = (seed32, 0x4C414231)                      seed32: entero sin signo de 32 bits
+contador = (c0 = paso k−1 (0…H−1), c1 = trayectoria p (0…N−1), c2 = flujo, c3 = tirada)
+salida   = (x0, x1, x2, x3) de 32 bits
+u        = ((x0 >>> 5)·2^26 + (x1 >>> 6) + 0.5) / 2^53          ∈ (0, 1)
+normal   = Φ⁻¹(u)  por AS241 (PPND16)
+flujo de la variable j (posición en recipe.variables): j·16 + propósito
+   propósito 0 = shock · 1 = nº de saltos · 2 = tamaño de salto · 3 = sorteo por trayectoria
+flujos globales: 0xFFFF0 = mezcla χ² de la cópula t · 0xFFFF1 = fila histórica · 0xFFFF2 = reinicio de bloque
+tirada = 0 salvo que se indique
+```
+Constantes Philox: multiplicadores `0xD2511F53`, `0xCD9E8D57`; incrementos de clave
+`0x9E3779B9`, `0xBB67AE85`; 10 rondas. Vectores de prueba (contador / clave → salida):
+`0,0,0,0 / 0,0 → 6627e8d5 e169c58d bc57ac4c 9b00dbd8` ·
+`ffffffff×4 / ffffffff×2 → 408f276d 41c83b0e a20bc7c6 6d5451fd` ·
+`243f6a88 85a308d3 13198a2e 03707344 / a4093822 299f31d0 → d16cfe09 94fdcceb 5001e420 24126ea1`
+(compruébalos contra una implementación independiente).
+
+## 6. La receta y el núcleo de simulación (normativo)
+
+La **receta** es un JSON autocontenido con todo lo necesario para generar las
+trayectorias. La construye `recipe.js`; la interpretan `simulate.js` (JS) y
+`python/nucleo.py`. Ambos deben dar las mismas cifras (tolerancia relativa 1e-9).
+
+```js
+Recipe = {
+  format: 'riesgo-lab/receta', version: 1,
+  meta: { project, createdAt, app: 'Laboratorio de trayectorias', notes: [] },
+  settings: { freq, nSteps, nPaths, seed, origin /* ms del último dato o inicio elegido */, times: [ms × nSteps] },
+  variables: [ RecipeVar ],
+  dependence: { mode, ids: [id…] /* variables con shock por paso, en orden */,
+                matrix: number[][] | null, chol: number[][] | null /* L triangular inferior, L·Lᵀ = R */,
+                nu: number | null,
+                hist: null | { rows, blockLength, Z: { [id]: number[rows] } } }
+}
+RecipeVar = {
+  id, symbol, name, unit, kind: 'dynamic' | 'iid' | 'det',
+  spec,                                  // ModelSpec (informativo y para recalibrar en Python)
+  // dynamic:
+  transform, phi /* 1 si rw */, d0,
+  vol: { type, sigma, omega, alpha, beta, gamma, lambda, absZMean /* E|z| para egarch */, sigma2Next },
+  innov: { dist, nu, sample: number[] | null },
+  jumps: null | { lambda, mu, sigma },
+  center: number[nSteps],                // senda central m_k en el espacio transformado (ya con estacionalidad, deriva o curva)
+  // iid:
+  iid: { dist, params, draw },
+  // det:
+  values: number[nSteps]
+}
+```
+
+### Shocks con dependencia, para la trayectoria p y el paso k
+
+Sea `U(flujo)` el uniforme de la sección 5 en `(k−1, p, flujo, 0)` y `Q_j` el cuantil de la
+marginal de la variable j: normal → `Φ⁻¹(u)`; t → cuantil t(ν)·√((ν−2)/ν); empirical →
+cuantil lineal (tipo 7 de numpy) sobre `sample`; variable `iid` → cuantil de su distribución.
+
+```
+independent:  z_j = Q_j(U(j·16))
+gaussian:     e_j = Φ⁻¹(U(j·16));  g_i = Σ_{j≤i} L[i][j]·e_j  (suma en orden creciente de j)
+              z_j = g_j si la marginal es normal;  si no, z_j = Q_j(Φ(g_j))
+t:            g como arriba;  w = 2·P⁻¹(ν/2, U(0xFFFF0))/ν   (P⁻¹ = inversa de la gamma incompleta regularizada)
+              x_j = g_j/√w;  z_j = Q_j(T_ν(x_j))              (T_ν = función de distribución t)
+historical:   fila r: en k = 1, r = ⌊U(0xFFFF1)·rows⌋; en k > 1, si blockLength = 1 o U(0xFFFF2) < 1/blockLength
+              se sortea r igual; si no, r = (r + 1) mod rows.  z_j = Z_j[r].
+              Las variables sin columna en Z usan z_j = Q_j(U(j·16)).
+```
+Los índices i, j recorren `dependence.ids` en su orden; el flujo usa la posición de la
+variable en `recipe.variables`. Las variables `iid` con `draw: 'perStep'` entran en la
+cópula con su propia marginal (su "z" es directamente el valor). Con `draw: 'perPath'`
+no entran: `y = Q(U en (0, p, j·16+3, 0))`, constante en toda la trayectoria.
+
+### Recorrido de una variable dinámica
+
+```
+d = d0;  s2 = vol.sigma2Next
+para k = 1…H:
+    sig = √s2;  e = sig·z_k
+    si hay saltos:  n = menor entero con CDF_Poisson(n; λ_J) ≥ U(j·16+1)
+                    J = n·μ_J + √n·σ_J·Φ⁻¹(U(j·16+2));   e = e + J − λ_J·μ_J
+    d = phi·d + e
+    x = center[k] + d;   y = exp(x) si transform = 'log', si no x
+    actualizar s2 para el paso siguiente:
+       const:  s2 = sigma²
+       ewma:   s2 = lambda·s2 + (1−lambda)·e²
+       garch:  s2 = omega + alpha·e² + beta·s2
+       gjr:    s2 = omega + (alpha + gamma·[e<0])·e² + beta·s2
+       egarch: s2 = exp(omega + beta·ln(s2) + alpha·(|z_k| − absZMean) + gamma·z_k)
+```
+
+`center` lo calcula `model.js` (`centralPath`) según `drift.mode`:
+
+```
+'hist'   rw: s(τ_k) + u_0 + (c + λ_J μ_J)·k        ar1: s(τ_k) + θ,  θ = (c + λ_J μ_J)/(1−φ)
+'zero'   rw: s(τ_k) + u_0                           ar1: igual que 'hist'
+'manual' rw: s(τ_k) + u_0 + (annual/ppy)·k          ar1: s(τ_k) + g(level)
+'curve'  g(F(τ_k)) [+ s̃(τ_k) si applySeasonalShape; s̃ = s centrada en media 0]
+d0:      rw → 0;   ar1 → x_0 − m_0, con m_0 la senda central evaluada en el origen
+```
+Con `anchor: 'mean'` y `transform: 'log'`, `recipe.js` resta a `center[k]` la corrección
+de convexidad `ln E[exp(d_k − φ^k·d0)]`, estimada con una tirada piloto, para que la
+**media** (y no la mediana) de las trayectorias siga la curva.
+
+## 7. API del motor
+
+### core/philox.js y core/rng.js
+`philox4x32(c0, c1, c2, c3, k0, k1, out: Uint32Array(4))` · `uniformAt(seed, step, path, stream, draw=0) → (0,1)` ·
+`normalAt(…)` · `fillUniformSteps(out, seed, path, stream, nSteps)` (camino rápido) ·
+`createRng(seed, stream=0) → { next(), normal(), int(n), fork(label) }` (secuencial, sobre Philox;
+para bootstraps, pilotos y tests).
 
 ### core/special.js
-`erf, erfc, normPdf, normCdf, normInv, lgamma, gammaP, gammaQ, gammaInv, betaI,
-betaInv, digamma`.
+`erf, erfc, normPdf, normCdf, normInv (AS241), lgamma, gammaP, gammaQ, gammaInv, betaI,
+betaInv, digamma, tCdf, tInv, chi2Cdf, chi2Inv, fCdf, kolmogorovSf, poissonCdf`.
 
 ### core/dist.js
-Cada distribución es un objeto `{ name, pdf(x), logPdf(x), cdf(x), quantile(p), mean,
-variance, sample(rng) }`. Constructores: `normal(mu, sigma)`, `lognormal(mu, sigma)`,
-`studentT(nu, loc, scale)`, `stdT(nu)` (varianza 1), `uniform(a, b)`,
-`triangular(a, c, b)`, `pert(a, m, b, lambda=4)`, `beta(a, b, lo=0, hi=1)`,
-`gamma(k, theta)`, `weibull(k, lambda)`, `exponential(rate)`, `chi2(k)`,
-`fisherF(d1, d2)`, `poisson(lambda)`, `bernoulli(p)`, `empirical(sample)`.
-`fromSpec({ dist, params }) → distribución` para `ModelSpec.iid`.
+Distribuciones `{ name, params, pdf, logPdf, cdf, quantile, mean, variance, sample(rng) }`:
+`normal, lognormal, studentT, stdT, uniform, triangular, pert, beta, gamma, weibull,
+exponential, chi2, fisherF, poisson, bernoulli, empirical`; `fromSpec({ dist, params })`,
+`DIST_CATALOG`, `fitDist(name, x)`, `fitAll(x)`, `lognormalFromMoments`…
 
-### core/linalg.js
-Matrices pequeñas como `number[][]`. `cholesky(A) → L | null`, `solve(A, b)`,
-`inv(A)`, `matMul`, `transpose`, `eigSym(A) → { values, vectors }`, `isPSD(A)`,
-`nearestCorr(A) → matriz de correlación válida más cercana`,
-`ols(columns: Float64Array[], y) → { beta, stderr, tstat, resid, sigma2, r2, XtXinv }`.
-
-### core/optim.js
-`nelderMead(f, x0, opts)`, `bfgs(f, x0, opts)` (gradiente numérico), `minimize(f, x0,
-{ bounds, method })` → `{ x, fx, iterations, converged }`, `numHessian(f, x)`,
-`brentMin(f, a, b)`, `brentRoot(f, a, b)`.
-
-### core/stats.js
-`mean, variance, std, skewness, kurtosis (exceso), min, max, sum, median, quantile,
-quantiles, sortedCopy, cumsum, diff, logReturns, acf, pacf, ccf, rank, pearson,
-spearman, kendall, corrMatrix, covMatrix, histogram, kde, ecdf, rollingStd,
-rollingCorr, describe`.
+### core/linalg.js · core/optim.js · core/stats.js
+Como en sus cabeceras JSDoc (`cholesky, solve, inv, eigSym, nearestCorr, ols…`;
+`nelderMead, bfgs, minimize, multiStart, numHessian, brentMin, brentRoot`;
+`mean, variance, quantile, acf, pacf, rank, pearson, spearman, kendall, corrMatrix,
+histogram, kde, rolling*, describe…`).
 
 ### tests.js
-Cada contraste devuelve `{ name, stat, pValue, reject (α=0.05), … }`:
-`adf(x, { regression: 'c'|'ct'|'n', maxLag, autolag: 'AIC' })`,
-`kpss(x, { regression: 'c'|'ct' })`, `jarqueBera(x)`, `ljungBox(x, lags, dfAdjust=0)`,
-`archLM(x, lags)`, `ksTest(x, cdf)`, `kruskalWallis(groups)`, `varianceRatio(x, q)`,
-`kupiecPOF(nExceed, n, p)`, `christoffersen(hits)`.
+`adf, kpss, jarqueBera, ljungBox, archLM, ksTest, kruskalWallis, varianceRatio, kupiecPOF,
+christoffersen` → `{ name, stat, pValue, reject, … }`.
 
 ### diagnostics.js
-`diagnose({ t, y, freq }, opts) → Diagnostics` (ver sección 6).
+`diagnose({ t, y, freq }, opts) → Diagnostics` (sección 8).
 
-### model.js (composición)
+### model.js
 ```js
-fitModel({ t, y, freq }, spec, { fixedParams?: Params }) → FittedModel
-manualModel(spec, { freq, lastT, lastValue }) → FittedModel   // sin histórico: params manuales
-centralPath(fitted, times /* futuros */) → Float64Array        // m_k en el espacio transformado
-deviationSimulator(fitted) → { d0, simulate(z, nPaths, nSteps, rng, out?) → Float64Array }
-toLevels(fitted, m, d, nPaths, nSteps, out?) → Float32Array|Float64Array   // y = g⁻¹(m + d)
-candidateSpecs(diagnostics, meta) → ModelSpec[]                 // para comparar modelos
-```
-Descomposición usada en simulación (k = 1…H, origen en el último dato):
-
-```
-x_k = m_k + d_k
-'rw':  d_k = d_{k−1} + ε̃_k,  d_0 = 0
-'ar1': d_k = φ·d_{k−1} + ε̃_k, d_0 = u_0 − θ,  θ = (c + λ_J·μ_J)/(1−φ)
-ε̃_k = σ_k·z_k + (J_k − λ_J·μ_J)          (innovación centrada)
-m_k según drift.mode:
-  'hist'   rw: s(τ_k) + u_0 + (c + λ_J μ_J)·k        ar1: s(τ_k) + θ
-  'zero'   rw: s(τ_k) + u_0                           ar1: igual que 'hist'
-  'manual' rw: s(τ_k) + u_0 + (annual/ppy)·k          ar1: s(τ_k) + g(level)
-  'curve'  g(F(τ_k)) [+ s̃(τ_k) si applySeasonalShape; s̃ = s centrada en media 0]
-           y d_0 (ar1) = x_0 − m_0. Con anchor 'mean' y transform 'log', scenario.js
-           resta la corrección de convexidad ln E[exp(d_k − φ^k d_0)] estimada con un piloto.
+fitModel({ t, y, freq }, spec, { fixedParams? }) → FittedModel
+manualModel(spec, { freq, lastT, lastValue }) → FittedModel          // sin histórico
+centralPath(fitted, times, { origin }) → Float64Array                // m_k, espacio transformado
+toRecipeVar(variable, fitted, times, { origin }) → RecipeVar         // sin corrección de convexidad
+candidateSpecs(diagnostics, meta) → ModelSpec[]
 ```
 
-`z` es un `Float64Array(nPaths·nSteps)` por filas (`z[p·nSteps + k]`) con las
-innovaciones estandarizadas **ya en la distribución marginal del modelo** y con la
-dependencia entre variables ya impuesta; lo genera `dependence.js`. Los saltos usan su
-propio `rng` (independientes entre variables).
-
-### dependence.js
+### dependence.js (estimación)
 ```js
-alignResiduals([{ id, t, z }]) → { ids, t, Z: Float64Array[] }          // intersección de fechas
+alignResiduals([{ id, t, z }]) → { ids, t, Z: Float64Array[] }
 estimateCorrelation(aligned, { method, window }) → { ids, matrix, nObs, pairs: [{ i, j, rho, n, ciLow, ciHigh }] }
 tailDependence(aligned, q = 0.05) → [{ i, j, lower, upper, gaussianExpected }]
 fitTCopula(aligned, matrix) → { nu, logLik, logLikGaussian }
 rollingCorrelation(aligned, i, j, window) → { t, rho }
-makeShockSampler({ mode, ids, matrix, nu, blockLength, innovs: { [id]: innov }, aligned })
-   → { sample(nPaths, nSteps, rng) → { [id]: Float64Array(nPaths·nSteps) } }
 ```
-`innovs[id]` es `FittedModel.innov`. Cópula gaussiana: g ~ N(0,R) → u = Φ(g) →
-z_j = Q_j(u_j) (con tabla de interpolación para que sea rápido; con marginal normal,
-z = g directamente). Cópula t: igual con x = g/√(w/ν), w ~ χ²_ν. `historical`: se
-sortea una fecha (o bloques de fechas consecutivas) y se usa la fila de residuos de esa
-fecha para todas las variables.
 
-### scenario.js
+### recipe.js
 ```js
-runScenario({ settings, variables: [{ id, symbol, kind, spec, fitted }], dependence,
-              constants, functions, options }, { onProgress, shouldCancel }) → ScenarioResult
+buildRecipe({ project, fitted: { [variableId]: FittedModel }, aligned }) → Recipe   // valida, calcula times, chol, corrección de convexidad
+validateRecipe(recipe) → { ok, errors: [string] }
+recipeSize(recipe) → { values, bytesFloat64 }
+```
 
-ScenarioResult = {
-  meta: { nPaths, nSteps, times, freq, seed, storedPaths, elapsedMs, warnings: [] },
-  variables: { [id]: { bands: { p: [1,5,10,25,50,75,90,95,99], values: Float32Array[] /* por percentil, long. nSteps */ },
-                       mean: Float32Array, central: Float32Array,
-                       samplePaths: Float32Array[] /* ~40 */,
-                       pathMean: Float64Array(nPaths), last: Float64Array(nPaths) } },
-  functions: { [id]: { values: Float64Array(nPaths),          // escalar por trayectoria
-                       series: null | { bands, mean, samplePaths },   // si la expresión es una serie
-                       error: null | string } }
+### simulate.js
+```js
+simulate(recipe, { pathStart = 0, pathCount = recipe.settings.nPaths }) → { [variableId]: Float64Array(pathCount·nSteps) }   // por filas: [p·nSteps + k]
+summarize(recipe, { onProgress, shouldCancel, tick, storeLimit }) → SimulationSummary
+SimulationSummary = {
+  meta: { nPaths, nSteps, times, freq, seed, elapsedMs },
+  variables: { [id]: { bands: { p: [1,5,10,25,50,75,90,95,99], values: Float32Array[] },
+                       mean: Float32Array, center: Float32Array, samplePaths: Float32Array[] /* ~40 */,
+                       last: Float64Array(nPaths), stored: Float32Array | null /* todas las trayectorias si caben */ } }
 }
 ```
-Simula por lotes de trayectorias para acotar memoria; las funciones objetivo se evalúan
-sobre **todas** las trayectorias aunque solo se guarde un subconjunto para los abanicos.
-`options.freeze: [id…]` sustituye esas variables por su senda central (para medir cuánto
-riesgo aporta cada una, con los mismos números aleatorios).
 
-### formula.js
-```js
-compile(expr, { variables: [symbol…], functions: [symbol…], constants: { symbol: value } })
-   → { ok, errors: [{ pos, len, message }], deps: [symbol…], kind: 'scalar'|'series',
-       evaluate(ctx) → number | Float64Array }
-ctx = { nSteps, series: { symbol: Float64Array|Float32Array }, scalars: { symbol: number },
-        time: { hour, dow, month, workday: Int8Array, dtYears: number } }
-orderFunctions(fns) → { order: [id…], errors: [{ id, message }] }   // dependencias entre funciones, ciclos
-BUILTINS → [{ name, aliases, signature, description, example, group }]   // para ayuda y autocompletado
-```
-
-### risk.js
-```js
-summarize(values, { better, reference, levels, thresholds }) → RiskSummary
-convergence(values, { level, better, points: 60 }) → { n, mean, meanLo, meanHi, var, cvar }
-sensitivity({ [id]: Float64Array }, output) → [{ id, spearman, pearson, share }]
-freezeContribution(baseValues, frozenValues: { [id]: Float64Array }, { level, better }) → [{ id, varianceShare, varChange, cvarChange }]
-density(values, { bins }) → { edges, counts, kdeX, kdeY }
-```
-`RiskSummary = { n, mean, se, std, skew, kurt, min, max, percentiles: { p1…p99 },
-intervals: { '0.90': [lo, hi], '0.95': […], '0.99': […] },
-var: { '0.95': { quantile, loss, ciLow, ciHigh }, … }, cvar: { '0.95': { tailMean, loss }, … },
-probs: [{ threshold, below, above }] }`.
-Convenio: con `better: 'higher'` la cola mala es la izquierda; VaR al 95 % = percentil 5;
-`loss = referencia − cuantil`. Con `better: 'lower'` (un coste) es el percentil 95 y
-`loss = cuantil − referencia`.
+### checks.js
+`checkSimulation(recipe, summary, { series, fitted, aligned }) → [{ id, label, target, simulated, ok, detail }]`
+(volatilidad, asimetría y curtosis de rendimientos, autocorrelación y correlaciones
+simuladas frente a las del histórico o a las del modelo).
 
 ### backtest.js
 `backtest({ t, y, freq }, spec, { horizon, nOrigins, minTrain, nPaths, refitEvery, levels, seed }, hooks) → BacktestResult`
 
 ### advisor.js
-`recommend(meta, diagnostics) → Recommendation` y `rankFits(fits) → […]` (sección 6).
+`recommend(meta, diagnostics) → Recommendation` · `rankFits(fits)` · `PRESETS`.
 
-## 6. Diagnostics y Recommendation
+### report.js
+```js
+buildReport({ project, series, fits, diagnostics, recipe, summary, checks, backtests, executiveSummary? }) → ReportModel
+ReportModel = { title, generatedAt, sections: [{ id, title, blocks: [Block] }] }
+Block = { type: 'p'|'list'|'table'|'kv'|'math'|'note'|'figure', … }
+renderMarkdown(model) → string
+renderHtml(model, { figures: { [id]: dataUrl }, mathToHtml }) → string     // documento autónomo
+```
+
+### pycode.js
+```js
+buildPythonScript(recipe, { nucleo, calibracion, embedRecipe = true }) → string   // script .py completo y comentado
+PYTHON_SECTIONS → [{ id, title, explain }]                                          // para "analizar" el código en pantalla
+```
+
+## 8. Diagnostics y Recommendation
 
 ```js
 Diagnostics = {
@@ -361,36 +412,38 @@ Diagnostics = {
              jumps: { threshold, count, expected, idx, perYear, meanSize, stdSize } },
   seasonality: { hod: { strength, pValue, profile } | null, dow: {…} | null, moy: {…} | null, any: boolean },
   rollingVol: { window, t, values },
-  flags: { stationary: 'yes'|'no'|'ambiguous', meanReverting, archEffects, fatTails,
-           jumps, asymmetry, seasonal, shortSample, hasNonPositive }
+  flags: { stationary: 'yes'|'no'|'ambiguous', meanReverting, archEffects, fatTails, jumps,
+           asymmetry, seasonal, shortSample, hasNonPositive }
 }
 Recommendation = {
   primary: { spec, presetId, name },
   steps: [{ decision: 'transform'|'seasonality'|'mean'|'vol'|'dist'|'jumps'|'drift',
-            choice, label, why, evidence: [{ label, value, verdict }] }],
+            choice, label, why, evidence: [{ label, value, verdict: 'good'|'warn'|'bad'|'info' }] }],
   alternatives: [{ spec, presetId, name, why }],
   warnings: [{ level: 'info'|'warn', text }]
 }
+AdviceSnapshot = { at, presetId, name, steps, warnings }     // se guarda en la variable para el informe
 ```
 
-## 7. Interfaz
+## 9. Interfaz
 
-- **Estado:** `ui/store.js` — `getState()`, `subscribe(fn)`, `useStore(selector)`,
-  `updateProject(mutator)`, `setUi(patch)`. Las pantallas no escriben en almacenamiento
-  ni hablan con el worker directamente: usan `store` y `ui/engine.js` (cliente del worker).
-- **Plataforma:** `ui/platform.js` envuelve las capacidades del artefacto (`sample`,
-  `downloads`, `db`, `user`, `desktop`) y degrada con elegancia si no existen (en local
-  no existe `window.claude`). `saveFile({ filename, data })`, `askClaude(...)`.
-- **Componentes:** `ui/components.js` (Card, Explain, Field, Tabs, Stat, Pill, Table,
-  Math, Term, Button…). Las pantallas usan estos componentes y las clases de
-  `css/app.css`; el CSS propio de una pantalla va en `css/<pantalla>.css` y solo usa
+- **Rutas** (hash simple): `#inicio`, `#datos`, `#modelos`, `#dependencia`,
+  `#trayectorias`, `#entregables`, `#aprender`.
+- **Flujo**: 1 Datos (cargar históricos y definir variables) → 2 Modelos (por variable:
+  diagnóstico → modelo → validación) → 3 Dependencia → 4 Trayectorias (pedir N × H y
+  generar) → 5 Entregables (datos, código Python, informe).
+- **Estado**: `ui/store.js` (`getState, subscribe, useStore, updateProject, updateVariable,
+  setUi, navigate, setRuntime…`). Las pantallas no hablan con el worker: usan
+  `ui/actions.js`.
+- **Plataforma**: `ui/platform.js` (`saveFile`, `copyText`, `askClaude`, `askClaudeJson`).
+- **Componentes**: `ui/components.js` (Screen, Notebook, Card, Explain, Recommend,
+  Evidence, Field, NumberInput, Select, Segmented, ChoiceList, Toggle, Tabs, Stat, Pill,
+  DataTable, Verdict, Notice, Empty, Modal, RichText, Tex, Term, AiBox, AskClaude, toast…)
+  y clases de `css/app.css`. CSS propio de una pantalla en `css/<pantalla>.css`, solo con
   tokens de `css/tokens.css`.
-- **Gráficos:** `ui/charts.js` (componentes Preact sobre ECharts).
-- **Textos didácticos:** `content/*.js`; las pantallas no llevan explicaciones largas
-  incrustadas, las piden por clave.
-- **Rutas:** hash simple (`#inicio`, `#variables`, `#variable`, `#dependencia`,
-  `#simulacion`, `#funciones`, `#resultados`, `#informe`, `#aprender`).
-- Cada pantalla es un módulo `ui/screens/<nombre>.js` que exporta un componente.
-- Diseño: columna de trabajo + **margen didáctico** ("cuaderno") a la derecha en
-  escritorio; en móvil el cuaderno se pliega encima. Tres voces tipográficas: IBM Plex
-  Sans (operar), IBM Plex Serif (explicar), IBM Plex Mono (medir).
+- **Gráficos**: `ui/charts.js` (Preact sobre ECharts).
+- **Textos**: `content/*.js`; las pantallas piden las explicaciones por clave.
+- **Diseño**: columna de trabajo + margen didáctico ("cuaderno") a la derecha en
+  escritorio, plegable arriba en móvil. Tres voces tipográficas: IBM Plex Sans (operar),
+  IBM Plex Serif (explicar), IBM Plex Mono (medir). El subrayador (`--mark`) marca la
+  recomendación.

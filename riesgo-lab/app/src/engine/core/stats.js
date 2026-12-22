@@ -1011,138 +1011,164 @@ export function kde(x, { points = 200, bw = 'silverman', range, method = 'auto' 
 }
 
 // ───────────────────────────── Ventanas móviles ─────────────────────────────
+//
+// Esquema común (coste O(n) estricto, memoria auxiliar O(w)), sin "restar el valor que
+// sale" de un acumulador:
+//   · Anclas A = w−1, 2w−1, 3w−1… Toda ventana [i−w+1 … i] con A ≤ i < A+w contiene a su
+//     ancla y es la unión de un SUFIJO [i−w+1 … A] y un PREFIJO [A+1 … i].
+//   · Para cada ancla se recorren hacia atrás los w valores que terminan en ella (se
+//     guardan los estadísticos de todos los sufijos) y hacia delante los w−1 siguientes
+//     (estadísticos del prefijo, acumulados); cada ventana combina un sufijo y un prefijo.
+//     Cada dato se visita dos veces.
+//   · Todo se centra en r = x[A], un valor de la propia ventana, y los momentos se
+//     acumulan con la recursión de Welford (solo suma términos ≥ 0) y se combinan con
+//     M2 = M2ₐ + M2ᵦ + (mediaᵦ − mediaₐ)²·nₐ·nᵦ/w.
+// Consecuencias: el resultado de una ventana solo depende de los valores de esa ventana
+// (un pico o un salto de nivel deja de influir en cuanto sale: no hay cancelación
+// catastrófica), el error relativo es del orden de ε·√w y una ventana de valores idénticos
+// da exactamente su valor (media), 0 (desviación) o NaN (correlación).
 
 /**
- * Media móvil de ventana `w`. Salida de longitud n; NaN en las w−1 primeras posiciones.
- * out[i] = media de x[i−w+1 … i]. O(n): suma móvil recalculada desde cero cada w pasos
- * para que el error de redondeo no se acumule.
+ * Media móvil de ventana `w`. Salida de longitud n; NaN en las w−1 primeras posiciones
+ * (todo NaN si w > n). out[i] = media de x[i−w+1 … i]. O(n).
  */
 export function rollingMean(x, w) {
   checkWindow(w, 'rollingMean');
   const n = x.length;
   const out = new Float64Array(n).fill(NaN);
   if (w > n) return out;
-  let c = 0; // centro local
-  let s = 0;
-  for (let i = w - 1; i < n; i++) {
-    if ((i - (w - 1)) % w === 0) {
-      let m = 0;
-      for (let j = i - w + 1; j <= i; j++) m += x[j];
-      c = m / w;
-      s = 0;
-      for (let j = i - w + 1; j <= i; j++) s += x[j] - c;
-    } else {
-      s += (x[i] - c) - (x[i - w] - c);
+  const suf = new Float64Array(w + 1); // suf[m] = Σ (x − r) de los m valores que terminan en el ancla
+  for (let A = w - 1; A < n; A += w) {
+    const r = x[A];
+    let s = 0;
+    for (let m = 1; m <= w; m++) {
+      s += x[A - m + 1] - r;
+      suf[m] = s;
     }
-    out[i] = c + s / w;
+    out[A] = r + s / w;
+    const end = Math.min(n, A + w);
+    let p = 0;
+    for (let i = A + 1; i < end; i++) {
+      p += x[i] - r;
+      out[i] = r + (suf[w - (i - A)] + p) / w;
+    }
   }
   return out;
 }
 
 /**
  * Desviación típica móvil de ventana `w` (ddof = 1 por defecto, como pandas).
- * Salida de longitud n; NaN en las w−1 primeras posiciones (y en todas si w ≤ ddof).
- * O(n): sumas móviles centradas en la media local y recalculadas cada w pasos. Una
- * ventana de valores idénticos da exactamente 0.
+ * Salida de longitud n; NaN en las w−1 primeras posiciones (y en todas si w > n o
+ * w ≤ ddof). O(n). Una ventana de valores idénticos da exactamente 0.
  */
 export function rollingStd(x, w, ddof = 1) {
   checkWindow(w, 'rollingStd');
   const n = x.length;
   const out = new Float64Array(n).fill(NaN);
   if (w > n || w - ddof <= 0) return out;
-  let c = 0;
-  let s1 = 0;
-  let s2 = 0;
-  let run = 0; // nº de valores consecutivos iguales que terminan en i
-  for (let i = 0; i < n; i++) {
-    run = i > 0 && x[i] === x[i - 1] ? run + 1 : 1;
-    if (i < w - 1) continue;
-    if ((i - (w - 1)) % w === 0) {
-      let m = 0;
-      for (let j = i - w + 1; j <= i; j++) m += x[j];
-      c = m / w;
-      s1 = 0;
-      s2 = 0;
-      for (let j = i - w + 1; j <= i; j++) {
-        const d = x[j] - c;
-        s1 += d;
-        s2 += d * d;
-      }
-    } else {
-      const a = x[i] - c;
-      const b = x[i - w] - c;
-      s1 += a - b;
-      s2 += a * a - b * b;
+  const sufMean = new Float64Array(w + 1);
+  const sufM2 = new Float64Array(w + 1);
+  const denom = w - ddof;
+  for (let A = w - 1; A < n; A += w) {
+    const r = x[A];
+    let mean = 0;
+    let m2 = 0;
+    for (let m = 1; m <= w; m++) {
+      const a = x[A - m + 1] - r;
+      const d = a - mean;
+      mean += d / m;
+      m2 += d * (a - mean);
+      sufMean[m] = mean;
+      sufM2[m] = m2;
     }
-    if (run >= w) {
-      out[i] = 0;
-    } else {
-      const v = (s2 - (s1 * s1) / w) / (w - ddof);
-      out[i] = v > 0 ? Math.sqrt(v) : 0;
+    out[A] = m2 > 0 ? Math.sqrt(m2 / denom) : 0;
+    const end = Math.min(n, A + w);
+    mean = 0;
+    m2 = 0;
+    for (let i = A + 1; i < end; i++) {
+      const k = i - A; // tamaño del prefijo
+      const a = x[i] - r;
+      const d = a - mean;
+      mean += d / k;
+      m2 += d * (a - mean);
+      const m = w - k; // tamaño del sufijo
+      const dm = mean - sufMean[m];
+      const tot = sufM2[m] + m2 + dm * dm * ((m * k) / w);
+      out[i] = tot > 0 ? Math.sqrt(tot / denom) : 0;
     }
   }
   return out;
 }
 
+/** r = Sxy/√(Sxx·Syy) acotada a [−1, 1]; NaN si alguna suma de cuadrados no es > 0. */
+function corrFromSums(sxx, syy, sxy) {
+  if (!(sxx > 0) || !(syy > 0)) return NaN;
+  const r = sxy / (Math.sqrt(sxx) * Math.sqrt(syy));
+  return r > 1 ? 1 : r < -1 ? -1 : r;
+}
+
 /**
  * Correlación de Pearson móvil entre dos series en ventanas de `w` observaciones.
- * Salida de longitud n; NaN en las w−1 primeras posiciones y donde alguna de las dos
- * series es constante dentro de la ventana. O(n), con el mismo esquema que `rollingStd`.
+ * Salida de longitud n; NaN en las w−1 primeras posiciones (todo NaN si w > n o w < 2)
+ * y donde alguna de las dos series es constante dentro de la ventana. O(n).
  */
 export function rollingCorr(x, y, w) {
   checkWindow(w, 'rollingCorr');
   const n = sameLength(x, y, 'rollingCorr');
   const out = new Float64Array(n).fill(NaN);
   if (w > n || w < 2) return out;
-  let cx = 0;
-  let cy = 0;
-  let sx = 0;
-  let sy = 0;
-  let sxx = 0;
-  let syy = 0;
-  let sxy = 0;
-  let runX = 0;
-  let runY = 0;
-  for (let i = 0; i < n; i++) {
-    runX = i > 0 && x[i] === x[i - 1] ? runX + 1 : 1;
-    runY = i > 0 && y[i] === y[i - 1] ? runY + 1 : 1;
-    if (i < w - 1) continue;
-    if ((i - (w - 1)) % w === 0) {
-      let mx = 0;
-      let my = 0;
-      for (let j = i - w + 1; j <= i; j++) {
-        mx += x[j];
-        my += y[j];
-      }
-      cx = mx / w;
-      cy = my / w;
-      sx = 0; sy = 0; sxx = 0; syy = 0; sxy = 0;
-      for (let j = i - w + 1; j <= i; j++) {
-        const a = x[j] - cx;
-        const b = y[j] - cy;
-        sx += a;
-        sy += b;
-        sxx += a * a;
-        syy += b * b;
-        sxy += a * b;
-      }
-    } else {
-      const a1 = x[i] - cx;
-      const b1 = y[i] - cy;
-      const a0 = x[i - w] - cx;
-      const b0 = y[i - w] - cy;
-      sx += a1 - a0;
-      sy += b1 - b0;
-      sxx += a1 * a1 - a0 * a0;
-      syy += b1 * b1 - b0 * b0;
-      sxy += a1 * b1 - a0 * b0;
+  const sufMx = new Float64Array(w + 1);
+  const sufMy = new Float64Array(w + 1);
+  const sufXX = new Float64Array(w + 1);
+  const sufYY = new Float64Array(w + 1);
+  const sufXY = new Float64Array(w + 1);
+  for (let A = w - 1; A < n; A += w) {
+    const rx = x[A];
+    const ry = y[A];
+    let mx = 0;
+    let my = 0;
+    let xx = 0;
+    let yy = 0;
+    let xy = 0;
+    for (let m = 1; m <= w; m++) {
+      const j = A - m + 1;
+      const a = x[j] - rx;
+      const b = y[j] - ry;
+      const dx = a - mx;
+      const dy = b - my;
+      mx += dx / m;
+      my += dy / m;
+      const ey = b - my;
+      xx += dx * (a - mx);
+      yy += dy * ey;
+      xy += dx * ey;
+      sufMx[m] = mx;
+      sufMy[m] = my;
+      sufXX[m] = xx;
+      sufYY[m] = yy;
+      sufXY[m] = xy;
     }
-    if (runX >= w || runY >= w) continue;
-    const vx = sxx - (sx * sx) / w;
-    const vy = syy - (sy * sy) / w;
-    if (!(vx > 0) || !(vy > 0)) continue;
-    const r = (sxy - (sx * sy) / w) / Math.sqrt(vx * vy);
-    out[i] = r > 1 ? 1 : r < -1 ? -1 : r;
+    out[A] = corrFromSums(xx, yy, xy);
+    const end = Math.min(n, A + w);
+    mx = 0; my = 0; xx = 0; yy = 0; xy = 0;
+    for (let i = A + 1; i < end; i++) {
+      const k = i - A;
+      const a = x[i] - rx;
+      const b = y[i] - ry;
+      const dx = a - mx;
+      const dy = b - my;
+      mx += dx / k;
+      my += dy / k;
+      const ey = b - my;
+      xx += dx * (a - mx);
+      yy += dy * ey;
+      xy += dx * ey;
+      const m = w - k;
+      const f = (m * k) / w;
+      const gx = mx - sufMx[m];
+      const gy = my - sufMy[m];
+      out[i] = corrFromSums(sufXX[m] + xx + gx * gx * f, sufYY[m] + yy + gy * gy * f, sufXY[m] + xy + gx * gy * f);
+    }
   }
   return out;
 }

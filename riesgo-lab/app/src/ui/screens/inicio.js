@@ -3,7 +3,8 @@
 import { html, useEffect, useRef, useState } from '../../../vendor/htm-preact.js';
 import { FAQ, TOUR } from '../../content/index.js';
 import { FREQS, stepsLabel } from '../../engine/core/time.js';
-import { closeProject, getState, navigate, scenarioKey, updateProject, useStore } from '../store.js';
+import { closeProject, getState, isModelled, navigate, shockVariables, updateProject, useStore } from '../store.js';
+import { projectProgress } from '../progress.js';
 import { createProject, deleteProject, duplicateProject, openProject } from '../storage.js';
 import { createExampleProject, exportProjectFile, importProjectFile } from '../actions.js';
 import { desktopInstall, insideClaude } from '../platform.js';
@@ -22,7 +23,7 @@ function NewProjectForm({ onDone }) {
     setBusy(true);
     try {
       await createProject(name.trim(), desc.trim());
-      navigate('variables');
+      navigate('datos');
     } catch (e) {
       toast('No se ha podido crear el proyecto.', 'critical');
     } finally {
@@ -56,13 +57,13 @@ function ProjectList({ currentId }) {
     const f = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!f) return;
-    try { await importProjectFile(f); toast('Proyecto importado.'); navigate('variables'); } catch (err) { toast(err.message || 'El archivo no es un proyecto del laboratorio.', 'critical'); }
+    try { await importProjectFile(f); toast('Proyecto importado.'); navigate('datos'); } catch (err) { toast(err.message || 'El archivo no es un proyecto del laboratorio.', 'critical'); }
   };
   const columns = [
     { key: 'name', label: 'Proyecto', render: (p) => html`<strong>${p.name}</strong>${p.id === currentId ? html` <${Pill} tone="info" icon=${false}>abierto<//>` : null}
       ${p.description ? html`<div class="muted small">${p.description}</div>` : null}` },
     { key: 'nVariables', label: 'Variables', num: true, render: (p) => int(p.nVariables) },
-    { key: 'nFunctions', label: 'Funciones', num: true, render: (p) => int(p.nFunctions) },
+    { key: 'req', label: 'Petición', render: (p) => html`<span class="nowrap num">${p.nPaths ? `${int(p.nPaths)} × ${p.freq ? stepsLabel(p.nSteps, p.freq) : `${int(p.nSteps)} puntos`}` : '—'}</span>` },
     { key: 'updatedAt', label: 'Último cambio', render: (p) => html`<span class="nowrap">${date(p.updatedAt)}</span>` },
     { key: 'actions', label: '', render: (p) => html`<div class="row tight end" onClick=${(e) => e.stopPropagation()}>
       ${p.id !== currentId ? html`<${Button} small busy=${busyId === p.id} onClick=${() => open(p.id)}>Abrir<//>` : null}
@@ -124,8 +125,8 @@ function Landing() {
     setExBusy(true);
     try {
       await createExampleProject((label) => setExStep(label));
-      navigate('variables');
-      toast('Ejemplo listo: tres futuros modelizados y una función de margen. Recorre los pasos del 1 al 5.');
+      navigate('modelos');
+      toast('Ejemplo listo: tres futuros cargados y modelizados. Recorre los pasos del 1 al 5.');
     } catch (e) {
       console.error(e);
       toast(e.message || 'No se ha podido preparar el ejemplo.', 'critical');
@@ -138,14 +139,14 @@ function Landing() {
     <section class="hero">
       <div class="hero-text">
         <div class="screen-kicker">Laboratorio de riesgo cuantitativo</div>
-        <h1 class="hero-title">Simula el futuro de tus variables de mercado y <mark>mide lo que te juegas</mark></h1>
-        <p class="screen-lead">Carga un histórico o define unos parámetros. El laboratorio te ayuda a elegir el modelo, lo calibra, simula miles de trayectorias y te dice qué le pasa a tu función objetivo: su horquilla, su VaR y de dónde viene el riesgo. Y te explica cada paso.</p>
+        <h1 class="hero-title">De tus históricos a <mark>miles de trayectorias</mark> que puedes explicar</h1>
+        <p class="screen-lead">Carga los históricos de tus variables. El laboratorio te guía en cada decisión de modelización, calibra los modelos y sus correlaciones, y genera las trayectorias que pidas: tantas como quieras, con los puntos y la granularidad que necesites. Te llevas los datos, el código Python que los reproduce y el informe metodológico.</p>
         <div class="row">
           <${Button} variant="primary" icon="play" busy=${exBusy} onClick=${example}>Abrir el ejemplo guiado<//>
           <${Button} icon="plus" onClick=${() => setCreating(true)}>Crear un proyecto vacío<//>
         </div>
         ${exBusy && exStep ? html`<p class="small muted" role="status">${exStep}</p>` : null}
-        <p class="small muted">El ejemplo usa tres futuros simulados (electricidad, gas y CO2) y calcula el margen de una planta de gas a 90 días.</p>
+        <p class="small muted">El ejemplo carga tres futuros simulados (electricidad, gas y CO2), les ajusta un modelo y deja lista una petición de 1.000 trayectorias de 90 sesiones.</p>
       </div>
       <figure class="hero-figure">
         <${HeroFan} />
@@ -162,31 +163,26 @@ function Landing() {
 }
 
 const FLOW = [
-  { route: 'variables', title: 'Variables', todo: 'Define las variables y elige un modelo para cada una.' },
+  { route: 'datos', title: 'Datos', todo: 'Carga los históricos y define las variables.' },
+  { route: 'modelos', title: 'Modelos', todo: 'Diagnostica cada variable y elige su modelo.' },
   { route: 'dependencia', title: 'Dependencia', todo: 'Estima cómo se mueven juntas.' },
-  { route: 'simulacion', title: 'Simulación', todo: 'Fija horizonte y trayectorias y simula.' },
-  { route: 'funciones', title: 'Funciones objetivo', todo: 'Escribe lo que quieres medir.' },
-  { route: 'resultados', title: 'Resultados', todo: 'Lee la horquilla, el VaR y de dónde viene el riesgo.' },
+  { route: 'trayectorias', title: 'Trayectorias', todo: 'Pide cuántas y de cuántos puntos, y genera.' },
+  { route: 'entregables', title: 'Entregables', todo: 'Descarga los datos, el código Python y el informe.' },
 ];
 
 function ProjectHome() {
-  const { project, fresh } = useStore((s) => ({ project: s.project, fresh: !!s.runtime.scenario && s.runtime.scenario.key === scenarioKey(s.project) }));
+  const { project, progress } = useStore((s) => ({ project: s.project, progress: projectProgress(s) }));
   const [editing, setEditing] = useState(false);
   const p = project;
-  const stoch = p.variables.filter((v) => v.kind !== 'deterministic');
-  const status = {
-    variables: p.variables.length > 0 && p.variables.every((v) => v.model && (v.kind !== 'historical' || v.fit)),
-    dependencia: stoch.length < 2 || p.dependence.manual || !!p.dependence.estimated || p.dependence.mode === 'independent',
-    simulacion: fresh,
-    funciones: p.functions.length > 0,
-    resultados: fresh && p.functions.length > 0,
-  };
+  const status = { ...progress, entregables: progress.trayectorias };
+  const nModelled = p.variables.filter(isModelled).length;
+  const shocks = shockVariables(p);
   const detail = {
-    variables: p.variables.length === 0 ? 'Aún no hay variables.' : `${p.variables.length} ${p.variables.length === 1 ? 'variable' : 'variables'}; ${p.variables.filter((v) => v.model && (v.kind !== 'historical' || v.fit)).length} con modelo listo.`,
-    dependencia: stoch.length < 2 ? 'Con una sola variable aleatoria no hay correlaciones que estimar.' : p.dependence.mode === 'independent' ? 'Variables independientes.' : p.dependence.estimated ? `Correlaciones estimadas con ${p.dependence.estimated.nObs} observaciones.` : p.dependence.manual ? 'Matriz introducida a mano.' : 'Sin estimar: se simularían como independientes.',
-    simulacion: `${p.settings.freq ? stepsLabel(p.settings.horizon, p.settings.freq) : `${p.settings.horizon} pasos`}, ${int(p.settings.nPaths)} trayectorias${fresh ? ' · al día' : ' · pendiente de simular'}.`,
-    funciones: p.functions.length ? p.functions.map((f) => f.name).join(', ') : 'Aún no hay funciones objetivo.',
-    resultados: status.resultados ? 'Listos para leer.' : 'Se calculan al simular con al menos una función objetivo.',
+    datos: p.variables.length === 0 ? 'Aún no hay variables.' : `${p.variables.length} ${p.variables.length === 1 ? 'variable' : 'variables'}${p.settings.freq ? ` · frecuencia ${FREQS[p.settings.freq].label.toLowerCase()}` : ''}.`,
+    modelos: p.variables.length === 0 ? 'Primero hay que cargar datos.' : `${nModelled} de ${p.variables.length} con modelo listo.`,
+    dependencia: shocks.length < 2 ? 'Con una sola variable aleatoria no hay correlaciones que estimar.' : p.dependence.mode === 'independent' ? 'Variables independientes.' : p.dependence.estimated ? `Correlaciones estimadas con ${int(p.dependence.estimated.nObs)} observaciones.` : p.dependence.manual ? 'Matriz introducida a mano.' : 'Sin estimar: se simularían como independientes.',
+    trayectorias: `${int(p.settings.nPaths)} trayectorias de ${p.settings.freq ? stepsLabel(p.settings.nSteps, p.settings.freq) : `${int(p.settings.nSteps)} puntos`}${progress.trayectorias ? ' · generadas' : ' · pendientes de generar'}.`,
+    entregables: progress.trayectorias ? 'Datos, código Python e informe listos para descargar.' : 'Disponibles cuando generes las trayectorias.',
   };
   const next = FLOW.find((f) => !status[f.route]);
   return html`<div class="screen inicio">
@@ -212,9 +208,9 @@ function ProjectHome() {
     ${next ? html`<${Recommend} tag="Siguiente paso" title=${`${next.title}: ${next.todo}`}
       actions=${html`<${Button} variant="primary" small icon="chevronRight" onClick=${() => navigate(next.route)}>Ir a ${next.title}<//>`}>
       <p class="muted small">Puedes moverte libremente entre pasos; el laboratorio te avisa cuando algo queda desactualizado.</p>
-    <//>` : html`<${Recommend} tag="Todo al día" title="El proyecto está simulado y con resultados."
-      actions=${html`<${Button} variant="primary" small icon="chart" onClick=${() => navigate('resultados')}>Ver resultados<//>`}>
-      <p class="muted small">Si cambias un modelo, una correlación o una función, vuelve a simular para actualizar las cifras.</p>
+    <//>` : html`<${Recommend} tag="Todo al día" title="Las trayectorias están generadas con la configuración actual."
+      actions=${html`<${Button} variant="primary" small icon="download" onClick=${() => navigate('entregables')}>Ir a Entregables<//>`}>
+      <p class="muted small">Si cambias un modelo, una correlación o la petición, vuelve a generar para actualizar los entregables.</p>
     <//>`}
     <section class="flow" aria-label="Estado del proyecto">
       ${FLOW.map((f, i) => html`<button type="button" class="flow-step" onClick=${() => navigate(f.route)}>
@@ -225,7 +221,6 @@ function ProjectHome() {
     </section>
     <div class="row">
       <${AskClaude} label="¿Qué debería hacer ahora?" question="Mira el estado de mi proyecto y dime qué paso debería dar ahora y por qué." small=${false} />
-      <${Button} variant="ghost" icon="doc" onClick=${() => navigate('informe')}>Ver el informe del proyecto<//>
     </div>
     <${ProjectList} currentId=${p.id} />
     <${InstallCard} />

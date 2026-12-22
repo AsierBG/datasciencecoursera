@@ -6,7 +6,7 @@
 //   · 'local' — IndexedDB del navegador (desarrollo local, o si la base de datos no responde).
 //
 // Documentos:
-//   index              { projects: [{ id, name, description, updatedAt, nVariables, nFunctions }] }
+//   index              { projects: [{ id, name, description, updatedAt, nVariables, nPaths, nSteps, freq }] }
 //   p_<projectId>      { project, series: { [seriesId]: { n, chunks, freq, source } } }
 //   s_<seriesId>_<k>   { k, t: base64(Float64), y: base64(Float64) }
 // Cada documento de la base de datos admite 256 KiB: las series se trocean.
@@ -125,7 +125,7 @@ const manifests = new Map();     // projectId → { [seriesId]: { n, chunks, fre
 
 function indexEntry(p) {
   return { id: p.id, name: p.name, description: p.description || '', updatedAt: p.updatedAt,
-    nVariables: p.variables.length, nFunctions: p.functions.length };
+    nVariables: p.variables.length, nPaths: p.settings?.nPaths ?? null, nSteps: p.settings?.nSteps ?? null, freq: p.settings?.freq ?? null };
 }
 
 /** Escribe el índice fusionándolo con lo que haya guardado (otro dispositivo pudo añadir proyectos). */

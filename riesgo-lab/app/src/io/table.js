@@ -1336,3 +1336,175 @@ export function analyzeTable(rows, opts = {}) {
     warnings,
   };
 }
+
+// ──────────────────────────────────────────────── nombres y unidades ─────
+
+const CURRENCY_SYMBOL = { eur: '€', euro: '€', euros: '€', '€': '€', usd: '$', us$: '$', $: '$', gbp: '£', '£': '£', chf: 'CHF', jpy: '¥', '¥': '¥' };
+const UNIT_CASE = {
+  mwh: 'MWh', kwh: 'kWh', gwh: 'GWh', twh: 'TWh', wh: 'Wh', mw: 'MW', kw: 'kW', gw: 'GW', mmbtu: 'MMBtu', mbtu: 'MBtu', btu: 'Btu',
+  therm: 'therm', th: 'th', bbl: 'bbl', t: 't', tn: 't', ton: 't', tco2: 'tCO2', tco2e: 'tCO2e', kg: 'kg', m3: 'm³', 'm³': 'm³', nm3: 'Nm³', hm3: 'hm³',
+  gj: 'GJ', mj: 'MJ', l: 'l', mwhd: 'MWh/d', dia: 'día', 'día': 'día', day: 'día', d: 'd', h: 'h', ano: 'año', 'año': 'año', year: 'año',
+  pb: 'pb', bps: 'pb', pp: 'pp', 'ºc': '°C', '°c': '°C', c: 'c', ct: 'c€', cts: 'c€', 'c€': 'c€', cent: 'c€', centimos: 'c€', 'céntimos': 'c€', p: 'p',
+};
+const CUR_WORD = '(?:€|\\$|£|¥|US\\$|EUR|EUROS?|USD|GBP|CHF|JPY|c€|cts?|cent)';
+const DEN_WORD = '(?:[kMGT]?Wh|MMBtu|MBtu|therm|th|bbl|tCO2e?|tn?|ton|kg|N?m3|m³|hm3|GJ|MJ|l|MWh/d)';
+const PHYS_UNIT = '(?:[kMGT]?Wh(?:/d[ií]a|/d|/h)?|[kMG]W|MMBtu|bbl|tCO2e?|N?m3|m³|hm3|GJ|MJ|[ºo°]C|pb|bps|pp)';
+const RE_UNIT_PAREN = /\s*[([{]\s*([^()[\]{}]{1,20}?)\s*[)\]}]\s*$/;
+const RE_UNIT_TAIL_RATIO = new RegExp(`(?:^|[\\s,;:_-]+)(?:en\\s+|in\\s+)?(${CUR_WORD})\\s*[/_]\\s*(${DEN_WORD})\\s*$`, 'i');
+const RE_UNIT_TAIL_WORDS = new RegExp(`[\\s_]+(eur|usd|gbp)[\\s_]+(mwh|kwh|gwh|mmbtu|therm|bbl|tco2|t)\\s*$`, 'i');
+const RE_UNIT_TAIL_SINGLE = new RegExp(`(?:^|[\\s,;:_-]+)(?:en\\s+|in\\s+)?(${PHYS_UNIT}|%|€|\\$|£|EUR|USD|GBP)\\s*$`);
+const RE_GENERIC_SHEET = /^(?:hoja|sheet|feuil|feuille|tabelle|planilha|datos|data|tabla|table|export|exportacion|worksheet|libro|book)\s*[-_]?\s*\d*$/;
+const RE_GENERIC_COL = /^(?:columna|column|col|unnamed|campo|field|var|variable|serie|series)\s*:?\s*\d*$/;
+const GENERIC_WORDS = new Set([
+  'precio', 'precios', 'price', 'prices', 'valor', 'valores', 'value', 'values', 'importe', 'importes', 'amount', 'cierre', 'close', 'closing',
+  'settle', 'settlement', 'liquidacion', 'last', 'ultimo', 'dato', 'datos', 'data', 'serie', 'series', 'cotizacion', 'cotizaciones',
+  'medio', 'media', 'promedio', 'mean', 'average', 'avg', 'px', 'val', 'y', 'v', 'x', 'de', 'del', 'la', 'el', 'the', 'of',
+  'diario', 'diaria', 'horario', 'horaria', 'mensual', 'daily', 'hourly', 'monthly', 'observado', 'observacion', 'obs', 'nivel', 'level',
+]);
+
+function normalizeUnitPart(s) {
+  const k = s.trim().toLowerCase();
+  if (Object.hasOwn(CURRENCY_SYMBOL, k)) return CURRENCY_SYMBOL[k];
+  const plain = k.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (Object.hasOwn(UNIT_CASE, k)) return UNIT_CASE[k];
+  if (Object.hasOwn(UNIT_CASE, plain)) return UNIT_CASE[plain];
+  return s.trim();
+}
+
+/**
+ * Unidad en forma canónica: "EUR/MWh" → "€/MWh", "usd/bbl" → "$/bbl", "mwh" → "MWh".
+ * Lo que no se reconoce se devuelve tal cual (recortado).
+ */
+export function normalizeUnit(unit) {
+  const s = String(unit ?? '').replace(/\s+/g, ' ').trim();
+  if (s === '') return '';
+  if (s.length > 24) return s;
+  return s.split('/').map((p) => normalizeUnitPart(p)).join('/');
+}
+
+function looksLikeUnit(s) {
+  const t = s.trim();
+  if (t === '' || t.length > 20) return false;
+  if (/[€$£¥%°º]/.test(t)) return true;
+  const parts = t.split('/');
+  if (parts.length > 3) return false;
+  let known = 0;
+  for (const p of parts) {
+    const k = p.trim().toLowerCase();
+    const plain = k.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (Object.hasOwn(CURRENCY_SYMBOL, k) || Object.hasOwn(UNIT_CASE, k) || Object.hasOwn(UNIT_CASE, plain)) known++;
+  }
+  return known === parts.length || (parts.length > 1 && known >= 1);
+}
+
+/** ¿La cabecera entera es una unidad ("MWh", "EUR/MWh", "%")? Las letras sueltas ("t", "h") no cuentan. */
+function isPureUnit(s) {
+  const t = s.trim();
+  if (t === '' || t.length > 14 || /\s/.test(t)) return false;
+  if (t === '%' || t === '€' || t === '$') return true;
+  const parts = t.split('/');
+  if (parts.length === 1 && t.length < 2) return false;
+  for (const p of parts) {
+    const k = p.toLowerCase();
+    if (!(Object.hasOwn(CURRENCY_SYMBOL, k) || (Object.hasOwn(UNIT_CASE, k) && (k.length > 1 || parts.length > 1)))) return false;
+  }
+  return parts.length > 1 || /^(?:[kMGT]?Wh|[kMG]W|MMBtu|EUR|USD|GBP|bbl|tCO2e?)$/i.test(t);
+}
+
+function isGenericHeader(name) {
+  const k = normText(name);
+  if (k === '') return true;
+  if (RE_GENERIC_COL.test(k)) return true;
+  for (const w of k.split(' ')) if (!GENERIC_WORDS.has(w) && !/^\d+$/.test(w)) return false;
+  return true;
+}
+
+function cleanFileName(fileName) {
+  let s = String(fileName ?? '').replace(/^.*[\\/]/, '');
+  const dot = s.lastIndexOf('.');
+  if (dot > 0 && s.length - dot <= 6) s = s.slice(0, dot);
+  s = s.replace(/[_]+/g, ' ').replace(/\s*\(\d+\)\s*$/, '')
+    .replace(/[\s-]+(?:19|20)\d{2}[-.]?(?:0[1-9]|1[0-2])(?:[-.]?(?:0[1-9]|[12]\d|3[01]))?\s*$/, '') // sello de fecha al final
+    .replace(/\s+/g, ' ').trim();
+  if (s === '') return '';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/**
+ * Convierte un nombre en un símbolo válido para fórmulas y columnas de salida:
+ * /^[A-Za-z_][A-Za-z0-9_]*$/, sin acentos, de 24 caracteres como mucho.
+ * `taken` (opcional): símbolos ya usados; si hay choque se añade _2, _3…
+ */
+export function suggestSymbol(name, taken) {
+  let s = String(name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/€/g, 'EUR').replace(/\$/g, 'USD').replace(/%/g, 'pct')
+    .replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  if (s === '') s = 'X';
+  if (/^\d/.test(s)) s = `v_${s}`;
+  if (s.length > 24) s = s.slice(0, 24).replace(/_+$/, '');
+  if (!taken) return s;
+  const used = taken instanceof Set ? taken : new Set(taken);
+  const has = (x) => { for (const u of used) if (String(u).toLowerCase() === x.toLowerCase()) return true; return false; };
+  if (!has(s)) return s;
+  for (let k = 2; ; k++) {
+    const suffix = `_${k}`;
+    const cand = `${s.slice(0, 24 - suffix.length)}${suffix}`;
+    if (!has(cand)) return cand;
+  }
+}
+
+/**
+ * Propone un nombre limpio de variable y su unidad a partir de la cabecera de la columna.
+ *   "Precio (EUR/MWh)" + archivo "spot_es_diario.csv"  → { name: 'Spot es diario', unit: '€/MWh' }
+ *   "TTF Cal+1 €/MWh"                                   → { name: 'TTF Cal+1', unit: '€/MWh' }
+ *   "volume_MWh"                                        → { name: 'volume', unit: 'MWh' }
+ * Si la cabecera es genérica ("Precio", "Valor", "Cierre", "Columna 2", vacía…) se usa el nombre
+ * de la hoja cuando dice algo (no "Hoja1") y, si no, el del archivo sin extensión.
+ * @param {string} header     cabecera de la columna (`analysis.columns[j].name`)
+ * @param {string} [fileName]
+ * @param {string} [sheetName]
+ * @returns {{ name: string, unit: string, symbol: string, generic: boolean }}
+ *   `generic`: la cabecera no aportaba nombre y se ha tomado del archivo o de la hoja.
+ */
+export function suggestNames(header, fileName, sheetName) {
+  let h = String(header ?? '').replace(/[\u00a0\s]+/g, ' ').trim();
+  let unit = '';
+  // Sufijo " (2)" que añade analyzeTable a las cabeceras repetidas: se aparta y se repone al final.
+  let dupSuffix = '';
+  let m = /\s\((\d{1,2})\)$/.exec(h);
+  if (m && /[)\]]$/.test(h.slice(0, m.index))) {
+    dupSuffix = ` (${m[1]})`;
+    h = h.slice(0, m.index);
+  }
+  m = RE_UNIT_PAREN.exec(h);
+  if (isPureUnit(h)) {
+    unit = normalizeUnit(h); // la cabecera es solo la unidad ("MWh", "EUR/MWh")
+    h = '';
+  } else if (m && looksLikeUnit(m[1])) {
+    unit = normalizeUnit(m[1]);
+    h = h.slice(0, m.index).trim();
+  } else if ((m = RE_UNIT_TAIL_RATIO.exec(h))) {
+    unit = normalizeUnit(`${m[1]}/${m[2]}`);
+    h = h.slice(0, m.index).trim();
+  } else if ((m = RE_UNIT_TAIL_WORDS.exec(h))) {
+    unit = normalizeUnit(`${m[1]}/${m[2]}`);
+    h = h.slice(0, m.index).trim();
+  } else if ((m = RE_UNIT_TAIL_SINGLE.exec(h)) && m.index > 0) {
+    unit = normalizeUnit(m[1]);
+    h = h.slice(0, m.index).trim();
+  }
+  h = h.replace(/[\s,;:·\-_/]+$/, '').replace(/^[\s,;:·\-_/]+/, '').replace(/\s+(?:en|in)$/i, '').trim();
+
+  const generic = isGenericHeader(h);
+  let name = h;
+  if (generic) {
+    const file = cleanFileName(fileName);
+    const sheet = String(sheetName ?? '').replace(/\s+/g, ' ').trim();
+    const sheetInformative = sheet !== '' && !RE_GENERIC_SHEET.test(normText(sheet))
+      && normText(sheet) !== normText(file) && normText(sheet) !== normText(String(fileName ?? '').replace(/\.[A-Za-z0-9]+$/, ''));
+    name = sheetInformative ? sheet : (file || h || 'Variable');
+  }
+  if (dupSuffix && !generic) name += dupSuffix;
+  if (name.length > 60) name = `${name.slice(0, 59).trim()}…`;
+  return { name, unit, symbol: suggestSymbol(name), generic };
+}
