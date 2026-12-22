@@ -25,7 +25,8 @@ function HistDetail({ model, fit, facts, freq, unit }) {
     if (!fit || !Number.isFinite(d.longRunLevel)) {
       return html`<p class="mdl-p">Las trayectorias volverán al nivel de largo plazo que salga de la calibración${model.seasonality ? ', con el patrón estacional encima' : ''}. Lo verás aquí en cuanto calibres.</p>`;
     }
-    return html`<p class="mdl-p">Nivel de largo plazo estimado: <strong class="num">${withUnit(d.longRunLevel, unit)}</strong>${log ? ' (es una mediana)' : ''}${model.seasonality ? ', más el patrón estacional' : ''}.
+    const ref = log ? facts.median : facts.mean;
+    return html`<p class="mdl-p">Nivel de largo plazo estimado: <strong class="num">${withUnit(d.longRunLevel, unit)}</strong>${log ? ' (es una mediana)' : ''}${model.seasonality ? ', más el patrón estacional' : ''}${Number.isFinite(ref) ? `; la ${log ? 'mediana' : 'media'} del histórico es ${withUnit(ref, unit)}` : ''}.
       Las trayectorias parten del último dato (${withUnit(facts.lastY, unit)}) y recorren la mitad de la distancia cada ${stepsText(d.halfLife, freq)}${calendarText(d.halfLife, freq) ? ` (${calendarText(d.halfLife, freq)})` : ''}.${' '}
       <${Term} id="nivel_largo_plazo">¿Qué es el nivel de largo plazo?<//></p>`;
   }
@@ -36,7 +37,7 @@ function HistDetail({ model, fit, facts, freq, unit }) {
   const t = Number.isFinite(se) && se > 0 ? Math.abs(d.annualDrift / se) : NaN;
   const years = Number.isFinite(facts.years) ? facts.years : NaN;
   return html`<div class="stack tight">
-    <p class="mdl-p">Deriva histórica: <strong class="num">${size(d.annualDrift, model, unit)} al año</strong> (anualizada: la deriva por ${FREQS[freq]?.unit || 'paso'} multiplicada por ${num(ppy, 0)} pasos por año${model.jumps ? '; incluye el efecto medio de los saltos' : ''}).
+    <p class="mdl-p">Deriva histórica: <strong class="num">${size(d.annualDrift, model, unit)}</strong> al año (anualizada: la deriva por ${FREQS[freq]?.unit || 'paso'} multiplicada por ${num(ppy, 0)} pasos por año${model.jumps ? '; incluye el efecto medio de los saltos' : ''}).
       ${log ? ` La mediana de las trayectorias ${d.annualDrift >= 0 ? 'crecería' : 'bajaría'} un ${pct(Math.abs(Math.expm1(d.annualDrift)), 1)} cada año.` : ''}</p>
     <${Notice} tone="warn">Es la cifra peor estimada del modelo${Number.isFinite(years) ? `: con ${num(years, 1)} años de histórico` : ''}${Number.isFinite(se) ? `, su error estándar es de ±${size(se, model, unit)} al año` : ''}.
       ${Number.isFinite(t) ? (t < 2 ? ' No se distingue de cero: prolongarla es apostar por el azar del periodo.' : ' Es estadísticamente clara, pero prolongarla todo el horizonte sigue siendo una hipótesis: compruébala.') : ''}${' '}

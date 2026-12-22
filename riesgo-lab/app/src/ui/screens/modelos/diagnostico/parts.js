@@ -7,7 +7,7 @@ import { BLOCKS, TESTS } from '../../../../content/index.js';
 import { setUi } from '../../../store.js';
 import { Button, Icon, Pill, RichText, Verdict } from '../../../components.js';
 import { auto } from '../../../fmt.js';
-import { fin, pText, testOk } from './read.js';
+import { pText, testOk } from './read.js';
 
 /** Nombre visible de cada bloque del modelo (el mismo que usa la pestaña Modelo). */
 export const BLOCK_LABELS = {
@@ -20,11 +20,27 @@ export const BLOCK_LABELS = {
   drift: BLOCKS?.drift?.title || 'Senda central',
 };
 
-/** Abre la pestaña Modelo. `modelFocus` es una pista opcional del bloque que se quería ver. */
+/**
+ * Abre la pestaña Modelo. Si se indica un bloque, intenta además dejar a la vista su
+ * decisión (la pestaña Modelo las rotula `#decision-<bloque>`); si aún no existe —por
+ * ejemplo, porque la variable todavía no tiene modelo—, se queda al principio de la pestaña.
+ * `modelFocus` guarda la pista por si la pestaña Modelo quiere usarla.
+ */
 export function goModel(block) {
   setUi({ variableTab: 'modelo', modelFocus: block || null });
-  const main = typeof document !== 'undefined' ? document.querySelector('.main') : null;
+  if (typeof document === 'undefined') return;
+  const main = document.querySelector('.main');
   if (main) main.scrollTop = 0;
+  if (!block) return;
+  let tries = 0;
+  const seek = () => {
+    const el = document.getElementById(`decision-${block}`);
+    if (el) {
+      el.scrollIntoView({ block: 'center' });
+      try { el.focus({ preventScroll: true }); } catch { /* sin foco */ }
+    } else if (++tries < 12) setTimeout(seek, 100);
+  };
+  setTimeout(seek, 60);
 }
 
 const NEUTRAL_ICON = 'minus';
@@ -244,10 +260,3 @@ export function Deferred({ height = 300, children }) {
   if (ready) return children;
   return html`<div class="dg-skel" style=${`height:${height}px`} role="status" aria-label="Dibujando el gráfico…"></div>`;
 }
-
-/** Valor con «—» si no es finito, envuelto en la voz de medir. */
-export function Num({ children }) {
-  return html`<span class="num">${children}</span>`;
-}
-
-export { fin };

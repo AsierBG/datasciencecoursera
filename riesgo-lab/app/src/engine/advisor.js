@@ -429,21 +429,35 @@ export function adviceSnapshot(rec, at) {
 export function rankFits(fits) {
   const ok = fits.filter((f) => f.summary && Number.isFinite(f.summary.bic));
   if (!ok.length) return [];
-  const minBic = Math.min(...ok.map((f) => f.summary.bic));
-  const minAic = Math.min(...ok.map((f) => f.summary.aic));
+  // EWMA no tiene volatilidad de largo plazo: puede ajustar muy bien el pasado con un solo
+  // parámetro y, aun así, ser mala elección para simular muchos pasos (su volatilidad
+  // simulada se apaga o se dispara). Se lista aparte, sin puesto, para que no «gane».
+  const shortOnly = (f) => f.spec && f.spec.family === 'dynamic' && f.spec.vol === 'ewma';
+  const main = ok.filter((f) => !shortOnly(f));
+  const base = main.length ? main : ok;
+  const minBic = Math.min(...base.map((f) => f.summary.bic));
+  const minAic = Math.min(...base.map((f) => f.summary.aic));
   const rows = ok.map((f) => {
     const rd = f.summary.residualDiagnostics || {};
     const auto = rd.lbZ ? !(rd.lbZ.pValue < 0.05) : null;
     const arch = rd.lbZ2 ? !(rd.lbZ2.pValue < 0.05) : null;
     return {
       ...f,
+      shortHorizonOnly: main.length > 0 && shortOnly(f),
       deltaBic: f.summary.bic - minBic,
       deltaAic: f.summary.aic - minAic,
       residualsOk: { autocorrelation: auto, archEffects: arch, all: auto !== false && arch !== false },
     };
   });
-  rows.sort((a, b) => a.summary.bic - b.summary.bic);
-  rows.forEach((r, i) => {
+  rows.sort((a, b) => (a.shortHorizonOnly - b.shortHorizonOnly) || (a.summary.bic - b.summary.bic));
+  let place = 0;
+  rows.forEach((r) => {
+    if (r.shortHorizonOnly) {
+      r.rank = null;
+      r.note = `${r.deltaBic < 0 ? 'Ajusta el pasado incluso mejor que el primero, pero' : 'Sencillo, pero'} su volatilidad no tiene nivel de largo plazo: al simular muchos pasos se apaga o se dispara. Solo para horizontes cortos; por eso no entra en la clasificación.`;
+      return;
+    }
+    const i = place++;
     r.rank = i + 1;
     if (r.summary.converged === false) r.note = 'El ajuste no ha convergido con claridad: toma sus parámetros con cautela.';
     else if (i === 0 && r.residualsOk.all) r.note = 'Mejor equilibrio entre ajuste y sencillez, y sus residuos no dejan estructura por explicar.';

@@ -1245,7 +1245,15 @@ function decisionBlocks(ctx, x) {
     const ev = evidenceItems(step);
     if (step) {
       const agree = str(step.choice) === opt;
-      if (agree) {
+      // La senda central por defecto depende de la media: «sin tendencia» con paseo aleatorio y
+      // «nivel histórico» con reversión. Si el usuario cambió la media, que la senda pase a su
+      // opción por defecto es consecuencia de esa decisión, no un desacuerdo aparte.
+      const meanStep = steps.find((s) => s.decision === 'mean');
+      const followsMean = block === 'drift' && !agree && meanStep && str(meanStep.choice) !== spec.mean
+        && opt === (spec.mean === 'ar1' ? 'hist' : 'zero') && !userNote;
+      if (followsMean) {
+        out.push(para(`Es la opción por defecto para la media elegida: se deriva de la decisión tomada en ese bloque (el consejero, que proponía otra media, sugería ${quote(str(step.label) || optionLabel(block, str(step.choice), null))}).`));
+      } else if (agree) {
         out.push(para(`Coincide con la propuesta del consejero (${quote(str(step.label) || label)}).${ev.length ? ' Evidencia en esta variable:' : ''}`));
         out.push(list(ev));
         if (str(step.why)) out.push(para(`Motivo del consejero: ${quoteEnd(step.why)}`));

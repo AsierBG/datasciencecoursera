@@ -52,6 +52,33 @@ function gapProfile(series) {
   return out;
 }
 
+/**
+ * Saltos atípicos entre un dato y el siguiente: variaciones a más de 8 veces la dispersión
+ * típica (mediana y MAD, que no se dejan arrastrar por los propios picos).
+ */
+function outlierProfile(series) {
+  const { t, y } = series;
+  const n = y.length;
+  if (n < 20) return null;
+  const d = new Float64Array(n - 1);
+  for (let i = 1; i < n; i++) d[i - 1] = y[i] - y[i - 1];
+  const sorted = Float64Array.from(d).sort();
+  const med = sorted[(n - 1) >> 1];
+  const dev = new Float64Array(n - 1);
+  for (let i = 0; i < n - 1; i++) dev[i] = Math.abs(d[i] - med);
+  dev.sort();
+  const mad = dev[(n - 1) >> 1] * 1.4826;
+  if (!(mad > 0)) return null;
+  let count = 0;
+  let worst = -1;
+  let worstZ = 0;
+  for (let i = 0; i < n - 1; i++) {
+    const z = Math.abs(d[i] - med) / mad;
+    if (z > 8) { count++; if (z > worstZ) { worstZ = z; worst = i; } }
+  }
+  return { count, share: count / (n - 1), at: worst >= 0 ? t[worst + 1] : NaN, from: worst >= 0 ? y[worst] : NaN, to: worst >= 0 ? y[worst + 1] : NaN };
+}
+
 function plural(n, one, many) {
   return `${int(n)} ${n === 1 ? one : many}`;
 }
@@ -93,7 +120,7 @@ function MetaForm({ variable, otherSymbols, stats }) {
 
 // ── Lo que dicen los datos ───────────────────────────────────────────────────
 
-function qualityFacts(variable, series, stats, gaps) {
+function qualityFacts(variable, series, stats, gaps, outliers) {
   const items = [];
   const unitWord = FREQS[series.freq] || { unit: 'paso', units: 'pasos' };
   const imp = series.source?.imported || null;
@@ -112,7 +139,7 @@ function qualityFacts(variable, series, stats, gaps) {
     const how = { mean: 'se tomó la media', last: 'se conservó el último valor', first: 'se conservó el primer valor' }[imp.duplicatesPolicy] || 'se fundieron en un dato';
     items.push({ label: `Al cargar había ${plural(imp.duplicates, 'marca de tiempo repetida', 'marcas de tiempo repetidas')}: ${how}.${imp.fallDays ? ' Es lo normal en la hora repetida del cambio de hora de octubre.' : ''}`, value: int(imp.duplicates), verdict: 'info' });
   }
-  if (imp && imp.missing > 0) items.push({ label: `Al cargar se descartaron ${plural(imp.missing, 'fila sin dato', 'filas sin dato')}${imp.invalid ? ` (${int(imp.invalid)} con texto en lugar de número)` : ''}.`, value: int(imp.missing), verdict: 'info' });
+  if (imp && imp.missing > 0) items.push({ label: `Al cargar ${imp.missing === 1 ? 'se descartó 1 fila sin dato' : `se descartaron ${int(imp.missing)} filas sin dato`}${imp.invalid ? ` (${int(imp.invalid)} con texto en lugar de número)` : ''}.`, value: int(imp.missing), verdict: 'info' });
   if (imp && imp.springDays > 0) items.push({ label: `${plural(imp.springDays, 'día', 'días')} de 23 horas (cambio de hora de marzo): la hora 02:00 no existe y queda como hueco.`, value: int(imp.springDays), verdict: 'info' });
   if (stats.negatives > 0) {
     items.push({ label: `${plural(stats.negatives, 'valor negativo', 'valores negativos')}${stats.zeros ? ` y ${plural(stats.zeros, 'cero', 'ceros')}` : ''}: no admite logaritmos. El modelo trabajará en niveles y las trayectorias podrán ser negativas.`, value: int(stats.negatives + stats.zeros), verdict: 'warn' });
@@ -120,6 +147,14 @@ function qualityFacts(variable, series, stats, gaps) {
     items.push({ label: `${plural(stats.zeros, 'valor igual a cero', 'valores iguales a cero')}: no admite logaritmos tal cual (el logaritmo de cero no existe).`, value: int(stats.zeros), verdict: 'warn' });
   } else {
     items.push({ label: 'Todos los valores son positivos: admite logaritmos, que es lo habitual en precios.', value: 'sí', verdict: 'good' });
+  }
+  if (outliers && outliers.count > 0) {
+    items.push({
+      label: `${plural(outliers.count, 'salto atípico', 'saltos atípicos')} entre un dato y el siguiente (más de 8 veces la variación habitual). El mayor, el ${dateFor(outliers.at, series.freq)}: de ${auto(outliers.from)} a ${auto(outliers.to)}. ${outliers.share > 0.01 ? 'Son frecuentes: es una serie con picos, y el modelo tendrá que recogerlos.' : 'Un pico real se queda; un error de carga se corrige en el archivo de origen.'}`,
+      value: int(outliers.count), verdict: 'info',
+    });
+  } else if (outliers) {
+    items.push({ label: 'Sin saltos atípicos entre un dato y el siguiente.', value: '0', verdict: 'good' });
   }
   if (imp && imp.resampled) items.push({ label: `Se agregó al cargarla: de ${imp.resampled.from ? freqLow(imp.resampled.from) : 'intervalos irregulares'} a ${freqLow(imp.resampled.to)} con ${AGG_TEXT[imp.resampled.agg] || imp.resampled.agg}.`, value: '', verdict: 'info' });
   return items;
@@ -378,7 +413,8 @@ export function VariableDetail({ variable, series, onClose }) {
   const [marks, setMarks] = useState([]);
   const stats = useMemo(() => (series ? seriesStats(series.t, series.y, series.freq) : null), [series]);
   const gaps = useMemo(() => (series ? gapProfile(series) : null), [series]);
-  const facts = useMemo(() => (series && stats ? qualityFacts(variable, series, stats, gaps) : []), [series, stats, gaps]);
+  const outliers = useMemo(() => (series ? outlierProfile(series) : null), [series]);
+  const facts = useMemo(() => (series && stats ? qualityFacts(variable, series, stats, gaps, outliers) : []), [series, stats, gaps, outliers]);
   // El nombre de la serie del gráfico es fijo: así escribir en la ficha no vuelve a pintar miles de puntos.
   const chartSeries = useMemo(() => (series ? [{ name: 'Valor', t: series.t, y: series.y }] : []), [series]);
   const entries = log ? log.split('\u0002').map((x) => x.split('\u0001')) : [];

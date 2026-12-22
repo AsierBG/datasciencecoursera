@@ -2,7 +2,7 @@
 
 import { FREQS, FREQ_ORDER } from '../../../engine/core/time.js';
 import { isValidSymbol, symbolFromName, uniqueSymbol } from '../../store.js';
-import { date, dateFor } from '../../fmt.js';
+import { dateFor } from '../../fmt.js';
 
 export const CATEGORY_OPTIONS = [
   { value: 'spot', label: 'Spot' },
@@ -141,9 +141,4 @@ export function guessCategory(name, unit, fileName = '') {
   const file = norm(fileName);
   for (const [cat, re] of CATEGORY_RULES) if ((cat === 'spot' || cat === 'future') && re.test(file)) return cat;
   return 'other';
-}
-
-/** Fecha corta de un instante (sin hora). */
-export function day(ms) {
-  return date(ms);
 }

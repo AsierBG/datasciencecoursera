@@ -7,7 +7,8 @@
 //
 // Abre la app sin proyecto, entra en Aprender, recorre las siete secciones abriendo fichas,
 // busca «garch», «copula» (sin tilde), «semivida» y una frase de las preguntas frecuentes,
-// abre un resultado de cada tipo y sigue enlaces de «Relacionado». Falla si hay errores o
+// abre un resultado de cada tipo y sigue enlaces de «Relacionado»; en claro, además, abre
+// todas las fichas de la biblioteca (los términos del glosario incluidos). Falla si hay errores o
 // avisos en la consola (los de KaTeX incluidos), fórmulas que KaTeX no entiende, marcado sin
 // interpretar, ids repetidos, encabezados que se saltan un nivel o algo que se sale de su caja.
 // Capturas en tests/.tmp/aprender-*.png.
@@ -447,6 +448,37 @@ async function keyboardAndTour(page, name, { mobile }) {
   check(await selectedTab(page) === 'empezar', 'al volver, Aprender empieza de nuevo');
 }
 
+// ── Todo abierto ─────────────────────────────────────────────────────────────
+
+/** Abre todas las fichas de todas las secciones (los 132 términos incluidos) y revisa que nada se rompe ni se sale. */
+async function everythingOpen(page) {
+  const openAll = () => page.evaluate(() => {
+    const closed = [...document.querySelectorAll('#apr-panel .apr-fold-btn[aria-expanded="false"]')];
+    closed.forEach((b) => b.click());
+    return closed.length;
+  });
+  let total = 0;
+  for (const id of ['empezar', 'decisiones', 'clasicos', 'contrastes', 'dependencia', 'trayectorias', 'glosario']) {
+    await tab(page, id);
+    const t0 = Date.now();
+    const n = await openAll();
+    await page.waitForFunction(() => document.querySelectorAll('#apr-panel .apr-fold-btn[aria-expanded="false"]').length === 0, null, { timeout: 15000 });
+    await settle(page, 300);
+    total += n;
+    const ms = Date.now() - t0;
+    if (ms > 4000) fail(`abrir las ${n} fichas de «${id}» tarda ${ms} ms`);
+    await inspect(page, `«${id}» con sus ${n} fichas abiertas (${ms} ms)`);
+  }
+  // el glosario entero abierto, también en A–Z
+  await page.click('#apr-glosario-az');
+  await settle(page, 600);
+  await inspect(page, 'glosario A–Z con todo abierto');
+  await page.click('#apr-glosario-plegar');
+  await page.click('#apr-glosario-temas');
+  await settle(page);
+  ok(`se han abierto ${total} fichas`);
+}
+
 // ── Pasadas ──────────────────────────────────────────────────────────────────
 
 async function run(cfg) {
@@ -467,6 +499,7 @@ async function run(cfg) {
     check(await count(page, '.apr-ia .aibox') === 1, 'el cajetín de Claude está junto al buscador');
     await sections(page, name, { mobile });
     await searching(page, name);
+    if (cfg.theme === 'light') await everythingOpen(page);
     await keyboardAndTour(page, name, { mobile });
   } catch (err) {
     fail(`la prueba se interrumpió: ${err.stack || err}`);

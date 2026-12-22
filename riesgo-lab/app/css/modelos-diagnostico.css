@@ -24,6 +24,7 @@ button.dg-finding-row:hover { background: var(--surface-2); }
 .dg-finding-go { color: var(--ink-3); align-self: center; display: flex; }
 button.dg-finding-row:hover .dg-finding-go { color: var(--accent); }
 
+.dg-summary-foot { flex-basis: 14rem; }
 .dg-notes { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 0.4em; font-size: var(--fs-1); }
 
 /* ── Sección plegable ──────────────────────────────────────────── */

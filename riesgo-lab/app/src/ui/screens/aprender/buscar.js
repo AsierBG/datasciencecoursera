@@ -14,7 +14,7 @@ import {
   normalize, plainText, searchGlossary,
 } from '../../../content/index.js';
 import { AskClaude, Icon } from '../../components.js';
-import { akaText, depNote, depNoteIds, Ficha, PY_PARTS } from './fichas.js';
+import { akaText, depNote, depNoteIds, Ficha, limitOf, PY_PARTS } from './fichas.js';
 import { BLOCK_ORDER, domId, Fold, scrollToId, SECTIONS, tabOfKey } from './partes.js';
 
 export const KINDS = [
@@ -33,8 +33,41 @@ const SHOWN = 5; // resultados visibles por grupo antes de «ver todos»
 
 // ── Índice ───────────────────────────────────────────────────────────────────
 
-// Texto llano para buscar y para los fragmentos: las fórmulas quedan como «…».
-const flat = (s) => plainText(String(s ?? '').replace(/\$\$[\s\S]+?\$\$/g, ' … ').replace(/\$[^$\n]+\$/g, '…'))
+const GREEK = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', theta: 'θ', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν',
+  xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', varphi: 'φ', chi: 'χ', omega: 'ω', eta: 'η',
+  Delta: 'Δ', Phi: 'Φ', Sigma: 'Σ', Omega: 'Ω', Gamma: 'Γ',
+};
+const SYMBOLS = {
+  lt: '<', gt: '>', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', sim: '~', times: '×', cdot: '·', pm: '±',
+  to: '→', infty: '∞', sum: 'Σ', ldots: '…', dots: '…', cdots: '…', qquad: ' ', quad: ' ', top: 'ᵀ', ln: 'ln ', exp: 'exp ', sin: 'sin ', log: 'log ',
+};
+
+/** Una fórmula en línea como texto legible, para los fragmentos del buscador: «|φ| < 1», «√(ω/(1−α−β))». */
+function texToText(tex) {
+  let t = String(tex).replace(/\{,\}/g, ',');
+  for (let i = 0; i < 4; i += 1) {
+    t = t.replace(/\\sqrt\{([^{}]*)\}/g, '√($1)').replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)')
+      .replace(/\\(?:text|mathrm|mathbf|mathbb|mathcal|operatorname|hat|bar|tilde)\{([^{}]*)\}/g, ' $1')
+      .replace(/([_^])\{([^{}]*)\}/g, (m, op, inner) => (inner.length > 1 ? `${op}(${inner})` : `${op}${inner}`));
+  }
+  return t
+    .replace(/\^\(2\)|\^2(?![0-9A-Za-z])/g, '²')
+    .replace(/\\(?:left|right|big|Big|bigl|bigr|Bigl|Bigr|displaystyle|hat|bar|tilde|mathbb|mathbf|mathcal|mathrm)(?![A-Za-z])/g, '')
+    .replace(/\\([A-Za-z]+)/g, (m, name) => GREEK[name] ?? SYMBOLS[name] ?? '')
+    .replace(/\\[,;:! ]/g, ' ')
+    .replace(/\\([{}|])/g, '$1')
+    .replace(/[{}]/g, '')
+    .replace(/-/g, '−')
+    .replace(/\s+/g, ' ')
+    .replace(/\( /g, '(')
+    .replace(/(ln|exp|sin|log) \(/g, '$1(')
+    .trim();
+}
+
+// Texto llano para buscar y para los fragmentos. Las fórmulas en línea se pasan a texto
+// legible; las destacadas se omiten.
+const flat = (s) => plainText(String(s ?? '').replace(/\$\$[\s\S]+?\$\$/g, ' … ').replace(/\$([^$\n]+)\$/g, (m, tex) => texToText(tex) || '…'))
   .replace(/\s+/g, ' ').replace(/ ([.,;:)])/g, '$1').trim();
 
 /** normalize() conservando la longitud, para que las posiciones valgan en el texto original. */
@@ -109,8 +142,9 @@ function buildIndex() {
   for (const [id, s] of Object.entries(PYTHON_GUIDE.sections || {})) {
     out.push(entry(`pys:${id}`, 'entregables', s.title, 'Partes del script de Python', s.explain));
   }
-  for (const [id, l] of Object.entries(LIMITATIONS)) {
-    out.push(entry(`lim:${id}`, 'entregables', l.title, 'Límite', l.text));
+  for (const id of Object.keys(LIMITATIONS)) {
+    const l = limitOf(id);
+    if (l) out.push(entry(`lim:${id}`, 'entregables', l.title, 'Límite', l.text));
   }
   FAQ.forEach((f, i) => out.push(entry(`faq:${i}`, 'faq', f.q, 'Pregunta frecuente', f.a)));
   TOUR.forEach((t, i) => out.push(entry(`tour:${i}`, 'faq', t.title, `Recorrido · parada ${t.step || i + 1}`, t.text)));
@@ -290,7 +324,8 @@ export function SearchResults({ query, ctx }) {
 
   return html`<section class="apr-results" id="apr-resultados" aria-label="Resultados de la búsqueda">
     <header class="apr-results-head">
-      <h2 role="status">${res.total === 1 ? '1 resultado' : `${res.total} resultados`} para «${query}»</h2>
+      <h2>${res.total === 1 ? '1 resultado' : `${res.total} resultados`} para «${query}»</h2>
+      <p class="sr-only" role="status">${res.total === 1 ? '1 resultado' : `${res.total} resultados`} para «${query}», en ${res.groups.length === 1 ? '1 grupo' : `${res.groups.length} grupos`}.</p>
       ${res.groups.length > 1 ? html`<nav class="apr-jumps" aria-label="Tipos de resultado">
         ${res.groups.map((g) => html`<button type="button" class="chip" key=${g.id} id=${`apr-res-ir-${g.id}`}
           onClick=${() => scrollToId(`apr-res-grupo-${g.id}`)}>${g.label} <span class="apr-count">${g.items.length}</span></button>`)}

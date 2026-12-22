@@ -10,24 +10,25 @@
 //           description, agg, toFreq, byClaude, series }      // series: la que devuelve buildSeries
 //
 // Exporta: readSources, pastedSource, emptyReview, appendFiles, stashReview, stashedReview,
-//          reviewCounts, sourceOf, listDetected, ImportReview.
+//          sourceOf, listDetected, ImportReview.
 
 import { html, useEffect, useMemo, useState } from '../../../../vendor/htm-preact.js';
 import { FREQS, FREQ_ORDER } from '../../../engine/core/time.js';
 import { readFiles, parsePasted } from '../../../io/parse.js';
 import { analyzeTable, cellToString, DATE_FORMATS } from '../../../io/table.js';
 import { buildSeries, resample } from '../../../io/series.js';
-import { logDecision, useStore } from '../../store.js';
+import { getState, logDecision, useStore } from '../../store.js';
 import { addHistoricalVariables } from '../../actions.js';
 import { suggestColumns } from '../../assistant.js';
 import { claudeErrorMessage } from '../../platform.js';
 import {
-  Button, ChoiceList, Icon, Notice, NumberInput, Pill, RichText, Segmented, Select, Spinner, TextInput, Toggle, toast,
+  Button, ChoiceList, Explain, Icon, Notice, NumberInput, Pill, RichText, Segmented, Select, Spinner, TextInput, Toggle, toast,
 } from '../../components.js';
 import { Sparkline } from '../../charts.js';
 import { auto, int } from '../../fmt.js';
+import { applyProjectFrequency } from './frecuencia.js';
 import {
-  AGG_HELP, AGG_OPTIONS, AGG_TEXT, CATEGORY_HINT, CATEGORY_OPTIONS, coarsest, defaultAgg, freeSymbol, freqLow, freqName,
+  AGG_HELP, AGG_OPTIONS, AGG_TEXT, CATEGORY_OPTIONS, coarsest, defaultAgg, freeSymbol, freqLow, freqName,
   fromDateInput, guessCategory, isFiner, nextPaint, periodText, symbolProblem, toDateInput,
 } from './comun.js';
 
@@ -40,6 +41,13 @@ const BIG_TABLE = 20_000;
 let seq = 0;
 
 const DEFAULT_OPTS = { decimal: 'auto', dateFormat: 'auto', duplicates: 'mean', headerRow: null, start: null, freq: 'D' };
+
+const CHECKLIST = `Un dato mal leído no da error: da una volatilidad falsa. Mira cuatro cosas en cada serie.
+
+- **Los valores.** El rango (de… a…) tiene que ser del orden que esperas. Si un precio de 64,00 aparece como 6.400, el separador decimal está mal: corrígelo en «Corrige cómo se lee esta tabla».
+- **Las fechas.** La primera y la última tienen que ser las del archivo. Si el día y el mes están cambiados, el periodo sale raro o con huecos enormes.
+- **La hora.** Si el archivo trae la hora o el cuarto de hora en una columna aparte (1–24, 1–96), comprueba que la app la ha reconocido: la serie debe salir horaria o cuartohoraria, no diaria con duplicados.
+- **La frecuencia.** Si un spot, que tiene precio los siete días, sale como «diaria (días laborables)», en el archivo faltan los fines de semana.`;
 
 const NO_AXIS = 'Esta tabla no tiene columna de fechas. Indica en «Corregir la lectura» la fecha del primer dato y la frecuencia, y la app generará el eje temporal.';
 
@@ -65,11 +73,25 @@ function fallbackFreq(stats) {
   return 'Y';
 }
 
-function makeRow(s, fileName, old) {
+/** ¿Hay ya en el proyecto una variable cargada de este mismo archivo, hoja y columna? */
+function alreadyLoaded(s, file, sheet) {
+  const st = getState();
+  if (!st.project) return false;
+  const sheetName = file.kind === 'xlsx' ? sheet.name : null;
+  for (const v of st.project.variables) {
+    const src = st.series[v.seriesId]?.source;
+    if (src && src.fileName === file.name && (src.sheet ?? null) === sheetName
+      && (src.column ?? null) === (s.source?.column ?? null) && (src.label ?? null) === (s.source?.label ?? null)) return true;
+  }
+  return false;
+}
+
+function makeRow(s, file, sheet, old) {
   if (old) return { ...old, series: s, toFreq: s.freq ? null : (old.toFreq || fallbackFreq(s.stats)) };
-  const category = guessCategory(s.name, s.unit, fileName);
+  const category = guessCategory(s.name, s.unit, file.name);
+  const dup = alreadyLoaded(s, file, sheet);
   return {
-    key: rowKey(s), include: s.stats.n >= 3, name: s.name, symbol: s.symbol, symbolBase: s.symbol, symbolTouched: false,
+    key: rowKey(s), include: s.stats.n >= 3 && !dup, dup, name: s.name, symbol: s.symbol, symbolBase: s.symbol, symbolTouched: false,
     unit: s.unit || '', category, canBeNegative: s.stats.negatives > 0 || category === 'spread', description: '',
     agg: defaultAgg(category), toFreq: s.freq ? null : fallbackFreq(s.stats), byClaude: false, series: s,
   };
@@ -110,7 +132,7 @@ async function computeTable(file, sheetIndex, prev = null) {
     }
   }
   const old = new Map((prev?.series || []).map((r) => [r.key, r]));
-  const series = (built?.series || []).map((s) => makeRow(s, file.name, old.get(rowKey(s))));
+  const series = (built?.series || []).map((s) => makeRow(s, file, sheet, old.get(rowKey(s))));
   if (built && series.length === 0 && !error) error = built.warnings[0] || 'No se ha encontrado ninguna serie en esta tabla.';
   return { analysis, mapping, mappingTouched: !!prev?.mappingTouched, opts, built, error, needsAxis, series };
 }
@@ -282,12 +304,6 @@ function validate(review, projectSymbols) {
   return { included, total, errors };
 }
 
-export function reviewCounts(review) {
-  let series = 0;
-  for (const { table } of activeTables(review)) series += table.series.length;
-  return { files: review.files.length, series };
-}
-
 /** De dónde sale una serie y qué se hizo al leerla (se guarda con ella y lo enseña su ficha). */
 export function sourceOf(file, sheet, table, src, resampled = null, now = Date.now()) {
   return {
@@ -347,6 +363,10 @@ function commitReview(review, projectFreq) {
     }
   }
   const ids = addHistoricalVariables(items);
+  // Primeros históricos del proyecto: su frecuencia pasa a ser la del proyecto (y la de las
+  // variables sin histórico que ya hubiera).
+  const finals = [...new Set(items.map((it) => it.series.freq))];
+  if (!projectFreq && finals.length === 1) applyProjectFrequency(finals[0], 'Es la frecuencia de los históricos cargados.');
   for (const n of notes) {
     logDecision({
       scope: `variable:${ids[n.index]}`, key: 'datos',
@@ -574,13 +594,16 @@ function SeriesItem({ idp, row, error, plan, unify, onPatch }) {
     <div class="imp-facts">
       <span class="num"><strong>${int(s.stats.n)}</strong> datos</span>
       <span class="num">${periodText(s.stats.start, s.stats.end, s.freq)}</span>
+      <span class="num">de ${auto(s.stats.min)} a ${auto(s.stats.max)}${row.unit ? ` ${row.unit}` : ''}</span>
       <${Pill} tone=${s.freq ? (off ? 'warn' : 'neutral') : 'warn'} icon=${s.freq && !off ? false : 'warn'}>${freqName(s.freq)}<//>
+      ${row.dup ? html`<${Pill} tone="warn">ya está en el proyecto<//>` : null}
       ${willResample ? html`<${Pill} tone=${after !== null && after < 3 ? 'critical' : 'info'} icon=${after !== null && after < 3 ? 'alert' : 'refresh'}>${after !== null && after < 3
         ? `agregada a ${freqLow(to)} se quedaría con ${after === 1 ? '1 dato' : `${int(after)} datos`}`
         : `se agregará a ${freqLow(to)}${after !== null ? `: ${int(after)} datos` : ''}`}<//>` : null}
       ${row.byClaude ? html`<${Pill} tone="info" icon="spark">propuesto por Claude<//>` : null}
       ${tooShort ? html`<${Pill} tone="critical">menos de 3 datos: no se puede usar<//>` : null}
     </div>
+    ${row.dup ? html`<p class="small muted">${row.include ? 'Se añadirá otra vez, como variable nueva.' : 'La hemos dejado sin marcar para no duplicarla.'} Para actualizar la que ya tienes, usa «Sustituir los datos» en su ficha.</p>` : null}
     ${row.include ? html`<div class="imp-fields">
       <${TextInput} id=${`${idp}-name`} label="Nombre" value=${row.name} maxLength=${60} error=${error?.name}
         onInput=${(v) => onPatch({ name: v })} />
@@ -740,7 +763,9 @@ function FrequencyBlock({ plan, unify, onUnify, onAgg }) {
  */
 export function ImportReview({ review, onChange, onClose, onDone, onAddFiles, reading }) {
   const { projectFreq, symbolsKey, claude } = useStore((s) => ({
-    projectFreq: s.project && s.project.variables.some((v) => v.freq) ? s.project.settings.freq : null,
+    // La frecuencia del proyecto solo manda si ya hay históricos: la de un proyecto que solo tiene
+    // variables sin histórico se elige a mano y cede ante la de los datos que se carguen.
+    projectFreq: s.project && s.project.variables.some((v) => v.kind === 'historical' && s.series[v.seriesId]) ? s.project.settings.freq : null,
     symbolsKey: s.project ? s.project.variables.map((v) => v.symbol.toLowerCase()).join('|') : '',
     claude: s.caps.claude,
   }));
@@ -854,6 +879,7 @@ export function ImportReview({ review, onChange, onClose, onDone, onAddFiles, re
       </div>
     </header>
     <div class="card-body">
+      <${Explain} title="Qué conviene comprobar antes de añadir" text=${CHECKLIST} />
       ${review.files.map((file, fi) => html`<${FileBlock} key=${file.key} file=${file} fi=${fi} busyKey=${busyKey} plan=${plan} unify=${review.unify}
         errors=${check.errors} claude=${claude}
         onRemove=${() => onChange((cur) => finalizeSymbols({ ...cur, files: cur.files.filter((f) => f.key !== file.key) }))}

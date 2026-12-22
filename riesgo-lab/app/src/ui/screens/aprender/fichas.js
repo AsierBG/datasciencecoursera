@@ -7,7 +7,7 @@
 
 import { html } from '../../../../vendor/htm-preact.js';
 import {
-  BLOCKS, DELIVERABLES, DEPENDENCE, FAQ, GLOSSARY, GROUP_LABELS, IID_DISTS, LIMITATIONS, PARAMS, PRESETS, PYTHON_GUIDE, TESTS, TOUR, TRAJ,
+  BLOCKS, DELIVERABLES, DEPENDENCE, FAQ, GLOSSARY, IID_DISTS, LIMITATIONS, PARAMS, PRESETS, PYTHON_GUIDE, TESTS, TOUR, TRAJ,
 } from '../../../content/index.js';
 import { AskClaude, RichText, Tex } from '../../components.js';
 import { domId, Facet, Formula, H, SPEC_BLOCKS } from './partes.js';
@@ -203,6 +203,18 @@ export function TestBody({ id }) {
   </div>`;
 }
 
+// ── Notas con título ─────────────────────────────────────────────────────────
+
+/** Una entrada { title, text }, o un texto suelto al que se le pone el título dado. */
+export function asNote(entry, title = '') {
+  if (!entry) return null;
+  if (typeof entry === 'string') return { title, text: entry };
+  return { title: entry.title || title, text: entry.text || '' };
+}
+
+/** Un límite de la simulación como { title, text }. */
+export const limitOf = (id) => asNote(LIMITATIONS[id], String(id).replace(/_/g, ' '));
+
 // ── Dependencia: notas ───────────────────────────────────────────────────────
 
 /**
@@ -210,11 +222,7 @@ export function TestBody({ id }) {
  * `notes` y su título en `noteTitles`; se admite también la forma { title, text }.
  */
 export function depNote(id) {
-  const n = DEPENDENCE.notes ? DEPENDENCE.notes[id] : null;
-  if (!n) return null;
-  const title = (DEPENDENCE.noteTitles && DEPENDENCE.noteTitles[id]) || '';
-  if (typeof n === 'string') return { title, text: n };
-  return { title: n.title || title, text: n.text || '' };
+  return asNote(DEPENDENCE.notes ? DEPENDENCE.notes[id] : null, (DEPENDENCE.noteTitles && DEPENDENCE.noteTitles[id]) || '');
 }
 
 export const depNoteIds = () => Object.keys(DEPENDENCE.notes || {}).filter((id) => depNote(id));
@@ -298,7 +306,7 @@ export function titleOfKey(k) {
     case 'ent': return DELIVERABLES[a]?.name;
     case 'py': return PY_PARTS.find((p) => p.id === a)?.title;
     case 'pys': return PYTHON_GUIDE.sections?.[a]?.title;
-    case 'lim': return LIMITATIONS[a]?.title;
+    case 'lim': return limitOf(a)?.title;
     case 'faq': return FAQ[Number(a)]?.q;
     case 'tour': return TOUR[Number(a)]?.title;
     default: return null;
@@ -339,11 +347,9 @@ export function Ficha({ k, ctx, level = 5 }) {
     case 'ent': return DELIVERABLES[a] ? html`<div class="apr-stack"><${RichText} text=${DELIVERABLES[a].whatItIs} large /><${DeliverableBody} id=${a} /></div>` : null;
     case 'py': return PYTHON_GUIDE[a] ? html`<${RichText} text=${PYTHON_GUIDE[a]} large />` : null;
     case 'pys': return PYTHON_GUIDE.sections?.[a] ? html`<${RichText} text=${PYTHON_GUIDE.sections[a].explain} large />` : null;
-    case 'lim': return LIMITATIONS[a] ? html`<${RichText} text=${LIMITATIONS[a].text} large />` : null;
+    case 'lim': return limitOf(a) ? html`<${RichText} text=${limitOf(a).text} large />` : null;
     case 'faq': return FAQ[Number(a)] ? html`<${RichText} text=${FAQ[Number(a)].a} large />` : null;
     case 'tour': return TOUR[Number(a)] ? html`<${RichText} text=${TOUR[Number(a)].text} large />` : null;
     default: return null;
   }
 }
-
-export { GROUP_LABELS };

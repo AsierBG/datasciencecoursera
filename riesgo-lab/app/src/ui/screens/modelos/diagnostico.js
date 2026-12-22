@@ -54,7 +54,7 @@ function lastFinite(y) {
 // ── Resumen ──────────────────────────────────────────────────────────────────
 
 function Summary({ ctx, findings, onGo, allOpen, onToggleAll }) {
-  const { d, series, unit, freq, isLog } = ctx;
+  const { d, rec, series, unit, freq, isLog } = ctx;
   const fi = FREQS[freq];
   const r = d.returns || {};
   const days = fin(d.start) && fin(d.end) ? (d.end - d.start) / 86_400_000 : NaN;
@@ -62,9 +62,12 @@ function Summary({ ctx, findings, onGo, allOpen, onToggleAll }) {
   const notes = d.notes || [];
   return html`<${Card} id="diag-resumen" kicker="Resumen" title="Lo que dice el histórico"
     sub="Las constantes vitales de la serie y la respuesta corta a cada pregunta. Pulsa una línea para ver de dónde sale."
-    actions=${html`<${Button} small variant="ghost" id="diag-abrir-todas" icon=${allOpen ? 'minus' : 'plus'} onClick=${onToggleAll}>${allOpen ? 'Plegar todas' : 'Abrir todas'}<//>`}>
+    actions=${html`<${Button} small variant="ghost" id="diag-abrir-todas" icon=${allOpen ? 'minus' : 'plus'} onClick=${onToggleAll}>${allOpen ? 'Plegar todas' : 'Abrir todas'}<//>`}
+    foot=${rec?.primary?.name ? html`<span class="recommend-tag">Propuesta</span>
+      <span class="grow dg-summary-foot">Con todo esto, el consejero propone <strong>${rec.primary.name}</strong>.</span>
+      <${Button} small variant="ghost" icon="chevronDown" id="diag-ver-propuesta" onClick=${() => onGo('propuesta')}>Ver por qué<//>` : null}>
     <${Stats} ruled>
-      <${Stat} label="Datos" value=${int(d.n)} sub=${fi ? `frecuencia ${fi.label.toLowerCase()}` : null} term="frecuencia" />
+      <${Stat} label="Datos" value=${int(d.n)} sub=${fi ? `frecuencia ${fi.label.toLowerCase()}` : null} />
       <${Stat} label="Periodo" value=${fin(days) && days > 0 ? spanText(days) : '—'} sub=${d.n ? `${date(d.start)} – ${date(d.end)}` : null} />
       <${Stat} label="Último valor" value=${auto(lastFinite(series?.y))} unit=${unit} sub=${d.n ? dateFor(d.end, freq) : null} />
       ${isLog
@@ -180,6 +183,8 @@ export default function Diagnostico({ variable }) {
     return {
       d, rec, series, name, unit, freq: d.freq, isLog,
       adjusted: adjustedText(d),
+      // el modelo propuesto va en niveles pero las variaciones se midieron en logaritmos
+      scaleMismatch: isLog && proposedScale(d, rec) === 'level',
       stepOf: (decision) => steps.find((s) => s.decision === decision) || null,
       // una variación, en la unidad en que se mide (porcentaje si son rendimientos logarítmicos)
       fmtVar: (x, sign = false) => {
@@ -216,7 +221,7 @@ export default function Diagnostico({ variable }) {
   const toggle = (sid) => set({ ...open, [sid]: !open[sid] });
   const toggleAll = () => set(Object.fromEntries(SECTIONS.map((s) => [s.id, !allOpen])));
   const go = (sid) => {
-    if (!open[sid]) set({ ...open, [sid]: true });
+    if (SECTIONS.some((s) => s.id === sid) && !open[sid]) set({ ...open, [sid]: true });
     setTimeout(() => {
       const el = document.getElementById(`diag-${sid}`);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });

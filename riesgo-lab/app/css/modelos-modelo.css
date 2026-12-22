@@ -14,6 +14,8 @@
 .mdl-status-text .recommend-tag { margin-right: 2px; }
 
 /* Lo que propone el consejero, decisión a decisión */
+.mdl-proposal { min-width: 0; }
+.mdl-proposal .recommend-head > strong { flex: 1 1 240px; font-size: var(--fs-3); }
 .mdl-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px var(--sp-5); }
 .mdl-steps li { display: flex; flex-direction: column; gap: 1px; padding-left: var(--sp-3); border-left: 2px solid var(--mark); min-width: 0; }
 .mdl-steps li span { font-size: var(--fs-0); text-transform: uppercase; letter-spacing: 0.06em; }
@@ -92,7 +94,7 @@
 .mdl-eqs .katex-display > .katex { text-align: left; }
 .mdl-legend .katex { font-size: 1em; }
 .mdl-pname { display: block; font-weight: 600; }
-.mdl-read { display: block; min-width: 180px; max-width: 52ch; white-space: normal; font-family: var(--font-read); color: var(--ink-2); margin-top: 2px; }
+.mdl-read { display: block; min-width: 160px; max-width: 52ch; white-space: normal; font-family: var(--font-read); color: var(--ink-2); margin-top: 2px; }
 .mdl-cell-label { display: none; }
 .mdl-foot-text { flex: 1 1 260px; min-width: 0; }
 .mdl-fit-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); margin-top: 3px; }
@@ -111,7 +113,7 @@
 .mdl-cand-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); }
 .mdl-cand-act { display: flex; align-items: center; min-height: 28px; }
 .mdl-health { display: flex; flex-wrap: wrap; gap: 4px; }
-.mdl-metrics { display: grid; grid-template-columns: repeat(5, max-content); gap: var(--sp-2) var(--sp-5); margin: 2px 0 0; }
+.mdl-metrics { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: 2px 0 0; }
 .mdl-metric { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .mdl-metric dt { font-size: var(--fs-0); color: var(--ink-3); }
 .mdl-metric dd { margin: 0; font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: var(--fs-1); white-space: nowrap; }
@@ -137,7 +139,7 @@
 /* ── Pantallas estrechas ──────────────────────────────────────────── */
 
 @media (max-width: 860px) {
-  .mdl-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); }
+  .mdl-metrics { gap: var(--sp-2) var(--sp-4); }
   /* La tabla de parámetros pasa a fichas: símbolo, nombre y lectura; debajo, estimación y error. */
   .mdl-params thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .mdl-params table.table, .mdl-params tbody { display: block; }

@@ -6,7 +6,7 @@
    absoluto (el MathML oculto de cada fórmula); sin él escapan del scroll de .main y
    alargan el documento entero. */
 .apr { position: relative; display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
-.apr [id] { scroll-margin-top: 60px; }
+.apr [id], .apr button, .apr a, .apr input { scroll-margin-top: 60px; }
 .apr h5, .apr h6 { margin: 0; font-size: var(--fs-2); font-weight: 600; line-height: 1.2; text-wrap: balance; }
 
 /* ── Dos maneras de entrar: buscar o preguntar ─────────────────────────────── */
@@ -24,7 +24,7 @@
 .apr-search-box .input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
 .apr-search-box .btn { position: absolute; right: 9px; }
 .apr-search-hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-1); color: var(--ink-2); }
-.apr-search-scope { margin-top: auto; font-size: var(--fs-1); color: var(--ink-3); max-width: 78ch; }
+.apr-search-scope { margin-top: auto; font-size: var(--fs-1); color: var(--ink-3); max-width: 112ch; }
 
 .apr-ia { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .apr-ia-body { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -56,13 +56,13 @@
 
 /* ── Voces ─────────────────────────────────────────────────────────────────── */
 
-.apr-kicker { font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.apr-kicker { font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
 .apr-q { font-family: var(--font-read); font-weight: 500; font-size: var(--fs-3); line-height: 1.3; }
 .apr-q.big { font-size: var(--fs-4); line-height: 1.25; }
 .apr-oneliner, .apr-term-short, .apr-snippet { font-family: var(--font-read); line-height: 1.5; color: var(--ink-2); max-width: 68ch; }
 .apr-aka { font-size: var(--fs-1); color: var(--ink-3); }
 
-.apr-label { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.apr-label { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
 .apr-label sub { text-transform: none; }
 .apr-facet { min-width: 0; }
 .apr-facet.good .apr-label { color: var(--good-ink); }
@@ -100,8 +100,9 @@
 .apr-fold-summary { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .apr-fold-body { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; padding-top: var(--sp-3); }
 
-@keyframes apr-flash { from { box-shadow: 0 0 0 3px var(--mark); } to { box-shadow: 0 0 0 3px transparent; } }
-.apr-flash { animation: apr-flash 2s ease-out 1; }
+/* El elemento al que se acaba de llegar se rodea un momento con el subrayador */
+@keyframes apr-flash { from { outline-color: var(--mark); } to { outline-color: transparent; } }
+.apr-flash { outline: 3px solid transparent; outline-offset: 5px; animation: apr-flash 2.2s ease-out 1; }
 
 /* Hojas y listas */
 .apr-sheet { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
@@ -288,7 +289,7 @@ h5.apr-option-title, h6.apr-option-title { font-size: var(--fs-2); }
 
   /* La barra de pestañas se desplaza en horizontal y se desvanece en el borde */
   .apr-tabs { margin: 0 calc(-1 * var(--sp-4)); }
-  .apr-tabs .tabs { padding: 0 var(--sp-6) 0 var(--sp-4); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+  .apr-tabs .tabs { padding: 0 var(--sp-6) 0 var(--sp-4); -webkit-mask-image: linear-gradient(to right, black calc(100% - 36px), transparent); mask-image: linear-gradient(to right, black calc(100% - 36px), transparent); }
   .apr-panel { padding-top: var(--sp-4); }
   .apr-lead { font-size: var(--fs-2); }
   .apr-q.big, .apr-fold-title.apr-q.big { font-size: var(--fs-3); }
@@ -316,5 +317,6 @@ h5.apr-option-title, h6.apr-option-title { font-size: var(--fs-2); }
   .apr-param-read { grid-column: 2; }
   .apr-param-head { display: none; }
   .apr-param-sym { font-size: var(--fs-3); }
+  .apr-matrix th[scope="row"] { min-width: 168px; }
   .apr-letter { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-2); }
 }

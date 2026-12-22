@@ -352,9 +352,12 @@ export default function Datos() {
       for (let i = 0; i < it.series.y.length; i++) if (it.series.y[i] < 0) { neg = true; break; }
       it.canBeNegative = neg;
     }
-    const before = project.settings.freq;
+    // Si aún no había históricos, la frecuencia del ejemplo pasa a ser la del proyecto.
+    const before = fs.hist.length > 0 ? project.settings.freq : null;
     addHistoricalVariables(fresh);
-    const mismatch = before && fresh.some((it) => it.series.freq !== before);
+    const freqs = [...new Set(fresh.map((it) => it.series.freq))];
+    if (!before && freqs.length === 1) applyProjectFrequency(freqs[0], 'Es la frecuencia de los históricos cargados.');
+    const mismatch = !!before && fresh.some((it) => it.series.freq !== before);
     toast(`Ejemplo cargado: ${fresh.length === 1 ? `«${fresh[0].name}»` : `${fresh.length} variables`} de «${dataset.title}».${mismatch ? ' Su frecuencia no coincide con la del proyecto: revisa «Una sola frecuencia».' : ''}`);
     setTimeout(() => scrollToId(mismatch ? 'datos-frecuencia' : 'datos-variables'), 80);
     return true;
@@ -371,7 +374,9 @@ export default function Datos() {
     if (id) setUi({ variableId: id });
   };
 
-  return html`<${Screen} stepId="datos" step=${1}>
+  // `.datos-work` es el bloque contenedor de los elementos ocultos a la vista (`.sr-only`, que van
+  // en posición absoluta): sin él se salen de la zona de trabajo y alargan el documento.
+  return html`<${Screen} stepId="datos" step=${1}><div class="datos-work">
     <input ref=${inputRef} id="datos-archivos" class="sr-only" type="file" multiple accept=${ACCEPT} aria-label="Archivos con históricos"
       onChange=${(e) => { const files = Array.from(e.target.files || []); e.target.value = ''; ingest(files); }} />
     ${reviewOpen
@@ -398,5 +403,5 @@ export default function Datos() {
           onClick=${() => navigate('modelos')}>Siguiente: Modelos<//>
       </div>
     </div>` : null}
-  <//>`;
+  </div><//>`;
 }

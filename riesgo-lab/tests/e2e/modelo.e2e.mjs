@@ -6,13 +6,16 @@
 //   1. un futuro: las siete decisiones enseñan la propuesta del consejero y su evidencia;
 //      volatilidad a constante y vuelta; saltos (la volatilidad pasa a constante y las
 //      innovaciones a normales, con su aviso); calibrar; un modelo clásico; recalibrar;
-//      comparar con otros modelos y elegir un candidato; senda central manual y anclada a una
-//      curva (a mano y pegando dos columnas); justificación; ir a Validación;
+//      comparar con otros modelos y elegir un candidato (la senda central ya decidida se conserva);
+//      red de seguridad del consejero; senda central manual y anclada a una curva (a mano y pegando
+//      dos columnas); justificación; ir a Validación;
 //   2. una serie diaria con valores negativos: propuesta sin modelo, logaritmos desactivados,
-//      componentes estacionales válidos, adoptar y calibrar, ajustes entre media y estacionalidad;
+//      decidir sobre la propuesta sin adoptarla, volver a ella y calibrar, componentes estacionales
+//      válidos y ajustes entre media y estacionalidad;
 //   3. una variable sin histórico definida como proceso con parámetros a mano y otra como
 //      distribución; una variable determinista constante y como curva;
-//   4. se generan trayectorias con todo ello (el motor entiende lo que escriben los formularios).
+//   4. se generan trayectorias con todo ello (el motor entiende lo que escriben los formularios);
+//   5. el informe metodológico recoge la justificación escrita y las variables definidas por criterio.
 // Tras cada paso se comprueba el estado (model, fit, notes, decisions). Falla con cualquier
 // error de consola. Capturas en tests/.tmp/modelo-<tamaño>-<tema>-*.png.
 
@@ -177,9 +180,27 @@ async function run(cfg) {
     check(st.last.key === 'modelo' && /Se elige el modelo/.test(st.last.title), 'elección anotada');
     check(await page.locator('#modelo-calibrado').count() === 1, 'se enseña el modelo calibrado sin volver a calibrar');
 
+    // red de seguridad del consejero: si adoptó otro modelo porque la propuesta no calibraba, la pestaña lo cuenta
+    const differing = await page.locator('.mdl-decision[data-status="own"], .mdl-decision[data-status="forced"]').count();
+    await page.evaluate(async (vid) => {
+      const { updateVariable } = await import('/src/ui/store.js');
+      const { specName } = await import('/src/engine/advisor.js');
+      updateVariable(vid, (x) => { x.advice.fallback = { from: x.advice.name, to: specName(x.model), reason: 'La persistencia de la volatilidad quedó pegada a su límite.' }; });
+    }, gas);
+    await pause(300);
+    if (differing > 0) {
+      check(await page.locator('.mdl-decision[data-status="fallback"]').count() === differing, 'red de seguridad: las decisiones cambiadas se marcan como ajuste del consejero');
+      check(/pegada a su límite/.test(await page.locator('.work').innerText()) && /no se pudo calibrar con garantías/.test(await page.locator('#modelo-estado').innerText()), 'y se explica por qué no se quedó la propuesta inicial');
+    }
+    await page.evaluate(async (vid) => {
+      const { updateVariable } = await import('/src/ui/store.js');
+      updateVariable(vid, (x) => { delete x.advice.fallback; });
+    }, gas);
+    await pause(300);
+    check(await page.locator('.mdl-decision[data-status="fallback"]').count() === 0, 'sin red de seguridad, vuelven a ser decisiones del usuario');
+
     // senda central: manual y curva
     await openDecision('drift');
-    const fitBefore = JSON.stringify(st.fit.params);
     await page.click('#drift-manual');
     if (st.model.mean === 'rw') {
       await fill('#drift-anual', '5');
@@ -193,6 +214,14 @@ async function run(cfg) {
       check(st.model.drift.mode === 'manual' && st.model.drift.level === 45, 'senda manual: nivel de largo plazo en unidades de la variable');
     }
     check(st.last.key === 'drift' && st.last.choice === 'manual', 'decisión de senda central anotada');
+    // elegir otro candidato no se lleva por delante la senda central ya decidida
+    const manualDrift = JSON.stringify([st.model.drift.mode, st.model.drift.annual, st.model.drift.level]);
+    const other = page.locator('#candidatos [id^="elegir-"]').first();
+    const otherSpec = st.candidates[Number((await other.getAttribute('id')).split('-')[1])].spec;
+    await other.click();
+    st = await peek(gas);
+    if (otherSpec.mean === 'rw') check(JSON.stringify([st.model.drift.mode, st.model.drift.annual, st.model.drift.level]) === manualDrift && st.model.vol === otherSpec.vol, 'al elegir otro candidato se conserva la senda central manual');
+    const fitBefore = JSON.stringify(st.fit.params);
     await page.click('#drift-curve');
     st = await peek(gas);
     check(st.model.drift.mode === 'curve' && st.model.drift.curve.points.length === 1, 'curva: se siembra con el último dato');
@@ -258,7 +287,17 @@ async function run(cfg) {
     check(await page.locator('#opt-transform-log').isDisabled() && /cero o negativo/.test(await page.locator('#opt-transform-log').innerText()), 'logaritmos desactivados, con el motivo en palabras');
     check(await page.locator('#preset-gbm').isDisabled(), 'los clásicos en logaritmos también');
     await snap('08-propuesta-spot');
-    await page.click('#modelo-adoptar');
+    // decidir sobre la propuesta sin adoptarla: el modelo nace de la propuesta y se cambia ese bloque
+    await openDecision('dist');
+    const proposedDist = await page.locator('#opt-dist [role="radio"][aria-checked="true"]').getAttribute('id');
+    const otherDist = proposedDist === 'opt-dist-normal' ? 't' : 'normal';
+    const before = st.nDecisions;
+    await page.click(`#opt-dist-${otherDist}`);
+    st = await peek(spot);
+    check(!!st.model && st.model.dist === otherDist && st.model.transform === 'none' && st.fit === null, 'elegir una opción sobre la propuesta crea el modelo a partir de ella y cambia ese bloque');
+    check(st.nDecisions === before + 2 && st.last.key === 'dist', 'quedan anotados el punto de partida y la decisión');
+    check(await page.locator('#modelo-estado').getAttribute('data-state') === 'pending' && /innovaciones/.test(await page.locator('#modelo-estado').innerText()), 'la línea de estado dice en qué se aparta y que falta calibrar');
+    await page.click('#modelo-volver-propuesta');
     await page.waitForSelector('#modelo-calibrado', { timeout: 240000 });
     st = await peek(spot);
     check(!!st.fit && st.model.transform === 'none', `propuesta adoptada y calibrada (${st.fit ? st.advice.fallback ? st.advice.fallback.to : st.advice.name : '—'})`);
@@ -394,6 +433,19 @@ async function run(cfg) {
       check(gen.distLast.every((x) => x >= 40 && x <= 90), 'la triangular se sortea entre su mínimo y su máximo');
       check(gen.detFirst === 5 || gen.detFirst === 6, `la determinista sigue su curva (${gen.detFirst})`);
     }
+
+    // ═══ 5 · Lo decidido llega al informe metodológico ═══
+    const md = await page.evaluate(async () => {
+      try {
+        const a = await import('/src/ui/actions.js');
+        const r = await import('/src/engine/report.js');
+        return r.renderMarkdown(await a.getReport());
+      } catch (e) {
+        return `ERROR: ${e.message}`;
+      }
+    });
+    check(!md.startsWith('ERROR') && md.includes('prefiero no depender del régimen de volatilidad actual'), `el informe cita la justificación escrita${md.startsWith('ERROR') ? ` (${md})` : ''}`);
+    check(md.includes('Garantías de origen') && md.includes('Coste de desvíos') && md.includes('Peaje de acceso'), 'y recoge las variables definidas por criterio');
   } catch (e) {
     fails.push(`excepción: ${e.message.split('\n')[0]}`);
     log(`FALLO excepción: ${e.message}`);

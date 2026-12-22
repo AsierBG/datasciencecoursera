@@ -11,7 +11,7 @@ import {
 import { navigate } from '../../store.js';
 import { Button, Icon, Notice, RichText, toast } from '../../components.js';
 import {
-  akaText, BlockBody, DeliverableBody, depNote, depNoteIds, Fork, GlossaryBody, IidBody, NullLine, OptionGrid, ParamRow, PresetBody, PY_PARTS, Recipe, specOption, TestBody, TrajBody,
+  akaText, BlockBody, DeliverableBody, depNote, depNoteIds, Fork, limitOf, GlossaryBody, IidBody, NullLine, OptionGrid, ParamRow, PresetBody, PY_PARTS, Recipe, specOption, TestBody, TrajBody,
 } from './fichas.js';
 import { BLOCK_ORDER, domId, Fold, FoldAll, H, Jumps, scrollToId, SectionHead, SPEC_BLOCKS, SubHead } from './partes.js';
 
@@ -49,10 +49,10 @@ export function Empezar({ ctx }) {
     <div class="apr-start">
       <div class="apr-start-main">
         ${s.what ? html`<${RichText} text=${s.what} large />` : null}
-        <${SubHead} id="apr-empezar-recorrido" title="El recorrido, en cinco paradas" />
+        <${SubHead} id="apr-empezar-recorrido" title="El recorrido, paso a paso" />
         ${ctx.hasProject ? null : html`<${Notice} tone="info">No tienes ningún proyecto abierto. Los botones del recorrido te llevan a Inicio, donde puedes crear uno o abrir el ejemplo guiado.<//>`}
         <ol class="apr-path">
-          ${TOUR.map((t, i) => html`<li class="apr-stop" key=${t.route || i}>
+          ${TOUR.map((t, i) => html`<li class=${`apr-stop${ctx.flash === `tour:${i}` ? ' apr-flash' : ''}`} key=${t.route || i} id=${domId(`tour:${i}`)}>
             <div class="apr-rail" aria-hidden="true"><span class="apr-rail-num">${t.step || i + 1}</span><span class="apr-rail-line" /></div>
             <div class="apr-stop-main">
               <h4>${t.title}</h4>
@@ -183,7 +183,7 @@ const TEST_GROUPS = [
   { id: 'estacionalidad', title: 'Para decidir la estacionalidad', ids: ['season_hod', 'season_dow', 'season_moy'] },
   { id: 'volatilidad', title: 'Para decidir la volatilidad', ids: ['ljungbox_sq', 'archlm', 'rollingvol', 'leverage'] },
   { id: 'colas', title: 'Para decidir las innovaciones y los saltos', ids: ['histograma', 'qq', 'jarquebera', 'tfit', 'jumps'] },
-  { id: 'validacion', title: 'Para validar el modelo', ids: ['residuos', 'cobertura', 'kupiec', 'christoffersen', 'pit', 'aic_bic'] },
+  { id: 'validacion', title: 'Para validar y comparar modelos', ids: ['residuos', 'cobertura', 'kupiec', 'christoffersen', 'pit', 'aic_bic'] },
 ];
 
 function grouped(groups, all, restTitle) {
@@ -242,10 +242,10 @@ export function Dependencia({ ctx }) {
       { id: 'notas', target: 'apr-dependencia-notas', label: 'Lo que conviene tener presente', count: notes.length },
     ]} />
 
-    <${SubHead} id="apr-dependencia-medidas" title="Cómo se mide la correlación" note="Tres medidas de la relación entre los shocks de dos variables." />
+    <${SubHead} id="apr-dependencia-medidas" title="Cómo se mide la correlación" note="Maneras de medir la relación entre los shocks de dos variables." />
     <div class="apr-sheet"><${OptionGrid} items=${methods} level=${4} min=${260} flash=${ctx.flash} /></div>
 
-    <${SubHead} id="apr-dependencia-modos" title="Cómo se unen las variables al simular" note="Los cuatro mecanismos, lado a lado." />
+    <${SubHead} id="apr-dependencia-modos" title="Cómo se unen las variables al simular" note="Los mecanismos que ofrece la app, lado a lado." />
     <div class="apr-sheet"><${OptionGrid} items=${modes} level=${4} flash=${ctx.flash} /></div>
 
     <${SubHead} id="apr-dependencia-notas" title="Lo que conviene tener presente">
@@ -273,7 +273,7 @@ export function Trayectorias({ ctx }) {
   }));
   const pyParts = PY_PARTS.filter((p) => PYTHON_GUIDE[p.id]);
   const pySections = Object.entries(PYTHON_GUIDE.sections || {}).map(([id, s]) => ({ key: `pys:${id}`, title: s.title, text: s.explain }));
-  const limits = Object.entries(LIMITATIONS).map(([id, l]) => ({ key: `lim:${id}`, title: l.title, text: l.text }));
+  const limits = Object.keys(LIMITATIONS).map((id) => ({ key: `lim:${id}`, ...limitOf(id) })).filter((l) => l.text);
   const trajKeys = groups.flatMap((g) => g.ids.map((id) => `trj:${id}`));
   return html`
     <${SectionHead} id="apr-h-trayectorias" title="Trayectorias y entregables"
@@ -307,7 +307,7 @@ export function Trayectorias({ ctx }) {
       <${DefRows} items=${pySections} level=${5} flash=${ctx.flash} numbered />` : null}
 
     <${SubHead} id="apr-trayectorias-limites" title="Límites que conviene conocer"
-      note="Lo que la simulación supone o deja fuera. El informe metodológico recoge los que afectan a tu proyecto." />
+      note="Lo que la simulación supone o deja fuera, tal como lo redacta el informe metodológico. El informe de cada proyecto incluye solo los que le afectan." />
     <${DefRows} items=${limits} flash=${ctx.flash} />`;
 }
 

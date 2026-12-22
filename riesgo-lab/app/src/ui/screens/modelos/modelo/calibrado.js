@@ -68,7 +68,15 @@ function sameUnit(freq, text) {
   return !!re && re.test(text);
 }
 
-function headline(model, fit, unit, freq) {
+/** Referencia del histórico con la que comparar el nivel de largo plazo: su mediana en logaritmos, su media si no. */
+function levelReference(model, facts) {
+  if (!facts) return null;
+  const log = isLog(model);
+  const value = log ? facts.median : facts.mean;
+  return Number.isFinite(value) ? { value, name: log ? 'mediana del histórico' : 'media del histórico' } : null;
+}
+
+function headline(model, fit, unit, freq, facts) {
   const d = fit.derived || {};
   const p = fit.params || {};
   const ppy = d.ppy || periodsPerYear(freq);
@@ -114,8 +122,9 @@ function headline(model, fit, unit, freq) {
         sub: cal && !sameUnit(freq, cal) ? `unos ${cal}` : 'lo que tarda en deshacerse media desviación' });
     }
     if (Number.isFinite(d.longRunLevel)) {
+      const ref = levelReference(model, facts);
       out.push({ key: 'theta', label: 'Nivel de largo plazo', value: auto(d.longRunLevel), unit, term: 'nivel_largo_plazo',
-        sub: log ? 'como mediana de largo plazo' : 'el nivel al que vuelve' });
+        sub: `${log ? 'como mediana de largo plazo' : 'el nivel al que vuelve'}${ref ? `; ${ref.name}: ${withUnit(ref.value, unit)}` : ''}` });
     }
   }
   if (model.dist === 't' && Number.isFinite(p.nu)) {
@@ -224,7 +233,7 @@ function paramRows(model, fit, unit, freq) {
     rows.push({
       key: 'seasonal', symbol: PARAMS.seasonal.symbol, name: PARAMS.seasonal.name,
       value: Number.isFinite(s.nCoef) ? `${int(s.nCoef)} coef.` : '—', se: '—',
-      read: `Nivel medio de ${withUnit(level, unit)}${parts.length ? `; perfiles de ${joinEs(parts)}` : ''}${Number.isFinite(s.r2) ? `. Explica el ${pct(s.r2, 1)} de la variabilidad` : ''}.`,
+      read: `Nivel medio de ${withUnit(level, unit)}${parts.length ? `; perfiles de ${joinEs(parts)}` : ''}${Number.isFinite(s.r2) ? `. Explica el ${pct(s.r2, 1)} de toda la variabilidad de la serie${isLog(model) ? ' (en logaritmos)' : ''}; el resto es la parte aleatoria` : ''}.`,
     });
   }
   return rows;
@@ -277,12 +286,16 @@ const ESTIMATORS = {
  * @param onValidate ir a la pestaña Validación
  * @param onRefit    volver a calibrar
  */
-export function Calibrado({ variable, freq, busy, onValidate, onRefit }) {
+export function Calibrado({ variable, freq, facts, busy, onValidate, onRefit }) {
   const model = variable.model;
   const fit = variable.fit;
   const unit = variable.unit || '';
   const eqs = useMemo(() => equations(model), [model]);
-  const heads = useMemo(() => headline(model, fit, unit, freq), [model, fit, unit, freq]);
+  const heads = useMemo(() => headline(model, fit, unit, freq, facts), [model, fit, unit, freq, facts]);
+  // Aviso si el nivel al que vuelve el modelo queda lejos de lo que ha sido habitual en el histórico.
+  const ref = levelReference(model, facts);
+  const level = fit.derived ? fit.derived.longRunLevel : null;
+  const levelFar = model.mean === 'ar1' && ref && Number.isFinite(level) && ref.value !== 0 && Math.abs(level - ref.value) > 0.2 * Math.abs(ref.value);
   const rows = useMemo(() => paramRows(model, fit, unit, freq), [model, fit, unit, freq]);
   const log = isLog(model);
   const warn = fit.converged === false;
@@ -309,6 +322,7 @@ export function Calibrado({ variable, freq, busy, onValidate, onRefit }) {
       <${Stats} ruled>
         ${heads.map((h) => html`<${Stat} key=${h.label} label=${h.label} value=${h.value} unit=${h.unit} sub=${h.sub} term=${h.term} big />`)}
       <//>
+      ${levelFar ? html`<div id="aviso-nivel"><${Notice} tone="warn">El nivel de largo plazo estimado (${withUnit(level, unit)}) queda lejos de la ${ref.name} (${withUnit(ref.value, unit)}). Puede ocurrir cuando la reversión es lenta o cuando la volatilidad cambia mucho, porque la calibración da más peso a los periodos tranquilos. Las trayectorias volverán a ese nivel: si no es el que esperas, fíjalo a mano o ancla la senda central a una curva en la decisión 7.<//></div>` : null}
       <${Explain} title="Cómo leer estas cifras">
         ${readKeys.map((k) => html`<${RichText} key=${k} text=${`**${PARAMS[k].name}.** ${PARAMS[k].howToRead}`} />`)}
       <//>

@@ -14,8 +14,8 @@ import { html, useEffect, useMemo, useRef, useState } from '../../../../vendor/h
 import { BLOCKS, PRESETS } from '../../../content/index.js';
 import { specName } from '../../../engine/advisor.js';
 import { stepsToDays } from '../../../engine/core/time.js';
-import { getSeries, isModelled, navigate, setUi, useStore } from '../../store.js';
-import { applyRecommendation, ensureDiagnostics, fitVariable, setModelSpec } from '../../actions.js';
+import { getSeries, isModelled, navigate, setUi, useStore, variableById } from '../../store.js';
+import { applyRecommendation, ensureDiagnostics, fitVariable, setDrift, setModelSpec } from '../../actions.js';
 import { AiBox } from '../../assistant.js';
 import { Button, Card, Explain, Notice, Pill, Recommend, RichText, Spinner, toast } from '../../components.js';
 import { BLOCK_ORDER, ProposalTag, choiceLabel, differingBlocks, joinEs } from './modelo/shared.js';
@@ -26,7 +26,7 @@ import { Determinista, Parametrica } from './modelo/sinhistorico.js';
 
 const YEAR_MS = 365.25 * 86_400_000;
 const DAY_MS = 86_400_000;
-const NO_FACTS = { n: 0, nonPositive: 0, min: NaN, months: 0, slots: 0, slotsNeeded: 0, firstT: NaN, lastT: NaN, lastY: NaN, years: NaN };
+const NO_FACTS = { n: 0, nonPositive: 0, min: NaN, mean: NaN, median: NaN, months: 0, slots: 0, slotsNeeded: 0, firstT: NaN, lastT: NaN, lastY: NaN, years: NaN };
 
 /** Datos básicos del histórico que condicionan las opciones (se calculan una vez por serie). */
 function seriesFacts(series, freq) {
@@ -38,14 +38,18 @@ function seriesFacts(series, freq) {
   const slots = new Set();
   let nonPositive = 0;
   let min = Infinity;
+  let sum = 0;
   for (let i = 0; i < n; i++) {
     if (!(y[i] > 0)) nonPositive++;
     if (y[i] < min) min = y[i];
+    sum += y[i];
     const d = new Date(t[i]);
     months.add(d.getUTCMonth());
     if (slotsNeeded) slots.add(slotsNeeded === 96 ? d.getUTCHours() * 4 + Math.floor(d.getUTCMinutes() / 15) : d.getUTCHours());
   }
-  return { n, nonPositive, min, months: months.size, slots: slots.size, slotsNeeded, firstT: t[0], lastT: t[n - 1], lastY: y[n - 1], years: (t[n - 1] - t[0]) / YEAR_MS };
+  const sorted = Float64Array.from(y).sort();
+  const median = n % 2 ? sorted[(n - 1) / 2] : 0.5 * (sorted[n / 2 - 1] + sorted[n / 2]);
+  return { n, nonPositive, min, mean: sum / n, median, months: months.size, slots: slots.size, slotsNeeded, firstT: t[0], lastT: t[n - 1], lastY: y[n - 1], years: (t[n - 1] - t[0]) / YEAR_MS };
 }
 
 // ── La propuesta del consejero ───────────────────────────────────────────────
@@ -57,7 +61,7 @@ function Avisos({ warnings }) {
 
 function Propuesta({ variable, rec, busy, onAdopt, onReview }) {
   const preset = rec.primary.presetId ? PRESETS[rec.primary.presetId] : null;
-  return html`<${Recommend} tag="Propuesta del consejero" title=${rec.primary.name}>
+  return html`<div class="mdl-proposal" id="modelo-propuesta"><${Recommend} tag="Propuesta del consejero" title=${rec.primary.name}>
     <p class="mdl-p">${preset ? preset.oneLiner : 'Una combinación de bloques a la medida de lo que el diagnóstico ha visto en esta serie.'}${' '}
       Sale de aplicar reglas fijas al diagnóstico de <strong>${variable.name}</strong>: cada decisión cita los números que la sostienen.</p>
     <ul class="mdl-steps" aria-label="Lo que propone en cada decisión">
@@ -69,7 +73,7 @@ function Propuesta({ variable, rec, busy, onAdopt, onReview }) {
       <${Button} id="modelo-revisar" variant="ghost" disabled=${busy} onClick=${onReview}>Revisarla antes, decisión a decisión<//>
     </div>
     <p class="small muted">Es un punto de partida, no un veredicto: todas las decisiones se pueden cambiar aquí abajo, y el informe recogerá lo que cambies y por qué.</p>
-  <//>`;
+  <//></div>`;
 }
 
 function Estado({ variable, model, rec, calibrated, fallback, busy, onCalibrate, onValidate, onBack }) {
@@ -136,7 +140,7 @@ function Historico({ variable }) {
 
   if (!series) {
     return html`<${Notice} tone="critical">Falta el histórico de esta variable. Vuelve a cargarlo en la pantalla Datos.
-      <${Button} small variant="ghost" icon="chevronRight" onClick=${() => navigate('datos')}>Ir a Datos<//><//>`;
+      <${Button} id="modelo-ir-datos" small variant="ghost" icon="chevronRight" onClick=${() => navigate('datos')}>Ir a Datos<//><//>`;
   }
 
   const rec = rt.rec ? rt.rec.value : null;
@@ -150,9 +154,16 @@ function Historico({ variable }) {
   const adopt = async () => {
     setWorking('adopt');
     setFitError(null);
+    // Si ya había una curva escrita para la senda central, sus puntos se conservan (inactivos)
+    // para no tener que volver a teclearlos si después se quiere anclar a ella.
+    const curve = model && model.drift && model.drift.curve && (model.drift.curve.points || []).length ? model.drift.curve : null;
     try {
       await applyRecommendation(id);
-      toast('Propuesta adoptada y calibrada. Revisa las decisiones cuando quieras.');
+      if (curve) setDrift(id, { curve: { points: curve.points, interp: curve.interp } });
+      // Si la propuesta no calibraba y el consejero adoptó otro modelo, las acciones ya lo han avisado.
+      const now = variableById(id);
+      const fellBack = !!(now && now.advice && now.advice.fallback && now.model && specName(now.model) === now.advice.fallback.to);
+      if (!fellBack) toast('Propuesta adoptada y calibrada. Revisa las decisiones cuando quieras.');
     } catch (e) {
       setFitError((e && e.message) || 'No se ha podido calibrar la propuesta.');
       toast((e && e.message) || 'No se ha podido calibrar la propuesta.', 'critical');
@@ -215,7 +226,7 @@ function Historico({ variable }) {
       ${fitError ? html`<${Notice} tone="critical"><strong>No se ha podido calibrar.</strong> ${fitError}<//>` : null}
     <//></div>` : null}
 
-    ${calibrated ? html`<${Calibrado} variable=${variable} freq=${freq} busy=${busy} onValidate=${validate} onRefit=${calibrate} />` : null}
+    ${calibrated ? html`<${Calibrado} variable=${variable} freq=${freq} facts=${facts} busy=${busy} onValidate=${validate} onRefit=${calibrate} />` : null}
 
     <${Comparar} variable=${variable} candidates=${rt.cand ? rt.cand.value : null} busy=${rt.busyCand} />
     <${Clasicos} variable=${variable} rec=${rec} facts=${facts} onApplied=${toCalibrate} />

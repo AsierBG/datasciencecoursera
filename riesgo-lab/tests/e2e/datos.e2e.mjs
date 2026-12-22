@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { openApp, goto, shot, startServer } from './helpers.mjs';
+import { strToU8, zipSync } from '../../app/vendor/fflate.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -72,9 +73,10 @@ async function layoutChecks(page, tag, where) {
     const noId = [...document.querySelectorAll('.screen input, .screen select, .screen textarea')].filter((el) => !el.id).map((el) => el.outerHTML.slice(0, 90));
     const ids = [...document.querySelectorAll('.screen [id]')].map((el) => el.id);
     const dup = ids.filter((id, i) => ids.indexOf(id) !== i);
-    return { docOver: doc.scrollWidth - window.innerWidth, mainOver: main ? main.scrollWidth - main.clientWidth : 0, noId, dup: [...new Set(dup)] };
+    return { docOver: doc.scrollWidth - window.innerWidth, mainOver: main ? main.scrollWidth - main.clientWidth : 0, docTall: doc.scrollHeight - window.innerHeight, noId, dup: [...new Set(dup)] };
   });
   check(r.docOver <= 1 && r.mainOver <= 1, `[${tag}] ${where}: sin desbordamiento horizontal`, `documento +${r.docOver}px, zona de trabajo +${r.mainOver}px`);
+  check(r.docTall <= 1, `[${tag}] ${where}: solo se desplaza la zona de trabajo, no el documento`, `documento +${r.docTall}px de alto`);
   check(r.noId.length === 0, `[${tag}] ${where}: todos los controles tienen id`, r.noId.join(' | '));
   check(r.dup.length === 0, `[${tag}] ${where}: no hay ids repetidos`, r.dup.join(', '));
 }
@@ -189,6 +191,14 @@ async function mainScenario({ width, height, theme, resolveAt }) {
     await page.waitForFunction(() => /Fechas comunes/i.test(document.querySelector('#datos-cobertura')?.innerText || ''), null, { timeout: 15000 });
     check((await page.locator('#datos-cobertura .cov-row .cov-seg').count()) >= 4 && (await page.locator('#datos-cobertura .cov-band').count()) >= 4, `[${tag}] el gráfico de cobertura pinta una barra por serie y el periodo común`);
 
+    // Volver a cargar un archivo que ya está en el proyecto no lo duplica sin querer.
+    await input.setInputFiles([join(dataDir, 'futuros_sinteticos.csv')]);
+    await page.waitForFunction(() => document.querySelectorAll('.imp-serie').length === 3, null, { timeout: 30000 });
+    check(/ya está en el proyecto/.test(await page.locator('#imp-revision').innerText()) && await page.locator('#imp-confirmar').isDisabled() && !(await page.locator('#imp-0-0-s0-incluir').isChecked()),
+      `[${tag}] un archivo ya cargado se reconoce y sus series llegan sin marcar`);
+    await page.click('#imp-descartar');
+    await page.waitForSelector('#datos-cargar');
+
     // 5) Datos de ejemplo.
     await page.click('#datos-abrir-ejemplos');
     await page.waitForSelector('#ejemplo-spot_diario');
@@ -302,6 +312,40 @@ async function formatsScenario() {
   const { page } = app;
   try {
     await newProject(page, 'Datos formatos');
+
+    // Arrastrar y soltar, y pegar directamente sobre la pantalla.
+    const csv = 'Fecha;Carbón API2 (USD/t)\n02/01/2024;101,5\n03/01/2024;102,0\n04/01/2024;100,8\n05/01/2024;103,1\n';
+    const dropped = await page.evaluateHandle((text) => { const d = new DataTransfer(); d.items.add(new File([text], 'soltado.csv', { type: 'text/csv' })); return d; }, csv);
+    await page.dispatchEvent('.dz', 'dragenter', { dataTransfer: dropped });
+    check(await page.locator('.dz.is-over').count() === 1, `[${tag}] al arrastrar un archivo sobre la pantalla, la zona de carga lo señala`);
+    await page.dispatchEvent('.dz', 'drop', { dataTransfer: dropped });
+    await page.waitForSelector('#imp-revision', { timeout: 15000 });
+    check((await page.inputValue('#imp-0-0-s0-name')) === 'Carbón API2' && (await page.inputValue('#imp-0-0-s0-symbol')) === 'Carbon_API2', `[${tag}] soltar un archivo abre la revisión con su serie`);
+    await page.click('#imp-descartar');
+    await page.waitForSelector('#datos-cargar');
+    await page.evaluate(() => {
+      const d = new DataTransfer();
+      d.setData('text/plain', 'Fecha\tGas TTF (EUR/MWh)\n02/01/2024\t32,1\n03/01/2024\t31,8\n04/01/2024\t32,6\n');
+      document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+    });
+    await page.waitForSelector('#imp-revision', { timeout: 15000 });
+    check((await page.inputValue('#imp-0-0-s0-name')) === 'Gas TTF' && /Tabla pegada/.test(await page.locator('#imp-revision').innerText()), `[${tag}] pegar una tabla con Ctrl+V sobre la pantalla también abre la revisión`);
+    await page.click('#imp-descartar');
+    await page.waitForSelector('#datos-cargar');
+
+    // Un .zip con dos CSV dentro se despliega: cada tabla cuenta como un archivo.
+    const zipFile = join(tmp, 'datos-dos-series.zip');
+    await writeFile(zipFile, zipSync({
+      'gas.csv': strToU8('Fecha;Gas TTF (EUR/MWh)\n02/01/2024;32,1\n03/01/2024;31,8\n04/01/2024;32,6\n05/01/2024;33,0\n'),
+      'carpeta/co2.csv': strToU8('Fecha;CO2 EUA (EUR/t)\n02/01/2024;72,1\n03/01/2024;71,8\n04/01/2024;72,6\n05/01/2024;73,0\n'),
+    }));
+    await page.locator('#datos-archivos').setInputFiles(zipFile);
+    await page.waitForFunction(() => document.querySelectorAll('.imp-serie').length === 2, null, { timeout: 30000 });
+    const zipText = await page.locator('#imp-revision').innerText();
+    check(/datos-dos-series\.zip › gas\.csv/.test(zipText) && /carpeta\/co2\.csv/.test(zipText) && (await page.inputValue('#imp-1-0-s0-name')) === 'CO2 EUA', `[${tag}] un .zip con varios CSV se despliega en la revisión`);
+    await page.click('#imp-descartar');
+    await page.waitForSelector('#datos-cargar');
+
     await page.locator('#datos-archivos').setInputFiles([
       join(fixtures, 'antiguo.xls'), join(fixtures, 'fechas_reales.xlsx'), join(fixtures, 'largo.csv'), join(fixtures, 'sin_fecha.csv'),
     ]);

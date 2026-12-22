@@ -260,13 +260,18 @@ export function setModelBlock(variableId, block, value, { source = 'usuario', re
 }
 
 /** Cambia la senda central (deriva, nivel manual o curva). No invalida la calibración. */
+const driftLabel = (mode, model) => ({
+  hist: model && model.mean === 'ar1' ? 'nivel de largo plazo histórico' : 'deriva histórica',
+  zero: 'sin tendencia', manual: 'fijada a mano', curve: 'anclada a una curva',
+}[mode] || mode);
+
 export function setDrift(variableId, patch, { reason = '', source = 'usuario' } = {}) {
   const v = variableById(variableId);
   if (!v) return;
   updateVariable(variableId, (x) => {
     if (!x.model || x.model.family !== 'dynamic') return;
     x.model.drift = { ...x.model.drift, ...patch, curve: { ...x.model.drift.curve, ...(patch.curve || {}) } };
-  }, patch.mode ? { decision: { scope: `variable:${variableId}`, key: 'drift', choice: patch.mode, source, title: `«${v.name}» · Senda central: ${patch.mode}`, detail: reason } } : undefined);
+  }, patch.mode ? { decision: { scope: `variable:${variableId}`, key: 'drift', choice: patch.mode, source, title: `«${v.name}» · Senda central: ${driftLabel(patch.mode, v.model)}`, detail: reason } } : undefined);
 }
 
 /** Guarda la justificación escrita por el usuario para un bloque (va al informe). */

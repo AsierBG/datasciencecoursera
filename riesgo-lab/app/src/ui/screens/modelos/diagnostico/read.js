@@ -193,7 +193,7 @@ export function readFindings(d, rec, { unit = '' } = {}) {
   // Nivel: ¿vuelve a un nivel?
   const lr = levelReading(d, proposedScale(d, rec));
   const hlTxt = fin(lr.halfLife) && lr.halfLife > 0 ? `semivida de ${stepsText(lr.halfLife, d.freq)}` : null;
-  const inLog = lr.useLog ? ' (en logaritmos)' : '';
+  const inLog = lr.useLog ? ' · en logaritmos' : '';
   if (tiny || !lr.usable) out.nivel = none(tiny ? 'hay muy pocos datos' : 'no se han podido calcular ADF y KPSS');
   else if (lr.stationary === 'yes') {
     out.nivel = { tone: 'info', pill: 'vuelve a un nivel', detail: `ADF rechaza la raíz unitaria (p ${pText(lr.lv.adf)}) y KPSS no rechaza la estacionariedad (p ${pText(lr.lv.kpss)})${hlTxt ? ` · ${hlTxt}` : ''}${inLog}` };

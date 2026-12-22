@@ -124,6 +124,15 @@ async function mechanics(page, tag) {
   const over = await overflow(page);
   check(over.length === 0, `nada se sale de la columna: ${over.join('; ')}`, tag);
 
+  // El pie del resumen adelanta la propuesta y lleva hasta ella.
+  const teaser = (await page.textContent('#diag-resumen .card-foot')).trim();
+  const proposalName = (await page.textContent('#diag-propuesta .recommend-head strong')).trim();
+  check(teaser.includes(proposalName), `el resumen adelanta la propuesta del consejero («${proposalName}»)`, tag);
+  await page.click('#diag-ver-propuesta');
+  const t0 = Date.now();
+  const arrived = await page.waitForFunction(() => { const r = document.querySelector('#diag-propuesta').getBoundingClientRect(); return r.top < window.innerHeight && r.bottom > 0; }, null, { timeout: 5000 }).then(() => true, () => false);
+  check(arrived, `«Ver por qué» lleva a la propuesta (${Date.now() - t0} ms)`, tag);
+
   // «Cómo leerlo» se despliega.
   const how = page.locator('#diag-nivel .verdict details').first();
   await how.locator('summary').click();
@@ -133,6 +142,10 @@ async function mechanics(page, tag) {
   // «Ver esa decisión» lleva a la pestaña Modelo.
   await page.click('#diag-ver-volatilidad');
   check(await page.evaluate(() => window.__riesgoLab.getState().ui.variableTab) === 'modelo', '«Ver esa decisión» abre la pestaña Modelo', tag);
+  // Si la pestaña Modelo ya pinta sus decisiones, el foco debe quedar en la de volatilidad (solo informativo:
+  // esa pestaña es de otro módulo y puede no mostrarlas todavía).
+  const landed = await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'decision-vol', null, { timeout: 1600 }).then(() => true, () => false);
+  if (!landed) console.log('  (la pestaña Modelo no ofrece #decision-vol: el botón se queda al principio de la pestaña)');
   await page.getByRole('tab', { name: /Diagnóstico/ }).click();
   await settled(page, { toasts: false });
   check(await page.locator('.dg-sec.open').count() === SECTIONS.length, 'al volver se conservan las secciones abiertas', tag);

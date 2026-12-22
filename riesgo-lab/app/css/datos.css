@@ -1,6 +1,9 @@
 /* Datos (paso 1): carga de históricos, revisión de la lectura, variables, frecuencia y cobertura.
    Solo tokens de tokens.css. */
 
+/* Columna de trabajo de la pantalla: mismas reglas que `.work`, y además contiene lo posicionado. */
+.datos-work { position: relative; display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+
 /* Párrafo didáctico (voz serif). `.prose` es un contenedor de párrafos; esto es un párrafo suelto. */
 .dprose { font-family: var(--font-read); font-size: var(--fs-2); line-height: 1.58; color: var(--ink); max-width: 68ch; margin: 0; }
 .dprose strong { font-weight: 600; }
@@ -172,6 +175,7 @@
 
 .dtool { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--line); border-left: 2px solid var(--accent); border-radius: var(--radius); background: var(--surface-1); min-width: 0; }
 .dtool-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--sp-3) var(--sp-4); align-items: end; }
+.dtool .segmented, .imp-freq .segmented, .imp-fix .segmented { align-self: flex-start; }
 .dtool-preview { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; padding: var(--sp-3); background: var(--surface-2); border-radius: var(--radius); }
 #var-ficha .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 

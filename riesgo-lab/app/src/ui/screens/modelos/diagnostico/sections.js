@@ -306,7 +306,8 @@ function Basis({ ctx }) {
       ? html`Las variaciones son <${Term} id="rendimiento_log">rendimientos logarítmicos<//>, ln(y<sub>t</sub> / y<sub>t−1</sub>): se leen como porcentajes.`
       : html`Las variaciones son <${Term} id="diferencia">diferencias<//>, y<sub>t</sub> − y<sub>t−1</sub>${unit ? html`, en ${unit}` : null}.`}
     ${d.seasonallyAdjusted ? html` Se miden <strong>una vez descontado el patrón ${ctx.adjusted}</strong>, que es lo que tendrá que explicar la parte aleatoria del modelo.` : null}
-  </p></div>`;
+  </p></div>
+  ${ctx.scaleMismatch ? html`<${Notice} tone="warn">El consejero propone modelizar el <strong>nivel</strong>, sin transformar, pero como el histórico es todo positivo estas variaciones se han medido en logaritmos. Las cifras de esta sección describen los rendimientos porcentuales, no las diferencias en ${unit || 'unidades de la variable'} que usará ese modelo: tómalas como orientación.<//>` : null}`;
 }
 
 export function VariacionesBody({ ctx, findings }) {
@@ -431,6 +432,7 @@ export function VolatilidadBody({ ctx }) {
   });
 
   return html`
+    <${Basis} ctx=${ctx} />
     ${r.archOn === 'innovations' ? html`<${Notice} tone="info">Como la serie revierte, los contrastes de esta sección se aplican a las <strong>innovaciones de un AR(1)</strong> (lo que queda tras descontar la reversión) y no a las variaciones en bruto. En una serie que revierte, las variaciones están autocorreladas por construcción, y sus cuadrados también, sin que la volatilidad cambie.<//>` : null}
     <${Step} kicker="Lo que se ve">Si la volatilidad fuera constante, la línea de la izquierda sería casi plana y las barras de la derecha quedarían dentro de la banda.<//>
     <${Charts}>

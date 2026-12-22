@@ -118,6 +118,7 @@ function ProcessForm({ variable, freq }) {
 
   const save = async () => {
     if (!preview) return;
+    const previous = variable.model;
     setBusy(true);
     setError(null);
     try {
@@ -133,7 +134,15 @@ function ProcessForm({ variable, freq }) {
       setSavedKey(JSON.stringify(draft));
       toast('Proceso definido. Ya se puede simular.');
     } catch (e) {
-      setError((e && e.message) || 'El motor no ha podido construir el proceso con esos parámetros.');
+      const message = (e && e.message) || 'El motor no ha podido construir el proceso con esos parámetros.';
+      setError(message);
+      // El proyecto no se queda con una definición que el motor no entiende: vuelve la anterior.
+      if (previous) {
+        setModelSpec(variable.id, previous, { decision: {
+          scope: `variable:${variable.id}`, key: 'modelo', choice: 'manual', source: 'usuario',
+          title: `«${variable.name}» · El proceso no se pudo construir; se mantiene la definición anterior`, detail: message,
+        } });
+      }
     } finally {
       setBusy(false);
     }
