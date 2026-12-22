@@ -1,0 +1,214 @@
+/* Laboratorio de riesgo — tokens de diseño.
+   Idea de composición: columna de trabajo + margen didáctico ("cuaderno") a la derecha.
+   Tres voces tipográficas: Sans = operar, Serif = explicar, Mono = medir.
+   Tarjetas rectas con filete fino; el único gesto fuerte es el subrayador (--mark). */
+
+:root {
+  color-scheme: light;
+
+  /* Superficies */
+  --page: #f2f5f4;
+  --surface-1: #ffffff;      /* tarjetas y superficie de los gráficos */
+  --surface-2: #eef2f1;      /* cuaderno, zonas hundidas */
+  --surface-3: #e3e9e7;      /* pistas, controles inactivos */
+
+  /* Tinta */
+  --ink: #141c1b;
+  --ink-2: #55615f;
+  --ink-3: #7b8684;
+  --line: #dde4e2;
+  --line-strong: #bfc9c6;
+
+  /* Acento (petróleo) y subrayador */
+  --accent: #0d4f4d;
+  --accent-strong: #083a39;
+  --accent-ink: #ffffff;
+  --accent-soft: #dcebe8;
+  --mark: #ffe58a;           /* subrayador: recomendaciones y lo que hay que leer */
+  --mark-ink: #2b2300;
+
+  /* Estado (separado del acento; siempre con icono + texto) */
+  --good: #0aac23;
+  --good-ink: #006c10;
+  --good-soft: #e2f4e5;
+  --warn: #fbb315;
+  --warn-ink: #7a5200;
+  --warn-soft: #fff3d6;
+  --serious: #f18a59;
+  --serious-ink: #9a4313;
+  --critical: #dc3c3d;
+  --critical-ink: #a8201f;
+  --critical-soft: #fbe6e6;
+
+  /* Gráficos: tinta y estructura */
+  --chart-surface: #ffffff;
+  --chart-text: #141c1b;
+  --chart-text-2: #5d6866;
+  --chart-grid: #e6ebe9;
+  --chart-axis: #c0c9c6;
+
+  /* Gráficos: categórico (orden fijo, nunca se cicla) */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+
+  /* Gráficos: secuencial azul (abanicos de percentiles, mapas de calor) */
+  --seq-1: #cce3fd;
+  --seq-2: #9dc8f7;
+  --seq-3: #6aabf1;
+  --seq-4: #338ced;
+  --seq-5: #1b64be;
+  --seq-6: #0e3d7e;
+
+  /* Gráficos: divergente (correlaciones): azul ↔ rojo con gris neutro */
+  --div-neg: #257de0;
+  --div-mid: #efefef;
+  --div-pos: #ec4647;
+
+  /* Gráficos: histórico y referencias */
+  --chart-history: #3b4644;
+  --chart-ref: #7b8684;
+
+  /* Tipografía */
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-read: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --fs-0: 0.75rem;    /* 12 */
+  --fs-1: 0.8125rem;  /* 13 */
+  --fs-2: 0.9375rem;  /* 15 · base de interfaz */
+  --fs-3: 1.0625rem;  /* 17 · lectura */
+  --fs-4: 1.3125rem;  /* 21 */
+  --fs-5: 1.75rem;    /* 28 */
+  --fs-6: 2.5rem;     /* 40 */
+
+  /* Espacio y forma */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 48px;
+  --radius: 3px;
+  --radius-pill: 999px;
+  --shadow-pop: 0 8px 28px rgba(10, 30, 28, 0.16), 0 1px 2px rgba(10, 30, 28, 0.12);
+  --focus: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0c1110;
+    --surface-1: #161b1a;
+    --surface-2: #1c2322;
+    --surface-3: #262f2d;
+    --ink: #e8eeec;
+    --ink-2: #a3aeac;
+    --ink-3: #7a8583;
+    --line: #283130;
+    --line-strong: #3c4745;
+    --accent: #9fd6cf;
+    --accent-strong: #c2e6e1;
+    --accent-ink: #0a1f1e;
+    --accent-soft: #1b312f;
+    --mark: #5b4a0c;
+    --mark-ink: #fff3c4;
+    --good: #0aac23;
+    --good-ink: #53c556;
+    --good-soft: #14291a;
+    --warn: #fbb315;
+    --warn-ink: #fbc34a;
+    --warn-soft: #2e2609;
+    --serious: #f18a59;
+    --serious-ink: #f3a17b;
+    --critical: #dc3c3d;
+    --critical-ink: #f08080;
+    --critical-soft: #311717;
+    --chart-surface: #161b1a;
+    --chart-text: #e8eeec;
+    --chart-text-2: #9ba6a4;
+    --chart-grid: #2a3231;
+    --chart-axis: #454f4d;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --series-7: #9887ef;
+    --series-8: #eb6263;
+    --seq-1: #0e3d7e;
+    --seq-2: #1757ac;
+    --seq-3: #2370cd;
+    --seq-4: #338ced;
+    --seq-5: #84b9f3;
+    --seq-6: #cce3fd;
+    --div-neg: #338ced;
+    --div-mid: #383838;
+    --div-pos: #eb6263;
+    --chart-history: #c5cfcd;
+    --chart-ref: #7a8583;
+    --shadow-pop: 0 8px 28px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0c1110;
+  --surface-1: #161b1a;
+  --surface-2: #1c2322;
+  --surface-3: #262f2d;
+  --ink: #e8eeec;
+  --ink-2: #a3aeac;
+  --ink-3: #7a8583;
+  --line: #283130;
+  --line-strong: #3c4745;
+  --accent: #9fd6cf;
+  --accent-strong: #c2e6e1;
+  --accent-ink: #0a1f1e;
+  --accent-soft: #1b312f;
+  --mark: #5b4a0c;
+  --mark-ink: #fff3c4;
+  --good: #0aac23;
+  --good-ink: #53c556;
+  --good-soft: #14291a;
+  --warn: #fbb315;
+  --warn-ink: #fbc34a;
+  --warn-soft: #2e2609;
+  --serious: #f18a59;
+  --serious-ink: #f3a17b;
+  --critical: #dc3c3d;
+  --critical-ink: #f08080;
+  --critical-soft: #311717;
+  --chart-surface: #161b1a;
+  --chart-text: #e8eeec;
+  --chart-text-2: #9ba6a4;
+  --chart-grid: #2a3231;
+  --chart-axis: #454f4d;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+  --seq-1: #0e3d7e;
+  --seq-2: #1757ac;
+  --seq-3: #2370cd;
+  --seq-4: #338ced;
+  --seq-5: #84b9f3;
+  --seq-6: #cce3fd;
+  --div-neg: #338ced;
+  --div-mid: #383838;
+  --div-pos: #eb6263;
+  --chart-history: #c5cfcd;
+  --chart-ref: #7a8583;
+  --shadow-pop: 0 8px 28px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
+}

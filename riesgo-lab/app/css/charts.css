@@ -1,0 +1,311 @@
+/* Gráficos — marco común, leyenda, tooltip y vista de tabla.
+   Solo usa tokens de tokens.css. Único token añadido aquí: --chart-muted (relleno de
+   «resto / otros» para el énfasis: una serie en color y las demás en gris). */
+
+:root {
+  --chart-muted: #b3bdba;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --chart-muted: #566260;
+  }
+}
+:root[data-theme="dark"] {
+  --chart-muted: #566260;
+}
+
+.chart-frame {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  color: var(--chart-text);
+  font-family: var(--font-ui);
+}
+
+.chart-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.chart-titles { min-width: 0; }
+.chart-title {
+  font-size: var(--fs-2);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--chart-text);
+  text-wrap: balance;
+}
+.chart-sub {
+  margin-top: 2px;
+  font-size: var(--fs-1);
+  line-height: 1.35;
+  color: var(--chart-text-2);
+}
+.chart-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+  flex: none;
+  max-width: 60%;
+}
+
+.chart-btn {
+  font: inherit;
+  font-size: var(--fs-0);
+  line-height: 1;
+  min-height: 28px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chart-btn:hover { color: var(--ink); border-color: var(--ink-3); }
+.chart-btn:focus-visible { outline: none; box-shadow: var(--focus); }
+.chart-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+}
+@media (pointer: coarse) {
+  .chart-btn { min-height: 36px; padding: 0 var(--sp-3); }
+}
+
+/* Leyenda: el color va en la clave, nunca en el texto. */
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-0);
+  line-height: 1.4;
+  color: var(--chart-text-2);
+}
+.chart-legend li { display: flex; min-width: 0; }
+.chart-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  min-width: 0;
+}
+button.chart-legend__item {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0 2px;
+  margin: 0 -2px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-align: left;
+}
+button.chart-legend__item:hover { color: var(--chart-text); }
+button.chart-legend__item:focus-visible { outline: none; box-shadow: var(--focus); }
+button.chart-legend__item.is-off { text-decoration: line-through; opacity: 0.55; }
+@media (pointer: coarse) {
+  .chart-legend { gap: 0 var(--sp-4); }
+  .chart-legend__item { min-height: 30px; }
+}
+
+.chart-key { display: inline-block; flex: none; --k: var(--chart-ref); }
+.chart-key--line { width: 16px; height: 2px; border-radius: 1px; background: var(--k); }
+.chart-key--thin { width: 16px; height: 1px; background: var(--k); }
+.chart-key--dash {
+  width: 16px;
+  height: 2px;
+  background: linear-gradient(to right, var(--k) 0 6px, transparent 6px 10px, var(--k) 10px 16px);
+}
+.chart-key--dot { width: 8px; height: 8px; border-radius: 50%; background: var(--k); }
+.chart-key--rect { width: 10px; height: 10px; border-radius: 2px; background: var(--k); }
+.chart-key--stem {
+  width: 8px;
+  height: 12px;
+  background:
+    radial-gradient(circle at 50% 3px, var(--k) 0 3px, transparent 3.5px),
+    linear-gradient(var(--k), var(--k)) 50% 100% / 2px 9px no-repeat;
+}
+.chart-key--none { width: 0; }
+
+.chart-body { min-width: 0; }
+.chart-measure { min-width: 0; }
+
+.chart-plot {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--chart-surface);
+  border-radius: var(--radius);
+  -webkit-tap-highlight-color: transparent;
+}
+.chart-plot:focus-visible { outline: none; box-shadow: var(--focus); }
+.chart-plot--pan { touch-action: pan-y; }
+.chart-plot canvas { display: block; }
+.chart-scroll { overflow-x: auto; overflow-y: hidden; max-width: 100%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .chart-plot { animation: chart-fade 180ms ease-out both; }
+}
+@keyframes chart-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.chart-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.chart-note {
+  margin: 0;
+  font-size: var(--fs-0);
+  line-height: 1.4;
+  color: var(--chart-text-2);
+}
+.chart-caption {
+  margin: 0;
+  max-width: 70ch;
+  font-family: var(--font-read);
+  font-size: var(--fs-1);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.chart-empty {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: var(--fs-1);
+}
+
+/* Vista de tabla */
+.chart-table-wrap {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--chart-surface);
+}
+.chart-table-wrap:focus-visible { outline: none; box-shadow: var(--focus); }
+.chart-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-0);
+  line-height: 1.35;
+}
+.chart-table th,
+.chart-table td {
+  padding: 5px var(--sp-3);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+  font-weight: 400;
+  color: var(--chart-text);
+}
+.chart-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  border-bottom-color: var(--line-strong);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.chart-table tbody th { color: var(--ink-2); }
+.chart-table .num {
+  text-align: right;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+.chart-table tbody tr:last-child th,
+.chart-table tbody tr:last-child td { border-bottom: 0; }
+
+/* Tooltip (contenido; el contenedor lo crea ECharts con los colores del tema) */
+.chart-tip {
+  min-width: 120px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-0);
+  line-height: 1.35;
+}
+.chart-tip__title {
+  margin-bottom: 4px;
+  font-weight: 500;
+  color: var(--chart-text-2);
+}
+.chart-tip__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  padding: 1px 0;
+}
+.chart-tip__name {
+  color: var(--chart-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart-tip__value {
+  padding-left: var(--sp-2);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--chart-text);
+  text-align: right;
+  white-space: nowrap;
+}
+.chart-tip__row.is-strong .chart-tip__name { color: var(--chart-text); }
+.chart-tip__note {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+  color: var(--chart-text-2);
+  white-space: normal;
+}
+
+/* Escala de color del mapa de correlaciones */
+.chart-scale {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-0);
+  color: var(--chart-text-2);
+}
+.chart-scale__bar {
+  width: min(180px, 40vw);
+  height: 8px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--div-neg), var(--div-mid), var(--div-pos));
+}
+.chart-scale__n { font-family: var(--font-num); }
+
+/* Minigráfico en línea */
+.chart-spark {
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
+}
+
+/* Pequeños múltiplos */
+.chart-multi {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--sp-5) var(--sp-4);
+}

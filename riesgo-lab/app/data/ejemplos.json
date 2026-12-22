@@ -1,0 +1,101 @@
+{
+ "generated": "2026-12-23",
+ "datasets": [
+  {
+   "id": "futuros",
+   "file": "futuros_sinteticos.csv",
+   "title": "Futuros de electricidad, gas y CO2",
+   "kind": "sintético",
+   "freq": "B",
+   "rows": 780,
+   "description": "Tres futuros SIMULADOS con frecuencia diaria (días laborables). No son precios reales: se generaron con volatilidad GARCH(1,1), colas t y una correlación conocida, para que puedas comprobar si el laboratorio las recupera.",
+   "truth": {
+    "model": "log-rendimientos GARCH(1,1) con innovaciones t estandarizadas y cópula gaussiana",
+    "alpha": 0.07,
+    "beta": 0.91,
+    "nu": 6.0,
+    "annualVol": {
+     "electricidad": 0.32,
+     "gas": 0.46,
+     "co2": 0.3
+    },
+    "correlation": {
+     "electricidad-gas": 0.62,
+     "electricidad-co2": 0.45,
+     "gas-co2": 0.3
+    }
+   },
+   "columns": [
+    {
+     "name": "Electricidad Cal+1 (EUR/MWh)",
+     "symbol": "P_elec",
+     "unit": "€/MWh",
+     "category": "future"
+    },
+    {
+     "name": "Gas TTF Cal+1 (EUR/MWh)",
+     "symbol": "P_gas",
+     "unit": "€/MWh",
+     "category": "future"
+    },
+    {
+     "name": "CO2 EUA Dic (EUR/t)",
+     "symbol": "P_co2",
+     "unit": "€/t",
+     "category": "future"
+    }
+   ]
+  },
+  {
+   "id": "spot_diario",
+   "file": "spot_es_diario.csv",
+   "title": "Precio spot diario de la electricidad en España",
+   "kind": "real",
+   "freq": "D",
+   "rows": 1818,
+   "description": "Media diaria del precio del mercado diario español desde 01/01/2022 hasta 23/12/2026. Fuente: REE (apidatos.ree.es). Tiene de todo: la crisis de 2022, precios cero y negativos, patrón semanal.",
+   "columns": [
+    {
+     "name": "Precio (EUR/MWh)",
+     "symbol": "Spot",
+     "unit": "€/MWh",
+     "category": "spot"
+    }
+   ]
+  },
+  {
+   "id": "spot_horario",
+   "file": "spot_es_horario.csv",
+   "title": "Precio spot horario de la electricidad en España",
+   "kind": "real",
+   "freq": "H",
+   "rows": 17520,
+   "description": "Precio horario del mercado diario español de los dos últimos años, en el formato clásico de fecha + hora (1–24, con días de 23 y 25 horas en los cambios de hora). Fuente: REE (apidatos.ree.es). Sirve para practicar con estacionalidad horaria y semanal, picos y precios negativos.",
+   "columns": [
+    {
+     "name": "Precio (EUR/MWh)",
+     "symbol": "Spot_h",
+     "unit": "€/MWh",
+     "category": "spot"
+    }
+   ]
+  },
+  {
+   "id": "spot_qh",
+   "file": "spot_es_cuartohorario.csv",
+   "title": "Precio spot cuartohorario (últimos 60 días)",
+   "kind": "real",
+   "freq": "QH",
+   "rows": 5764,
+   "description": "Precio del mercado diario español cada 15 minutos durante los últimos 60 días. Fuente: REE (apidatos.ree.es).",
+   "columns": [
+    {
+     "name": "Precio (EUR/MWh)",
+     "symbol": "Spot_qh",
+     "unit": "€/MWh",
+     "category": "spot"
+    }
+   ]
+  }
+ ]
+}
