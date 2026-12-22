@@ -20,7 +20,7 @@ escritorio desde la app de Claude.
   ejemplo, el código Python que se entrega (`app/python/`) y el código de la aplicación
   (`app/src/`: `engine/` motor de cálculo, `io/` importación y exportación, `ui/`
   interfaz, `content/` textos didácticos, `worker/` hilo de cálculo).
-- `tests/` — pruebas (`node --test tests/`) y generadores de valores de referencia en
+- `tests/` — pruebas (`node --test "tests/**/*.test.js"`) y generadores de valores de referencia en
   Python (`tests/reference/`).
 - `tools/` — servidor local y generación de los datos de ejemplo.
 - `ARCHITECTURE.md` — contratos entre módulos: modelo de datos, generador aleatorio,
@@ -30,7 +30,7 @@ escritorio desde la app de Claude.
 
 ```
 node tools/serve.mjs 8765      # http://127.0.0.1:8765/
-node --test tests/             # pruebas del motor
+node --test "tests/**/*.test.js"   # pruebas del motor
 ```
 
 No hay paso de compilación: son módulos ES nativos. Fuera de Claude no existen el

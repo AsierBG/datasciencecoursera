@@ -429,22 +429,23 @@ def quantile_exact_reference():
     """np.quantile (método por defecto, 'linear') sobre muestras del generador compartido.
 
     La muestra de tamaño n es sorted(scale·gauss12(5000 + n, n)), con una escala distinta
-    por tamaño y, en los tamaños pares, redondeada a 1 decimal para provocar empates.
-    Probabilidades: 101 puntos de rejilla k/100 y 200 uniformes de lehmer(777, 200)
-    (53 bits de mantisa). JavaScript debe dar exactamente los mismos dobles.
+    por tamaño (10^((n mod 7) − 3)) y, en los tamaños pares, redondeada antes a 1 decimal
+    para provocar empates (se suma 0.0 para que no queden ceros negativos). Probabilidades:
+    101 puntos de rejilla k/100 y 200 uniformes de lehmer(777, 200) (mantisas completas).
+    JavaScript debe dar exactamente los mismos dobles.
     """
     ps = [k / 100 for k in range(101)] + lehmer(777, 200)
-    out = {"sizes": QUANTILE_SIZES, "psGrid": 101, "psSeed": 777, "psRandom": 200, "values": {}}
+    out = {"sizes": QUANTILE_SIZES, "psGrid": 101, "psSeed": 777, "psRandom": 200,
+           "values": {}, "fingerprints": {}}
     for n in QUANTILE_SIZES:
         scale = 10.0 ** ((n % 7) - 3)
         z = gauss12(5000 + n, n)
         if n % 2 == 0:
-            x = sorted(round(v, 1) * scale for v in z)
+            x = sorted(round(v, 1) * scale + 0.0 for v in z)
         else:
             x = sorted(v * scale for v in z)
         out["values"][str(n)] = np.quantile(np.array(x), ps)
-        if n == 37:
-            out["fingerprint37"] = fingerprint(x)
+        out["fingerprints"][str(n)] = fingerprint(x)
     return out
 
 

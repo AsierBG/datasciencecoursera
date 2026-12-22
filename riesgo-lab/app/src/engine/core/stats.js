@@ -1106,7 +1106,10 @@ export function rollingStd(x, w, ddof = 1) {
 /** r = Sxy/√(Sxx·Syy) acotada a [−1, 1]; NaN si alguna suma de cuadrados no es > 0. */
 function corrFromSums(sxx, syy, sxy) {
   if (!(sxx > 0) || !(syy > 0)) return NaN;
-  const r = sxy / (Math.sqrt(sxx) * Math.sqrt(syy));
+  let den = Math.sqrt(sxx * syy);
+  // Solo si el producto se sale del rango de los dobles (escalas extremas).
+  if (!(den > 0) || den === Infinity) den = Math.sqrt(sxx) * Math.sqrt(syy);
+  const r = sxy / den;
   return r > 1 ? 1 : r < -1 ? -1 : r;
 }
 

@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galería de gráficos · Laboratorio de trayectorias</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Serif:ital,wght@0,400;0,500;1,400&amp;display=swap">
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/app.css">
+<link rel="stylesheet" href="../css/charts.css">
+<style>
+  /* Solo maquetación de la galería; los gráficos se visten con css/charts.css. */
+  html, body { height: auto; }
+  .gal { max-width: 1240px; margin: 0 auto; padding: var(--sp-5) var(--sp-5) var(--sp-7); display: flex; flex-direction: column; gap: var(--sp-5); }
+  .gal-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-3) var(--sp-5); }
+  .gal-lead { font-family: var(--font-read); font-size: var(--fs-3); color: var(--ink-2); max-width: 68ch; line-height: 1.5; margin-top: var(--sp-2); }
+  .gal-sec { display: flex; flex-direction: column; gap: var(--sp-3); }
+  .gal-sec > h2 { display: flex; align-items: baseline; gap: var(--sp-3); }
+  .gal-sec > h2 code { font-size: var(--fs-1); font-weight: 400; color: var(--ink-3); }
+  .gal-doc { font-family: var(--font-read); color: var(--ink-2); max-width: 78ch; line-height: 1.5; }
+  .gal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); align-items: start; }
+  .gal-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); align-items: start; }
+  .gal-grid.wide-left { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+  .gal-grid.wide-right { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  .gal-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+  .gal-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-4); padding: var(--sp-2) 0; border-bottom: 1px solid var(--line); }
+  .gal-list li:last-child { border-bottom: 0; }
+  .gal-list .v { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-align: right; min-width: 9ch; }
+  .gal-img { display: block; width: 100%; max-width: 900px; height: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+  .gal-perf { font-family: var(--font-num); font-size: var(--fs-1); }
+  @media (max-width: 860px) {
+    .gal { padding: var(--sp-4) var(--sp-3) var(--sp-6); gap: var(--sp-4); }
+    .gal-grid, .gal-grid-3, .gal-grid.wide-left, .gal-grid.wide-right { grid-template-columns: minmax(0, 1fr); }
+    .gal .card-body { padding: var(--sp-3); }
+  }
+</style>
+</head>
+<body>
+<div id="app"><p style="padding:32px">Cargando la galería…</p></div>
+<script src="../vendor/echarts.min.js"></script>
+<script type="module">
+import { html, render, useState, useMemo, useEffect, useRef } from '../vendor/htm-preact.js';
+import {
+  FanChart, LineChart, MultiLine, Histogram, QQPlot, AcfChart, Heatmap, ScatterChart, BarChart, Sparkline,
+  EChart, ChartFrame, chartToDataUrl, chartPalette, useChartTheme,
+} from '../src/ui/charts.js';
+import { num, int, pct, withUnit, duration, date, MONTH_ABBR, DOW_ABBR } from '../src/ui/fmt.js';
+
+// ─────────────────── datos sintéticos (deterministas) ───────────────────
+function mulberry32(a) {
+  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function makeNormal(u) {
+  let spare = null;
+  return () => {
+    if (spare !== null) { const s = spare; spare = null; return s; }
+    let a = 0, b = 0, r = 0;
+    do { a = 2 * u() - 1; b = 2 * u() - 1; r = a * a + b * b; } while (r >= 1 || r === 0);
+    const f = Math.sqrt((-2 * Math.log(r)) / r);
+    spare = b * f;
+    return a * f;
+  };
+}
+// t de Student estandarizada (varianza 1) con nu grados de libertad enteros
+function makeStdT(z, nu) {
+  const k = Math.sqrt((nu - 2) / nu);
+  return () => { let c = 0; for (let i = 0; i < nu; i++) { const g = z(); c += g * g; } return (z() / Math.sqrt(c / nu)) * k; };
+}
+function lgamma(x) {
+  const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  let y = x, tmp = x + 5.5; tmp -= (x + 0.5) * Math.log(tmp);
+  let ser = 1.000000000190015;
+  for (let j = 0; j < 6; j++) ser += c[j] / ++y;
+  return -tmp + Math.log((2.5066282746310005 * ser) / x);
+}
+const DAY = 86400000, HOUR = 3600000;
+const mean = (a) => { let s = 0; for (const v of a) s += v; return s / a.length; };
+const std = (a) => { const m = mean(a); let s = 0; for (const v of a) s += (v - m) ** 2; return Math.sqrt(s / (a.length - 1)); };
+function quantiles(sorted, ps) {
+  return ps.map((p) => { const h = (sorted.length - 1) * p, i = Math.floor(h); return i + 1 < sorted.length ? sorted[i] + (h - i) * (sorted[i + 1] - sorted[i]) : sorted[sorted.length - 1]; });
+}
+function acf(x, K) {
+  const n = x.length, m = mean(x), out = new Float64Array(K + 1);
+  let c0 = 0; for (let i = 0; i < n; i++) c0 += (x[i] - m) ** 2;
+  for (let k = 0; k <= K; k++) { let s = 0; for (let i = k; i < n; i++) s += (x[i] - m) * (x[i - k] - m); out[k] = s / c0; }
+  return out;
+}
+const P = [1, 5, 10, 25, 50, 75, 90, 95, 99];
+
+function buildData() {
+  const u = mulberry32(20261222), z = makeNormal(u), t5 = makeStdT(z, 5);
+  // 1) Gas diario: log-precio con reversión suave y volatilidad GARCH(1,1), colas t(5)
+  const nD = 1500, endD = Date.UTC(2026, 11, 18);
+  const tD = new Float64Array(nD), yD = new Float64Array(nD), rD = new Float64Array(nD - 1);
+  const g = { omega: 0.000012, alpha: 0.11, beta: 0.86, kappa: 0.004, level: Math.log(34) };
+  let x = Math.log(27), s2 = g.omega / (1 - g.alpha - g.beta);
+  for (let i = 0; i < nD; i++) {
+    tD[i] = endD - (nD - 1 - i) * DAY;
+    if (i > 0) {
+      const e = Math.sqrt(s2) * t5();
+      const shock = i === 620 ? 0.19 : i === 621 ? 0.11 : 0;          // un episodio de tensión
+      x += g.kappa * (g.level - x) + e + shock;
+      rD[i - 1] = e + shock + g.kappa * (g.level - x);
+      s2 = g.omega + g.alpha * (e + shock) ** 2 + g.beta * s2;
+    }
+    yD[i] = Math.exp(x);
+  }
+  const lastS2 = s2, lastX = x;
+  const ma30 = new Float64Array(nD).fill(NaN);
+  { let s = 0; for (let i = 0; i < nD; i++) { s += yD[i]; if (i >= 30) s -= yD[i - 30]; if (i >= 29) ma30[i] = s / 30; } }
+  // volatilidad móvil de 30 días, anualizada
+  const vol30 = new Float64Array(nD - 1).fill(NaN);
+  for (let i = 29; i < nD - 1; i++) { let s = 0; for (let k = i - 29; k <= i; k++) s += rD[k] ** 2; vol30[i] = Math.sqrt((s / 30) * 365); }
+
+  // 2) Simulación a 90 días: 2.000 trayectorias
+  const H = 90, N = 2000;
+  const sim = new Float32Array(N * H), simRet = new Float64Array(N * H);
+  for (let p = 0; p < N; p++) {
+    let xx = lastX, v = lastS2;
+    for (let k = 0; k < H; k++) {
+      const e = Math.sqrt(v) * t5();
+      const d = g.kappa * (g.level - xx) + e;
+      xx += d; v = g.omega + g.alpha * e * e + g.beta * v;
+      sim[p * H + k] = Math.exp(xx); simRet[p * H + k] = d;
+    }
+  }
+  const fanTimes = Float64Array.from({ length: H }, (_, k) => endD + (k + 1) * DAY);
+  const fan = summarize(sim, N, H);
+
+  // 3) Electricidad horaria: perfil diario y semanal + ruido AR(1) + picos
+  const hod = Array.from({ length: 24 }, (_, h) => 12 * Math.sin(((h - 7) / 24) * 2 * Math.PI) + 9 * Math.exp(-((h - 20) ** 2) / 8) - 7 * Math.exp(-((h - 14) ** 2) / 10));
+  const dowEff = [2, 3, 3, 2.5, 1, -6, -9];
+  const elecAt = (ms, state) => {
+    const d = new Date(ms);
+    state.a = 0.93 * state.a + 2.6 * z();
+    const spike = u() < 0.004 ? 25 + 40 * u() : 0;
+    return Math.max(0.5, 62 + hod[d.getUTCHours()] + dowEff[(d.getUTCDay() + 6) % 7] + state.a + spike);
+  };
+  const nH = 24 * 90, endH = Date.UTC(2026, 11, 18, 23);
+  const tH = new Float64Array(nH), yH = new Float64Array(nH);
+  { const st = { a: 0 }; for (let i = 0; i < nH; i++) { tH[i] = endH - (nH - 1 - i) * HOUR; yH[i] = elecAt(tH[i], st); } }
+  // perfiles
+  const byHour = Array.from({ length: 24 }, () => []), byDow = Array.from({ length: 7 }, () => []);
+  for (let i = 0; i < nH; i++) { const d = new Date(tH[i]); byHour[d.getUTCHours()].push(yH[i]); byDow[(d.getUTCDay() + 6) % 7].push(yH[i]); }
+  const hourProfile = byHour.map((a) => { const s = Float64Array.from(a).sort(); const [q1, q3] = quantiles(s, [0.25, 0.75]); return { mean: mean(a), q1, q3 }; });
+  const dowProfile = byDow.map(mean);
+  const byMonth = Array.from({ length: 12 }, () => []);
+  for (let i = 0; i < nD; i++) byMonth[new Date(tD[i]).getUTCMonth()].push(yD[i]);
+  const monthProfile = byMonth.map(mean);
+
+  // 4) Abanico horario a 14 días (336 pasos) con estacionalidad
+  const H2 = 336, N2 = 1000;
+  const sim2 = new Float32Array(N2 * H2);
+  for (let p = 0; p < N2; p++) { const st = { a: yH[nH - 1] - 62 - hod[23] - dowEff[4] }; for (let k = 0; k < H2; k++) sim2[p * H2 + k] = elecAt(endH + (k + 1) * HOUR, st); }
+  const fan2 = summarize(sim2, N2, H2);
+  const fan2Times = Float64Array.from({ length: H2 }, (_, k) => endH + (k + 1) * HOUR);
+
+  // 5) Shocks correlacionados de 7 variables (un factor común + cola conjunta por mezcla χ²)
+  const names7 = ['ELEC_ES', 'GAS_TTF', 'CO2_EUA', 'BRENT', 'CARBON_API2', 'EURUSD', 'DEMANDA'];
+  const load = [0.82, 0.88, 0.55, 0.62, 0.7, -0.35, 0.25];
+  const nS = 5000;
+  const shocks = names7.map(() => new Float64Array(nS));
+  for (let i = 0; i < nS; i++) {
+    const f = z();
+    let c = 0; for (let k = 0; k < 4; k++) { const q = z(); c += q * q; }
+    const w = Math.sqrt(4 / c) * Math.sqrt(0.5);
+    for (let j = 0; j < 7; j++) shocks[j][i] = (load[j] * f + Math.sqrt(1 - load[j] ** 2) * z()) * w;
+  }
+  const corr = (a, b) => { const ma = mean(a), mb = mean(b); let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < a.length; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2; } return sab / Math.sqrt(saa * sbb); };
+  const corr7 = names7.map((_, i) => names7.map((__, j) => (i === j ? 1 : corr(shocks[i], shocks[j]))));
+  const names12 = ['ELEC_ES', 'ELEC_FR', 'ELEC_DE', 'GAS_TTF', 'GAS_PVB', 'CO2_EUA', 'BRENT', 'API2', 'EURUSD', 'DEMANDA', 'EOLICA', 'SOLAR'];
+  const load12 = [0.85, 0.8, 0.82, 0.9, 0.86, 0.55, 0.6, 0.68, -0.3, 0.3, -0.45, -0.38];
+  const corr12 = names12.map((_, i) => names12.map((__, j) => (i === j ? 1 : load12[i] * load12[j] + 0.06 * Math.sin(i * 7 + j * 7 + i * j))));
+  for (let i = 0; i < 12; i++) for (let j = 0; j < i; j++) corr12[i][j] = corr12[j][i];
+
+  // 6) Curvas ajustadas a los rendimientos
+  const mR = mean(rD), sR = std(rD);
+  const xs = Float64Array.from({ length: 241 }, (_, i) => mR + sR * (-6 + (12 * i) / 240));
+  const normalPdf = xs.map((v) => Math.exp(-0.5 * ((v - mR) / sR) ** 2) / (sR * Math.sqrt(2 * Math.PI)));
+  const nu = 5, scT = sR * Math.sqrt((nu - 2) / nu);
+  const cT = Math.exp(lgamma((nu + 1) / 2) - lgamma(nu / 2)) / (Math.sqrt(nu * Math.PI) * scT);
+  const tPdf = xs.map((v) => cT * (1 + ((v - mR) / scT) ** 2 / nu) ** (-(nu + 1) / 2));
+  const tSample = Float64Array.from({ length: 20000 }, () => mR + sR * t5());
+
+  // 7) Serie larga para medir rendimiento: 100.000 horas
+  const big = () => {
+    const n = 100000, t = new Float64Array(n), y = new Float64Array(n), st = { a: 0 };
+    for (let i = 0; i < n; i++) { t[i] = endH - (n - 1 - i) * HOUR; y[i] = elecAt(t[i], st); }
+    return { t, y };
+  };
+  // Abanico largo: 2.160 pasos horarios (90 días) con 30 trayectorias de ejemplo
+  const bigFan = () => {
+    const Hh = 2160, Nn = 600, m = new Float32Array(Nn * Hh);
+    for (let p = 0; p < Nn; p++) { const st = { a: 0 }; for (let k = 0; k < Hh; k++) m[p * Hh + k] = elecAt(endH + (k + 1) * HOUR, st); }
+    return { times: Float64Array.from({ length: Hh }, (_, k) => endH + (k + 1) * HOUR), ...summarize(m, Nn, Hh) };
+  };
+  const bigSample = () => Float64Array.from({ length: 50000 }, () => mR + sR * t5());
+
+  return {
+    tD, yD, rD, ma30, vol30, tR: tD.subarray(1), fanTimes, fan, sim, simRet, H, N, tH, yH, hourProfile, dowProfile, monthProfile,
+    fan2, fan2Times, names7, shocks, corr7, names12, corr12, xs, normalPdf, tPdf, tSample, mR, sR, big, bigFan, bigSample,
+    acfR: acf(rD, 40), acfR2: acf(rD.map((v) => v * v), 40),
+    acfSim: acf(simRet.subarray(0, 90 * 400).map((v) => v * v), 40),
+  };
+}
+function summarize(sim, N, H) {
+  const values = P.map(() => new Float32Array(H)), meanArr = new Float32Array(H), col = new Float32Array(N);
+  for (let k = 0; k < H; k++) {
+    let s = 0;
+    for (let p = 0; p < N; p++) { col[p] = sim[p * H + k]; s += col[p]; }
+    col.sort();
+    const q = quantiles(col, P.map((p) => p / 100));
+    for (let j = 0; j < P.length; j++) values[j][k] = q[j];
+    meanArr[k] = s / N;
+  }
+  const samplePaths = Array.from({ length: 30 }, (_, i) => sim.subarray(i * H, (i + 1) * H));
+  return { bands: { p: P, values }, mean: meanArr, samplePaths };
+}
+
+const D = buildData();
+window.__data = D;
+
+// ─────────────────── galería ───────────────────
+function Section({ id, title, code, doc, children }) {
+  return html`<section class="gal-sec" id=${id}>
+    <h2>${title} ${code ? html`<code>${code}</code>` : null}</h2>
+    ${doc ? html`<p class="gal-doc">${doc}</p>` : null}
+    ${children}
+  </section>`;
+}
+const Card = ({ children }) => html`<div class="card"><div class="card-body">${children}</div></div>`;
+
+function FanDemo() {
+  const [step, setStep] = useState(59);
+  const col = useMemo(() => { const a = new Float64Array(D.N); for (let p = 0; p < D.N; p++) a[p] = D.sim[p * D.H + step]; return a; }, [step]);
+  const q = useMemo(() => quantiles(Float64Array.from(col).sort(), [0.05, 0.5, 0.95]), [col]);
+  return html`<div class="gal-grid wide-left">
+    <${Card}>
+      <${FanChart} title="Gas TTF: 2.000 trayectorias a 90 días" subtitle="Reversión a la media con volatilidad GARCH(1,1) e innovaciones t de Student"
+        times=${D.fanTimes} bands=${D.fan.bands} mean=${D.fan.mean} samplePaths=${D.fan.samplePaths}
+        history=${{ t: D.tD, y: D.yD }} freq="D" unit="€/MWh" selectedStep=${step} onStepSelect=${setStep}
+        caption="Cómo leerlo: la línea oscura es la mediana de las trayectorias; cada banda encierra la parte central de ellas (50 %, 90 % y 98 %). Cuanto más se abre el abanico, más incierto es ese punto del horizonte. Pulsa en un día para ver al lado cómo se reparten los valores." />
+    <//>
+    <${Card}>
+      <${Histogram} title=${`Reparto de las trayectorias en el paso ${step + 1}`} subtitle=${date(D.fanTimes[step])}
+        values=${col} unit="€/MWh" name="Trayectorias"
+        markers=${[{ x: q[0], label: 'P5', kind: 'ref' }, { x: q[1], label: 'mediana', kind: 'mean' }, { x: q[2], label: 'P95', kind: 'ref' }]}
+        caption="Es un corte vertical del abanico: cada barra cuenta cuántas trayectorias pasan por ese tramo de precios ese día." />
+    <//>
+  </div>`;
+}
+
+function PairDemo() {
+  const [pair, setPair] = useState([0, 1]);
+  const [i, j] = pair;
+  return html`<div class="gal-grid">
+    <${Card}>
+      <${Heatmap} title="Correlación entre los shocks de las variables" subtitle="Residuos estandarizados, 5.000 observaciones"
+        labels=${D.names7} matrix=${D.corr7} selected=${pair} onCellClick=${(a, b) => setPair([a, b])}
+        caption="Cómo leerlo: rojo, las dos variables suelen moverse en el mismo sentido; azul, en sentidos opuestos; gris, sin relación. Pulsa una celda para ver ese par." />
+    <//>
+    <${Card}>
+      <${ScatterChart} title=${`${D.names7[i]} frente a ${D.names7[j]}`} subtitle="Shocks estandarizados del mismo día"
+        x=${D.shocks[j]} y=${D.shocks[i]} xLabel=${D.names7[j]} yLabel=${D.names7[i]} fitLine=${true} highlightTails=${true}
+        caption="Cada punto es un día. Los puntos naranjas son los días en que las dos variables tuvieron a la vez un movimiento extremo: si hay muchos más de los que daría el azar, la dependencia aprieta en las colas y conviene una cópula t." />
+    <//>
+  </div>`;
+}
+
+function ExportDemo() {
+  const [state, setState] = useState({ busy: false, url: '', ms: 0, error: '' });
+  const [theme, setTheme] = useState('dark');
+  const run = async () => {
+    setState({ busy: true, url: '', ms: 0, error: '' });
+    const t0 = performance.now();
+    try {
+      const url = await chartToDataUrl(FanChart, {
+        title: 'Gas TTF: 2.000 trayectorias a 90 días', subtitle: 'Figura generada fuera de pantalla para el informe metodológico',
+        times: D.fanTimes, bands: D.fan.bands, mean: D.fan.mean, history: { t: D.tD, y: D.yD }, freq: 'D', unit: '€/MWh', selectedStep: 59,
+      }, { width: 900, height: 420, theme, pixelRatio: 2 });
+      setState({ busy: false, url, ms: performance.now() - t0, error: '' });
+    } catch (err) {
+      setState({ busy: false, url: '', ms: 0, error: String(err && err.message || err) });
+    }
+  };
+  return html`<${Card}>
+    <div class="row">
+      <button class="btn" id="export-btn" onClick=${run} disabled=${state.busy}>Generar la imagen del abanico</button>
+      <label class="row small">Tema de la imagen
+        <select class="input" id="export-theme" value=${theme} onChange=${(e) => setTheme(e.target.value)} style="width:auto">
+          <option value="light">claro</option><option value="dark">oscuro</option>
+        </select>
+      </label>
+      ${state.url ? html`<span class="small muted" id="export-info">PNG de 1.800 × 840 px en ${duration(state.ms)}</span>` : null}
+      ${state.error ? html`<span class="small" id="export-error">${state.error}</span>` : null}
+    </div>
+    ${state.url ? html`<img class="gal-img" id="export-img" src=${state.url} alt="Abanico de la simulación, exportado como imagen" />` : null}
+  <//>`;
+}
+
+function PerfDemo() {
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    window.__measure = async () => {
+      const out = [];
+      const cases = [
+        ['FanChart · 2.160 pasos y 30 trayectorias', () => { const f = D.bigFan(); return [FanChart, { title: 'Electricidad: 90 días horarios', times: f.times, bands: f.bands, mean: f.mean, samplePaths: f.samplePaths, showPaths: true, history: { t: D.tH, y: D.yH }, freq: 'H', unit: '€/MWh' }]; }],
+        ['LineChart · 100.000 puntos', () => { const b = D.big(); return [LineChart, { title: 'Electricidad: 100.000 horas', series: [{ name: 'Precio', t: b.t, y: b.y }], freq: 'H', unit: '€/MWh' }]; }],
+        ['Histogram · 50.000 valores', () => [Histogram, { title: 'Rendimientos simulados', values: D.bigSample(), percent: true }]],
+      ];
+      for (const [label, make] of cases) {
+        const [Comp, props] = make();
+        const host = document.createElement('div');
+        box.current.appendChild(host);
+        const ms = await timeMount(Comp, props, host);
+        out.push({ label, ms });
+      }
+      setRows(out);
+      return out;
+    };
+  }, []);
+  const go = async () => { setBusy(true); try { await window.__measure(); } finally { setBusy(false); } };
+  return html`<${Card}>
+    <div class="row">
+      <button class="btn" id="perf-btn" onClick=${go} disabled=${busy}>Medir</button>
+      <span class="small muted">Tiempo desde que se monta el componente hasta que ECharts termina de pintar.</span>
+    </div>
+    ${rows ? html`<ul class="gal-list gal-perf" id="perf-out">${rows.map((r) => html`<li><span>${r.label}</span><span></span><span class="v">${duration(r.ms)}</span></li>`)}</ul>` : null}
+    <div ref=${box} class="stack"></div>
+  <//>`;
+}
+// Monta un gráfico y mide hasta el primer «finished» de ECharts (se engancha al crear la instancia).
+function timeMount(Comp, props, host) {
+  return new Promise((resolve) => {
+    const ec = window.echarts, init = ec.init;
+    const t0 = performance.now();
+    let settled = false;
+    const done = () => { if (settled) return; settled = true; ec.init = init; clearTimeout(timer); resolve(performance.now() - t0); };
+    const timer = setTimeout(done, 10000);
+    ec.init = function patched(dom, ...rest) {
+      const inst = init.call(ec, dom, ...rest);
+      if (host.contains(dom)) inst.on('finished', done);
+      return inst;
+    };
+    render(html`<${Comp} ...${props} />`, host);
+  });
+}
+
+function OneOff() {
+  // Gráfico suelto con EChart: una función del contexto devuelve la opción de ECharts.
+  const days = 220;
+  const t = D.tR.subarray(D.tR.length - days), v = D.vol30.subarray(D.vol30.length - days);
+  const option = useMemo(() => ({ pal }) => ({
+    xAxis: { type: 'time' },
+    yAxis: { type: 'value', scale: true, axisLabel: { formatter: (x) => `${num(x * 100, 0)} %` } },
+    tooltip: { trigger: 'axis', formatter: (ps) => `${date(ps[0].value[0])} · ${pct(ps[0].value[1], 1)}` },
+    series: [{ type: 'line', data: Array.from(t, (ms, i) => [ms, v[i]]), lineStyle: { color: pal.series[0] }, areaStyle: { color: pal.series[0], opacity: 0.1 } }],
+  }), []);
+  return html`<${EChart} title="Volatilidad móvil de 30 días (anualizada)" subtitle="Gráfico suelto hecho con EChart: el tema ya viene aplicado"
+    option=${option} height=${240}
+    table=${() => ({ columns: [{ label: 'Fecha' }, { label: 'Volatilidad', num: true }], rows: Array.from(t, (ms, i) => [date(ms), pct(v[i], 1)]) })}
+    caption="Un solo color y un relleno al 10 %: para una única serie no hace falta leyenda, el título ya dice qué se dibuja." />`;
+}
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme || 'light');
+  const set = (t) => { document.documentElement.dataset.theme = t; setTheme(t); };
+  return html`<div class="segmented" role="group" aria-label="Tema">
+    <button type="button" id="theme-light" aria-pressed=${theme === 'light'} onClick=${() => set('light')}>Claro</button>
+    <button type="button" id="theme-dark" aria-pressed=${theme === 'dark'} onClick=${() => set('dark')}>Oscuro</button>
+  </div>`;
+}
+
+function Gallery() {
+  useChartTheme();
+  const [log, setLog] = useState(false);
+  const iMax = D.yD.indexOf(Math.max(...D.yD));
+  const lastYear = 365;
+  const sub = (a) => a.subarray(a.length - lastYear);
+  const vars = [
+    { name: 'Gas TTF', unit: '€/MWh', y: sub(D.yD) },
+    { name: 'Electricidad España', unit: '€/MWh', y: D.yH.subarray(D.yH.length - 24 * 30) },
+    { name: 'Volatilidad del gas (30 d)', unit: '', y: sub(D.vol30), fmt: (v) => pct(v, 0) },
+  ];
+  return html`<div class="gal">
+    <header class="gal-head">
+      <div>
+        <div class="screen-kicker">Laboratorio de trayectorias · desarrollo</div>
+        <h1>Galería de gráficos</h1>
+        <p class="gal-lead">Todos los componentes de <code>src/ui/charts.js</code> con datos sintéticos: un precio diario con volatilidad cambiante, un precio horario con estacionalidad y sus simulaciones. Sirve de documentación y de banco de pruebas.</p>
+      </div>
+      <${ThemeToggle} />
+    </header>
+
+    <${Section} id="fan" title="Abanico de trayectorias" code="FanChart + Histogram"
+      doc="El gráfico central del producto. Bandas anidadas en un solo azul (la más ancha, la más clara), mediana en línea de 2 px, media en discontinua, el último tramo del histórico antes de «hoy» y un paso seleccionable que alimenta el histograma de al lado.">
+      <${FanDemo} />
+      <${Card}>
+        <${FanChart} title="Electricidad: 14 días hora a hora" subtitle="1.000 trayectorias con perfil diario y semanal"
+          times=${D.fan2Times} bands=${D.fan2.bands} samplePaths=${D.fan2.samplePaths} showPaths=${true}
+          history=${{ t: D.tH, y: D.yH }} historyFraction=${0.35} freq="H" unit="€/MWh" height=${320}
+          caption="Con estacionalidad, el abanico entero sube y baja con las horas del día; las líneas finas son 30 trayectorias concretas, para recordar que ninguna sigue la mediana." />
+      <//>
+    <//>
+
+    <${Section} id="line" title="Series temporales" code="LineChart · MultiLine"
+      doc="Un solo eje de valores. Zoom arrastrando o con Ctrl + rueda (pellizco en el móvil) y un deslizador fino en escritorio; doble clic o «Ver todo» para volver.">
+      <${Card}>
+        <${LineChart} title="Gas TTF: histórico diario" subtitle="1.500 días hasta el 18 dic 2026"
+          series=${[{ name: 'Precio', t: D.tD, y: D.yD }, { name: 'Media móvil de 30 días', t: D.tD, y: D.ma30, dashed: true }]}
+          freq="D" unit="€/MWh" logScale=${log}
+          marks=${[{ t: D.tD[620], label: 'Episodio de tensión' }, { t: D.tD[iMax], label: 'Máximo' }]}
+          bandsY=${[{ from: 25, to: 40, label: 'Rango habitual' }]}
+          tools=${html`<button type="button" class="chart-btn" aria-pressed=${log ? 'true' : 'false'} onClick=${() => setLog((v) => !v)}>Escala logarítmica</button>`}
+          caption="La línea discontinua suaviza el ruido diario. Las marcas verticales señalan fechas; la franja gris, un rango de referencia." />
+      <//>
+      <div class="gal-grid">
+        <${Card}>
+          <${LineChart} title="Electricidad: 90 días hora a hora" subtitle="2.160 lecturas" series=${[{ name: 'Precio', t: D.tH, y: D.yH }]} freq="H" unit="€/MWh" height=${260}
+            caption="Con una sola serie, el último valor va rotulado en el extremo y no hay leyenda." />
+        <//>
+        <${Card}>
+          <${LineChart} title="Volatilidad móvil del gas" subtitle="30 días, anualizada" series=${[{ name: 'Volatilidad', t: D.tR, y: D.vol30 }]} freq="D" percent=${true} height=${260}
+            caption="La volatilidad no es constante: se agrupa en rachas. Es el indicio que lleva a un modelo GARCH." />
+        <//>
+      </div>
+      <${Card}>
+        <${MultiLine} freq="D" height=${170} panels=${[
+          { title: 'Gas TTF', unit: '€/MWh', series: [{ name: 'Gas TTF', t: D.tD.subarray(1100), y: D.yD.subarray(1100), color: 1 }] },
+          { title: 'Volatilidad (30 d)', percent: true, series: [{ name: 'Volatilidad', t: D.tR.subarray(1100), y: D.vol30.subarray(1100), color: 2 }] },
+          { title: 'Electricidad', unit: '€/MWh', freq: 'H', series: [{ name: 'Electricidad', t: D.tH, y: D.yH, color: 3 }] },
+        ]} />
+      <//>
+    <//>
+
+    <${Section} id="hist" title="Distribuciones" code="Histogram"
+      doc="Intervalos de Freedman–Diaconis (como mucho 80, y menos en pantallas estrechas). Con curvas o con una segunda muestra, el eje pasa a densidad para que todo sea comparable.">
+      <div class="gal-grid">
+        <${Card}>
+          <${Histogram} title="Rendimientos diarios del gas" subtitle="Frente a una normal y a una t de Student ajustadas"
+            values=${D.rD} percent=${true} name="Histórico" xLabel="rendimiento logarítmico diario"
+            curves=${[{ name: 'Normal ajustada', x: D.xs, y: D.normalPdf }, { name: 't de Student (5 g. l.)', x: D.xs, y: D.tPdf }]}
+            markers=${[{ x: D.mR, label: 'media', kind: 'mean' }, { x: D.mR - 2.33 * D.sR, label: 'P1 de la normal', kind: 'threshold' }]}
+            caption="Si la campana normal se queda corta en el centro y en los extremos, la serie tiene colas pesadas: los días extremos son más frecuentes de lo que la normal admite." />
+        <//>
+        <${Card}>
+          <${Histogram} title="¿Se parece lo simulado a lo histórico?" subtitle="Rendimientos diarios: 180.000 simulados frente a 1.499 observados"
+            values=${D.simRet} compare=${{ name: 'Histórico', values: D.rD }} name="Simulado" percent=${true} xLabel="rendimiento logarítmico diario"
+            caption="Las barras son la simulación y el escalón, el histórico. Deben solaparse: si el escalón sobresale en las colas, el modelo las está recortando." />
+        <//>
+      </div>
+    <//>
+
+    <${Section} id="qq" title="Cuantil-cuantil" code="QQPlot"
+      doc="Cuantiles de la muestra frente a los de una distribución teórica, con la recta que pasa por los cuartiles. Se dibujan como mucho 2.000 puntos, con las dos colas completas.">
+      <div class="gal-grid">
+        <${Card}>
+          <${QQPlot} title="Rendimientos frente a una normal" sample=${D.rD} percent=${true}
+            caption="Si los puntos siguen la recta, la normal sirve. Aquí se despegan en los dos extremos: las colas pesan más." />
+        <//>
+        <${Card}>
+          <${QQPlot} title="Rendimientos frente a una t de Student" subtitle="5 grados de libertad" sample=${D.rD} theoretical=${D.tSample} distName="t de Student" percent=${true}
+            caption="Con la t, los extremos vuelven a la recta: describe mejor los días raros." />
+        <//>
+      </div>
+    <//>
+
+    <${Section} id="acf" title="Autocorrelación" code="AcfChart"
+      doc="Un tallo por retardo y la banda del 95 % que cabría esperar si no hubiera memoria. Lo que asoma de la banda es estructura que el modelo debe recoger.">
+      <div class="gal-grid">
+        <${Card}>
+          <${AcfChart} title="Autocorrelación de los rendimientos" acf=${D.acfR} n=${D.rD.length} lagUnit="días" name="Rendimientos"
+            caption="Casi todo queda dentro de la banda: el rendimiento de hoy apenas dice nada del de mañana." />
+        <//>
+        <${Card}>
+          <${AcfChart} title="Autocorrelación de los rendimientos al cuadrado" subtitle="Histórico frente a simulado" acf=${D.acfR2} n=${D.rD.length}
+            compare=${{ name: 'Simulado', acf: D.acfSim }} lagUnit="días"
+            caption="Aquí sí hay memoria: a un día agitado le siguen días agitados. La simulación debe reproducir esa caída lenta." />
+        <//>
+      </div>
+    <//>
+
+    <${Section} id="dep" title="Dependencia" code="Heatmap + ScatterChart"
+      doc="La matriz usa una escala divergente centrada en cero y escribe el valor en cada celda. El diagrama de dispersión destaca los días en que las dos variables caen a la vez en su 5 % extremo.">
+      <${PairDemo} />
+      <div class="gal-grid wide-right">
+        <${Card}>
+          <${Heatmap} title="Dos variables" labels=${['ELEC_ES', 'GAS_TTF']} matrix=${[[1, D.corr7[0][1]], [D.corr7[0][1], 1]]} />
+        <//>
+        <${Card}>
+          <${Heatmap} title="Doce variables" subtitle="En pantallas estrechas las cifras pasan a un decimal y la matriz se desplaza" labels=${D.names12} matrix=${D.corr12} />
+        <//>
+      </div>
+    <//>
+
+    <${Section} id="bar" title="Perfiles y comparaciones" code="BarChart"
+      doc="Barras finas con el extremo redondeado. Sirve para los perfiles estacionales (24 horas, 7 días, 12 meses) y para comparar pocas cifras.">
+      <div class="gal-grid">
+        <${Card}>
+          <${BarChart} title="Perfil horario de la electricidad" subtitle="Media de cada hora y rango intercuartílico" xLabel="hora del día"
+            categories=${Array.from({ length: 24 }, (_, h) => String(h))} values=${D.hourProfile.map((p) => p.mean)}
+            errorLow=${D.hourProfile.map((p) => p.q1)} errorHigh=${D.hourProfile.map((p) => p.q3)} unit="€/MWh" name="Media"
+            caption="El precio dibuja el día: valle de madrugada, hundimiento solar al mediodía y punta al anochecer." />
+        <//>
+        <${Card}>
+          <${BarChart} title="Perfil semanal" subtitle="Histórico frente a simulado" categories=${DOW_ABBR} values=${D.dowProfile}
+            compare=${{ name: 'Simulado', values: D.dowProfile.map((v, i) => v + [0.6, -0.4, 0.3, -0.5, 0.4, 0.8, -0.6][i]) }} unit="€/MWh" name="Histórico"
+            caption="Los puntos son la media de las trayectorias simuladas: deben caer sobre las barras." />
+        <//>
+        <${Card}>
+          <${BarChart} title="Perfil mensual del gas" categories=${MONTH_ABBR} values=${D.monthProfile} unit="€/MWh" name="Media" highlight=${[D.monthProfile.indexOf(Math.max(...D.monthProfile))]}
+            caption="Con «highlight», una barra en color y el resto en gris: el énfasis cuenta la historia mejor que doce colores." />
+        <//>
+        <${Card}>
+          <${BarChart} title="Volatilidad anual que da cada modelo" horizontal=${true} percent=${true} name="Volatilidad"
+            categories=${['Histórica', 'GARCH(1,1) con t', 'GARCH(1,1) normal', 'Volatilidad constante', 'EWMA']} values=${[0.624, 0.611, 0.587, 0.552, 0.598]}
+            caption="Pocas cifras: cada barra lleva su valor en el extremo." />
+        <//>
+      </div>
+    <//>
+
+    <${Section} id="spark" title="Minigráficos" code="Sparkline"
+      doc="Para listas de variables: sin ejes, con el último punto destacado.">
+      <${Card}>
+        <ul class="gal-list">
+          ${vars.map((v) => html`<li><span>${v.name}</span><${Sparkline} y=${v.y} ariaLabel=${v.name} /><span class="v">${v.fmt ? v.fmt(v.y[v.y.length - 1]) : withUnit(v.y[v.y.length - 1], v.unit, 2)}</span></li>`)}
+          <li><span>Con color de serie</span><${Sparkline} y=${sub(D.yD)} width=${140} height=${32} color=${3} /><span class="v"></span></li>
+          <li><span>Sin datos</span><${Sparkline} y=${[]} /><span class="v">—</span></li>
+        </ul>
+      <//>
+    <//>
+
+    <${Section} id="oneoff" title="Gráficos sueltos y marco" code="EChart · ChartFrame"
+      doc="EChart aplica el tema, el tamaño, el teclado y la vista de datos a cualquier opción de ECharts. ChartFrame es solo el marco (título, leyenda, «Ver datos», pie).">
+      <div class="gal-grid">
+        <${Card}><${OneOff} /><//>
+        <${Card}>
+          <${ChartFrame} title="Marco sin gráfico" subtitle="ChartFrame con contenido propio"
+            legend=${[{ label: 'Histórico', color: 'var(--chart-history)', key: 'line' }, { label: 'Simulado', color: 'var(--series-1)', key: 'rect' }, { label: 'Referencia', color: 'var(--chart-text-2)', key: 'ref' }]}
+            table=${{ columns: [{ label: 'Clave' }, { label: 'Valor', num: true }], rows: [['Trayectorias', int(2000)], ['Pasos', int(90)]] }}
+            caption="El pie «cómo leerlo» va en la tipografía de lectura.">
+            <div class="chart-empty" style="height:120px">Aquí va lo que pinte la pantalla</div>
+          <//>
+        <//>
+      </div>
+    <//>
+
+    <${Section} id="export" title="Exportar a imagen" code="chartToDataUrl(Component, props, { width, height, theme, pixelRatio })"
+      doc="Dibuja el gráfico fuera de pantalla en el tema pedido —sea cual sea el de la página— con el título y la leyenda dentro de la imagen, y devuelve un PNG.">
+      <${ExportDemo} />
+    <//>
+
+    <${Section} id="empty" title="Sin datos" doc="Ningún componente falla con entradas vacías o no numéricas: muestran un estado discreto.">
+      <div class="gal-grid-3">
+        <${Card}><${LineChart} title="Serie vacía" series=${[]} /><//>
+        <${Card}><${FanChart} title="Abanico sin simulación" times=${new Float64Array(0)} bands=${{ p: [], values: [] }} /><//>
+        <${Card}><${Histogram} title="Muestra con solo NaN" values=${new Float64Array([NaN, NaN])} /><//>
+        <${Card}><${QQPlot} title="Muestra demasiado corta" sample=${[1, 2]} /><//>
+        <${Card}><${Heatmap} title="Matriz vacía" labels=${[]} matrix=${[]} /><//>
+        <${Card}><${BarChart} title="Sin categorías" categories=${[]} values=${[]} /><//>
+      </div>
+    <//>
+
+    <${Section} id="perf" title="Rendimiento" doc="Tres casos exigentes: un abanico de 2.160 pasos con 30 trayectorias, una serie de 100.000 puntos y un histograma de 50.000 valores.">
+      <${PerfDemo} />
+    <//>
+  </div>`;
+}
+
+render(html`<${Gallery} />`, document.getElementById('app'));
+window.__chartToDataUrl = chartToDataUrl;
+window.__charts = { FanChart, LineChart, Histogram, Heatmap, AcfChart, BarChart, QQPlot, ScatterChart };
+requestAnimationFrame(() => requestAnimationFrame(() => { window.__galleryReady = true; }));
+</script>
+</body>
+</html>

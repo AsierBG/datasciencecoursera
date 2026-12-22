@@ -376,7 +376,7 @@ const SERIES = {
 
       El proyecto tiene **una** frecuencia, y todas las variables se simulan en ella. Un [[paso]] de simulación es un intervalo de esa frecuencia. Los parámetros de los modelos se expresan por paso y la app los traduce a términos anuales con el número de periodos por año: 35.040 cuartos de hora, 8.760 horas, 365 días, 252 sesiones, 52 semanas, 12 meses.
 
-      Una serie fina puede agregarse a una frecuencia más gruesa (de horaria a diaria, promediando): es el [[remuestreo]]. Lo contrario no es posible: no hay información para inventar el detalle horario de un dato mensual.
+      Una serie fina puede agregarse a una frecuencia más gruesa (de horaria a diaria, promediando): es el [[remuestreo|remuestreo]]. Lo contrario no es posible: no hay información para inventar el detalle horario de un dato mensual.
     `,
     seeAlso: ['granularidad', 'paso', 'remuestreo', 'volatilidad_anualizada'],
     group: 'series',
@@ -563,7 +563,7 @@ const SERIES = {
 
       En la app es la opción **ar1** de la ecuación de la media: $u_t = c + \phi\,u_{t-1} + \varepsilon_t$ con $|\phi| \lt 1$. Cada paso conserva una fracción $\phi$ de la desviación anterior. La velocidad se lee con la [[semivida]]: el tiempo que tarda en deshacerse la mitad de una desviación.
 
-      La consecuencia para las trayectorias es que la incertidumbre **no crece indefinidamente**. La varianza a $k$ pasos tiende a un techo, $\sigma^2/(1-\phi^2)$, y las bandas del [[abanico]] se aplanan a horizontes largos, al contrario que en un [[paseo_aleatorio|paseo aleatorio]].
+      La consecuencia para las trayectorias es que la incertidumbre **no crece indefinidamente**. La varianza a $k$ pasos tiende a un techo, $\sigma^2/(1-\phi^2)$, y las bandas del [[abanico|abanico]] se aplanan a horizontes largos, al contrario que en un [[paseo_aleatorio|paseo aleatorio]].
 
       Los [[precio_spot|precios spot]] de electricidad y gas suelen revertir, a menudo deprisa. La cotización de un contrato de [[futuro|futuros]] concreto, no.
     `,
@@ -968,7 +968,7 @@ const VOLATILIDAD = {
 
   gjr: {
     term: 'GJR-GARCH',
-    aka: ['GJR', 'GARCH asimétrico', 'TGARCH'],
+    aka: ['GJR', 'GARCH asimétrico', 'TGARCH', 'GJR-GARCH'],
     short: 'GARCH con un término extra que permite que los shocks negativos y positivos afecten de forma distinta a la volatilidad.',
     body: tx`
       El modelo de Glosten, Jagannathan y Runkle (1993) añade al [[garch|GARCH]] un parámetro, $\gamma$, que solo actúa cuando el shock anterior fue negativo. Un shock positivo eleva la varianza en proporción a $\alpha$; uno negativo, en proporción a $\alpha + \gamma$.
@@ -1068,7 +1068,7 @@ const MODELOS = {
     aka: ['GBM', 'geometric Brownian motion', 'modelo lognormal'],
     short: 'El modelo clásico de precios: el logaritmo del precio es un paseo aleatorio con volatilidad constante y shocks normales.',
     body: tx`
-      El browniano geométrico supone que los [[rendimiento_log|rendimientos logarítmicos]] son independientes, [[distribucion_normal|normales]] y de [[volatilidad]] constante. El precio resultante es [[lognormal]]: siempre positivo y con incertidumbre que crece con la raíz del tiempo. Es la hipótesis que hay detrás de las fórmulas de Black-Scholes y Black-76.
+      El browniano geométrico supone que los [[rendimiento_log|rendimientos logarítmicos]] son independientes, [[distribucion_normal|normales]] y de [[volatilidad]] constante. El precio resultante es [[lognormal|lognormal]]: siempre positivo y con incertidumbre que crece con la raíz del tiempo. Es la hipótesis que hay detrás de las fórmulas de Black-Scholes y Black-76.
 
       En la app es la combinación logaritmo, paseo aleatorio, volatilidad constante e innovaciones normales. Tiene dos parámetros: la deriva y la volatilidad.
 
@@ -1081,7 +1081,7 @@ const MODELOS = {
 
   ornstein_uhlenbeck: {
     term: 'Proceso de Ornstein-Uhlenbeck',
-    aka: ['OU', 'proceso de Vasicek', 'reversión a la media en tiempo continuo'],
+    aka: ['OU', 'proceso de Vasicek', 'reversión a la media en tiempo continuo', 'Ornstein-Uhlenbeck'],
     short: 'El modelo básico de reversión a la media: la variable es atraída hacia un nivel con una fuerza proporcional a la distancia.',
     body: tx`
       El proceso de Ornstein-Uhlenbeck describe una variable sujeta por un muelle a su [[nivel_largo_plazo|nivel de largo plazo]] $\theta$: cuanto más se aleja, más fuerte es la atracción. La velocidad $\kappa$ fija la rigidez del muelle.
@@ -1090,7 +1090,7 @@ const MODELOS = {
 
       Sin transformación, los shocks son aditivos y la variable puede cruzar el cero: es adecuado para spreads, tipos de interés y precios que pueden ser [[precios_negativos|negativos]]. Aplicado al logaritmo del precio es el modelo de [[schwartz|Schwartz de un factor]].
 
-      Su rasgo distintivo: la incertidumbre a largo plazo está acotada. Las bandas del [[abanico]] se abren durante unas pocas semividas y después quedan planas.
+      Su rasgo distintivo: la incertidumbre a largo plazo está acotada. Las bandas del [[abanico|abanico]] se abren durante unas pocas semividas y después quedan planas.
     `,
     formula: String.raw`dX_t = \kappa\,(\theta - X_t)\,dt + \sigma\,dW_t \qquad\Longleftrightarrow\qquad \phi = e^{-\kappa\,\Delta t}`,
     seeAlso: ['reversion_media', 'ar1', 'schwartz', 'semivida'],
@@ -1099,7 +1099,7 @@ const MODELOS = {
 
   schwartz: {
     term: 'Modelo de Schwartz de un factor',
-    aka: ['Schwartz 1997', 'reversión a la media en logaritmos', 'OU exponencial'],
+    aka: ['Schwartz 1997', 'reversión a la media en logaritmos', 'OU exponencial', 'modelo de Schwartz'],
     short: 'Reversión a la media aplicada al logaritmo del precio: el precio vuelve a un nivel de equilibrio y nunca es negativo.',
     body: tx`
       Eduardo Schwartz (1997) propuso para las materias primas que sea el **logaritmo** del precio spot el que siga un proceso de [[ornstein_uhlenbeck|Ornstein-Uhlenbeck]]. Combina lo que se espera de un precio físico: [[reversion_media|vuelve]] hacia un nivel marcado por los costes de producción, es siempre positivo y sus shocks son proporcionales al nivel.
@@ -1115,7 +1115,7 @@ const MODELOS = {
 
   merton: {
     term: 'Difusión con saltos de Merton',
-    aka: ['jump diffusion', 'modelo de Merton', 'difusión con saltos'],
+    aka: ['jump diffusion', 'modelo de Merton', 'difusión con saltos', 'Merton'],
     short: 'Un browniano geométrico al que se añaden saltos ocasionales de tamaño aleatorio, que llegan según un proceso de Poisson.',
     body: tx`
       Robert Merton (1976) añadió al [[gbm|browniano geométrico]] un segundo tipo de shock: [[salto|saltos]] raros y grandes que llegan al azar. El precio se mueve casi siempre con una volatilidad moderada y, de vez en cuando, da un salto.
@@ -1219,7 +1219,7 @@ const MODELOS = {
     body: tx`
       Un modelo con muchos parámetros puede reproducir casi cualquier pasado. El problema es que parte de ese pasado fue casualidad, y lo que se aprende de la casualidad no se repite.
 
-      Señales de sobreajuste: parámetros con [[error_estandar|errores estándar]] tan grandes como el propio valor, estimaciones que cambian mucho al mover unas semanas el tramo de fechas, un modelo complejo que gana en [[aic|AIC]] por poco y pierde en [[bic|BIC]], y sobre todo un ajuste excelente dentro de la muestra con mala [[cobertura]] en el [[backtesting]].
+      Señales de sobreajuste: parámetros con [[error_estandar|errores estándar]] tan grandes como el propio valor, estimaciones que cambian mucho al mover unas semanas el tramo de fechas, un modelo complejo que gana en [[aic|AIC]] por poco y pierde en [[bic|BIC]], y sobre todo un ajuste excelente dentro de la muestra con mala [[cobertura|cobertura]] en el [[backtesting]].
 
       La defensa es la sobriedad. Añade un bloque al modelo solo si un diagnóstico lo pide y los criterios de información lo confirman. Con pocos datos (unos cientos de observaciones o menos), los modelos sencillos suelen ganar fuera de la muestra aunque pierdan dentro.
     `,
@@ -1284,7 +1284,7 @@ const MODELOS = {
 const DEPENDENCIA = {
   correlacion_pearson: {
     term: 'Correlación de Pearson',
-    aka: ['correlación lineal', 'coeficiente de correlación', 'rho'],
+    aka: ['correlación lineal', 'coeficiente de correlación', 'rho', 'Pearson'],
     short: 'Mide entre −1 y 1 la fuerza de la relación lineal entre dos variables. Es sensible a los valores extremos.',
     body: tx`
       La correlación de Pearson dice cuánto tienden dos variables a moverse a la vez y en proporción. Vale 1 si se mueven en perfecta proporción directa, $-1$ si lo hacen en sentido contrario y 0 si no hay relación lineal.
@@ -1302,7 +1302,7 @@ const DEPENDENCIA = {
 
   correlacion_spearman: {
     term: 'Correlación de Spearman',
-    aka: ['correlación de rangos', 'rho de Spearman'],
+    aka: ['correlación de rangos', 'rho de Spearman', 'Spearman'],
     short: 'La correlación de Pearson calculada sobre las posiciones ordenadas de los datos. Mide relación monótona y resiste los valores extremos.',
     body: tx`
       Spearman sustituye cada valor por su puesto en la clasificación (el menor es el 1, el siguiente el 2…) y calcula la [[correlacion_pearson|correlación de Pearson]] entre los puestos. El resultado mide si, cuando una variable sube, la otra tiende a subir, sin exigir que lo haga en proporción.
@@ -1318,7 +1318,7 @@ const DEPENDENCIA = {
 
   correlacion_kendall: {
     term: 'Tau de Kendall',
-    aka: ['correlación de Kendall', 'tau'],
+    aka: ['correlación de Kendall', 'tau', 'Kendall'],
     short: 'Medida de dependencia por rangos: proporción de pares de observaciones que se ordenan igual en ambas variables menos la de los que se ordenan al revés.',
     body: tx`
       Kendall compara las observaciones por parejas. Un par de días es **concordante** si el día en que la primera variable fue mayor también lo fue la segunda, y discordante si ocurrió lo contrario. Tau es la proporción de pares concordantes menos la de discordantes.
@@ -1456,7 +1456,7 @@ const DEPENDENCIA = {
 
   cholesky: {
     term: 'Descomposición de Cholesky',
-    aka: ['factorización de Cholesky'],
+    aka: ['factorización de Cholesky', 'Cholesky'],
     short: 'La operación que convierte sorteos independientes en sorteos con la correlación deseada.',
     body: tx`
       Un generador de números aleatorios produce sorteos independientes. Para obtener shocks correlacionados se descompone la matriz de correlación como $R = L\,L^{\top}$, con $L$ triangular, y se multiplican los sorteos independientes por $L$.
@@ -1579,7 +1579,7 @@ const SIMULACION = {
 
       Se usa para dos cosas. Para medir la precisión de un estadístico cuando no hay fórmula para su error. Y para simular sin imponer una distribución: en la app, las innovaciones [[distribucion_empirica|empíricas]] son un bootstrap de los [[residuo_estandarizado|residuos estandarizados]], y el modo de dependencia «remuestreo histórico conjunto» es un bootstrap de fechas completas.
 
-      No lo confundas con el [[remuestreo]] de una serie a otra frecuencia, que comparte palabra en español y no tiene nada que ver.
+      No lo confundas con el [[remuestreo|remuestreo]] de una serie a otra frecuencia, que comparte palabra en español y no tiene nada que ver.
 
       El bootstrap simple supone que los datos son independientes entre sí. Si queda dependencia temporal, hay que remuestrear por tramos: el [[bootstrap_bloques|bootstrap por bloques]].
     `,
@@ -1639,7 +1639,7 @@ const SIMULACION = {
 const VALIDACION = {
   backtesting: {
     term: 'Backtesting',
-    aka: ['validación retrospectiva', 'prueba retrospectiva', 'validación fuera de muestra'],
+    aka: ['validación retrospectiva', 'prueba retrospectiva', 'validación fuera de muestra', 'backtest'],
     short: 'Comprobar el modelo contra el pasado: simular desde fechas antiguas usando solo los datos de entonces y comparar con lo que ocurrió.',
     body: tx`
       El backtesting pone al modelo en la situación en la que lo vas a usar. Se sitúa en una fecha del pasado, calibra solo con los datos anteriores, simula el horizonte elegido y compara la distribución prevista con el valor que realmente se observó. Luego avanza la fecha de origen y repite, decenas o cientos de veces.
@@ -1678,7 +1678,7 @@ const VALIDACION = {
 
   kupiec: {
     term: 'Contraste de Kupiec',
-    aka: ['test de Kupiec', 'proportion of failures', 'POF', 'cobertura incondicional'],
+    aka: ['test de Kupiec', 'proportion of failures', 'POF', 'cobertura incondicional', 'Kupiec'],
     short: 'Contrasta si el número de veces que el valor real cayó fuera de la horquilla prevista es compatible con el nivel nominal de la horquilla.',
     body: tx`
       Una horquilla del 90 % debe dejar fuera el valor real el 10 % de las veces. Cada vez que ocurre es una **excepción**. El contraste de Kupiec compara el número de excepciones observadas en el [[backtesting|backtest]] con el esperado.
@@ -1696,7 +1696,7 @@ const VALIDACION = {
 
   christoffersen: {
     term: 'Contraste de Christoffersen',
-    aka: ['test de Christoffersen', 'cobertura condicional', 'independencia de excepciones'],
+    aka: ['test de Christoffersen', 'cobertura condicional', 'independencia de excepciones', 'Christoffersen'],
     short: 'Contrasta si las excepciones del backtest llegan repartidas al azar o agrupadas en rachas, además de comprobar su frecuencia.',
     body: tx`
       Un buen modelo no solo acierta el número de excepciones (valores reales fuera de la horquilla prevista): además las reparte al azar. Si tras una excepción es mucho más probable otra en la previsión siguiente, el modelo tarda en reaccionar a los cambios de volatilidad, aunque el total de excepciones cuadre.
@@ -1734,7 +1734,7 @@ const VALIDACION = {
 
   adf: {
     term: 'Contraste ADF',
-    aka: ['Dickey-Fuller aumentado', 'test de raíz unitaria'],
+    aka: ['Dickey-Fuller aumentado', 'test de raíz unitaria', 'ADF'],
     short: 'Contraste de raíz unitaria. Su hipótesis nula es que la serie NO es estacionaria; rechazarla es evidencia de reversión a la media.',
     body: tx`
       El contraste de Dickey-Fuller aumentado pregunta si la serie tiene una [[raiz_unitaria|raíz unitaria]]. Su [[hipotesis_nula|hipótesis nula]] es que **sí** la tiene: que es un [[paseo_aleatorio|paseo aleatorio]], no estacionario.
@@ -1753,7 +1753,7 @@ const VALIDACION = {
 
   kpss: {
     term: 'Contraste KPSS',
-    aka: ['Kwiatkowski-Phillips-Schmidt-Shin', 'test de estacionariedad'],
+    aka: ['Kwiatkowski-Phillips-Schmidt-Shin', 'test de estacionariedad', 'KPSS'],
     short: 'Contraste de estacionariedad. Su hipótesis nula es que la serie SÍ es estacionaria: lo contrario que el ADF.',
     body: tx`
       El KPSS plantea la pregunta al revés que el [[adf|ADF]]. Su [[hipotesis_nula|hipótesis nula]] es que la serie **es** [[estacionariedad|estacionaria]] alrededor de un nivel (o de una tendencia).
@@ -1968,7 +1968,7 @@ const SIMULACION_2 = {
 
       Es una afirmación sobre el **valor futuro de la variable**, condicionada al modelo. No es un [[intervalo_confianza|intervalo de confianza]], que habla de la precisión de una estimación.
 
-      Tres cosas que recordar. La horquilla es central: deja la misma probabilidad fuera por cada lado. Fuera de ella sigue habiendo trayectorias: una de cada diez con la del 90 %. Y su anchura es tan fiable como el modelo: el [[backtesting]] comprueba si, en el pasado, las horquillas del 90 % contuvieron de verdad el 90 % de los valores que después se observaron ([[cobertura]]).
+      Tres cosas que recordar. La horquilla es central: deja la misma probabilidad fuera por cada lado. Fuera de ella sigue habiendo trayectorias: una de cada diez con la del 90 %. Y su anchura es tan fiable como el modelo: el [[backtesting]] comprueba si, en el pasado, las horquillas del 90 % contuvieron de verdad el 90 % de los valores que después se observaron ([[cobertura|cobertura]]).
     `,
     seeAlso: ['percentil', 'intervalo_confianza', 'abanico', 'cobertura'],
     group: 'simulacion',
@@ -2022,7 +2022,7 @@ const SIMULACION_2 = {
 
       Con shocks normales la relación es exacta: la media es la mediana multiplicada por $e^{s_k^2/2}$, donde $s_k$ es la desviación típica acumulada hasta el paso $k$ (en logaritmos). Con volatilidad anual del 40 % y [[paseo_aleatorio|paseo aleatorio]], al cabo de un año la media supera a la mediana en un 8 %; con el 80 %, en un 38 %. Con [[reversion_media|reversión a la media]] la diferencia se estabiliza, porque $s_k$ toca techo.
 
-      Por eso, cuando [[anclaje_curva|anclas]] un modelo en logaritmos a una curva, tienes que decir qué debe seguirla. Si eliges la **mediana**, no se corrige nada. Si eliges la **media**, la app resta a la senda central, paso a paso, el logaritmo del factor de convexidad. Lo estima con una tirada piloto de trayectorias, porque con GARCH, colas t o saltos no hay fórmula. El resultado: la media de las trayectorias sigue la curva y la mediana queda algo por debajo.
+      Por eso, cuando [[anclaje_curva|anclas]] un modelo en logaritmos a una curva, tienes que decir qué debe seguirla. Si eliges la **mediana**, no se corrige nada. Si eliges la **media**, la app resta a la senda central, paso a paso, el logaritmo del factor de convexidad. Lo estima con una tirada piloto de trayectorias, porque con GARCH, colas t o saltos no hay fórmula. El resultado: la media de las trayectorias sigue la curva y la mediana queda algo por debajo. Con innovaciones [[t_student|t de Student]] hay que leerlo con cautela: en logaritmos, la media teórica del precio no es finita, y la corrección es solo la media de esa tirada.
 
       Sin transformación logarítmica no hay convexidad que corregir: la senda central es directamente la media.
     `,
@@ -2070,7 +2070,7 @@ const MERCADOS = {
 
   curva_forward: {
     term: 'Curva forward',
-    aka: ['curva de futuros', 'curva a plazo', 'forward curve'],
+    aka: ['curva de futuros', 'curva a plazo', 'forward curve', 'curva forward'],
     short: 'Los precios a los que hoy se puede contratar la entrega en cada periodo futuro: un precio por mes, trimestre o año de entrega.',
     body: tx`
       La curva forward es la foto de hoy del mercado de [[futuro|futuros]]: para cada periodo de entrega, el precio al que cotiza. Por ejemplo, gas TTF a 31 €/MWh para el mes que viene, 33 para el invierno y 28 para el verano siguiente.
@@ -2087,7 +2087,7 @@ const MERCADOS = {
 
   contango_backwardation: {
     term: 'Contango y backwardation',
-    aka: ['curva creciente', 'curva invertida'],
+    aka: ['curva creciente', 'curva invertida', 'contango', 'backwardation'],
     short: 'La pendiente de la curva forward: en contango los plazos lejanos cotizan más caros que los cercanos; en backwardation, más baratos.',
     body: tx`
       Una [[curva_forward|curva forward]] está en **contango** cuando el precio sube con el plazo de entrega, y en **backwardation** cuando baja. En el verano de 2022, el gas TTF para el mes siguiente superó los 200 €/MWh mientras la entrega a tres años cotizaba a menos de la mitad: una backwardation extrema, propia de una escasez que el mercado consideraba transitoria.
@@ -2102,7 +2102,7 @@ const MERCADOS = {
 
   anclaje_curva: {
     term: 'Anclaje a la curva',
-    aka: ['anclar a la curva forward', 'senda central por curva', 'anclaje al presupuesto'],
+    aka: ['anclar a la curva forward', 'senda central por curva', 'anclaje al presupuesto', 'anclaje'],
     short: 'Hacer que el centro de las trayectorias siga una curva que tú aportas (forward o presupuesto) en lugar de la deriva del histórico.',
     body: tx`
       El histórico informa bien de **cuánto y cómo** se mueve un precio alrededor de su centro: volatilidad, colas, reversión, dependencia. Informa muy mal de **dónde** estará ese centro, porque la [[deriva]] es el parámetro peor estimado. Una [[curva_forward|curva forward]] aporta justo la pieza que falta: un nivel para cada fecha futura. Anclar es combinar las dos fuentes: la forma de la incertidumbre sale del histórico; el centro, de la curva.
@@ -2117,12 +2117,12 @@ const MERCADOS = {
 
   medida_real: {
     term: 'Medida real frente a riesgo-neutral',
-    aka: ['medida P', 'medida Q', 'probabilidad real', 'probabilidad riesgo-neutral'],
+    aka: ['medida P', 'medida Q', 'probabilidad real', 'probabilidad riesgo-neutral', 'medida real', 'medida riesgo-neutral'],
     short: 'Dos formas de asignar probabilidades al futuro: la real describe lo que puede ocurrir; la riesgo-neutral es la que hace cuadrar los precios de mercado.',
     body: tx`
       Con la **medida real** (la llaman $\mathbb{P}$), las probabilidades intentan describir con qué frecuencia ocurrirán las cosas. Se calibra con históricos: volatilidades, colas y correlaciones observadas. Es la que hace falta para planificar, presupuestar, medir exposiciones y analizar escenarios.
 
-      Con la **medida riesgo-neutral** ($\mathbb{Q}$), las probabilidades se ajustan para que el precio de hoy de cualquier contrato negociado sea el valor esperado de su pago. Bajo ella, el valor esperado del spot en una fecha es exactamente su precio a plazo. Se calibra con precios de mercado ([[curva_forward|curva forward]], volatilidades implícitas de opciones) y sirve para valorar derivados. No dice lo probable que es nada.
+      Con la **medida riesgo-neutral** ($\mathbb{Q}$), las probabilidades se ajustan para que el precio de hoy de cualquier contrato negociado sea el valor esperado de su pago, descontado. Bajo ella, el valor esperado del spot en una fecha es exactamente su precio a plazo. Se calibra con precios de mercado ([[curva_forward|curva forward]], volatilidades implícitas de opciones) y sirve para valorar derivados. No dice lo probable que es nada.
 
       La distancia entre las dos es la **prima de riesgo**: lo que el precio a plazo se aparta del spot esperado en el mundo real. Puede ser positiva o negativa, y no se observa directamente.
 
@@ -2152,7 +2152,7 @@ const MERCADOS = {
 
   precios_negativos: {
     term: 'Precios negativos y cero',
-    aka: ['precios no positivos', 'precio cero'],
+    aka: ['precios no positivos', 'precio cero', 'precios negativos'],
     short: 'El spot eléctrico puede valer cero o menos. Eso impide tomar logaritmos y obliga a modelizar el precio en niveles.',
     body: tx`
       Cuando la generación que no puede o no quiere parar supera a la demanda (mucho sol o viento y poco consumo), el precio del [[precio_spot|mercado diario]] cae a cero o por debajo: hay quien paga por seguir produciendo. En España las horas a cero son frecuentes desde 2023 y los primeros precios negativos llegaron en abril de 2024.
@@ -2212,7 +2212,7 @@ const ENTREGABLES = {
     body: tx`
       En formato ancho, cada variable es una matriz: las filas son los pasos, con su fecha, y las columnas son las [[trayectoria|trayectorias]]. Con varias variables hay una tabla por variable (en Excel, una hoja cada una).
 
-      Es compacto y se lee bien: dibujas unas cuantas columnas y ves trayectorias; calculas un percentil por fila y tienes una banda del [[abanico]].
+      Es compacto y se lee bien: dibujas unas cuantas columnas y ves trayectorias; calculas un percentil por fila y tienes una banda del [[abanico|abanico]].
 
       Tiene dos cautelas. El vínculo entre variables es la **posición de la columna**: la trayectoria 17 del gas va con la trayectoria 17 de la electricidad. Si ordenas o borras columnas en una hoja y no en las demás, rompes la dependencia. Y Excel admite 16.384 columnas por hoja: con más trayectorias que eso hay que usar CSV o el [[formato_largo|formato largo]].
     `,
@@ -2231,7 +2231,7 @@ const ENTREGABLES = {
 
       Sirve para tres cosas: para **auditar**, porque el procedimiento completo se puede leer; para **integrar**, porque puedes llamarlo desde tus propios procesos; y para **escalar**, porque puedes pedirle más trayectorias de las que el navegador maneja con comodidad. Puedes cambiar el número de trayectorias y la semilla sin tocar nada más. Incluye también, como parte opcional, la recalibración de los parámetros desde los históricos.
 
-      Se descarga dentro de un .zip (el [[paquete_reproducible|paquete reproducible]]) y también puedes verlo y copiarlo en pantalla.
+      Solo necesita Python con numpy y scipy. Se descarga dentro de un .zip (el [[paquete_reproducible|paquete reproducible]]) y también puedes verlo y copiarlo en pantalla.
     `,
     seeAlso: ['receta', 'reproducibilidad', 'philox', 'paquete_reproducible'],
     group: 'entregables',
@@ -2257,7 +2257,7 @@ const ENTREGABLES = {
     aka: ['paquete completo', 'zip reproducible'],
     short: 'Un .zip con los datos de entrada, la receta, el script de Python y el informe: todo lo necesario para regenerar y auditar las trayectorias.',
     body: tx`
-      El paquete reúne en un solo fichero lo que hace falta para rehacer el trabajo sin la app: los históricos tal como entraron en los modelos, la [[receta]], el [[script_python|script de Python]] y el [[informe_metodologico|informe metodológico]].
+      El paquete reúne en un solo fichero lo que hace falta para rehacer el trabajo sin la app: los históricos tal como entraron en los modelos, la [[receta]], el [[script_python|script de Python]] y el [[informe_metodologico|informe metodológico]]. Incluye además el fichero del proyecto, para volver a abrirlo en la app, y las trayectorias si su tamaño lo permite.
 
       Guárdalo con cada entrega. Si dentro de un año alguien pregunta de dónde salieron unas cifras, el paquete lo responde: qué datos, qué decisiones, qué parámetros, qué semilla y qué código. Quien lo reciba puede ejecutar el script y obtener las mismas trayectorias, o recalibrar desde los datos y comprobar los parámetros.
 

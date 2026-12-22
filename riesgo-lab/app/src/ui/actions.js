@@ -433,7 +433,8 @@ export async function estimateDependence({ method, window = null } = {}) {
         dep.estimated = {
           matrix: full, nObs: est.nObs, method: m, at: Date.now(), ids: est.ids,
           tCopula: res.tCopula ? { nu: res.tCopula.nu, logLik: res.tCopula.logLik, logLikGaussian: res.tCopula.logLikGaussian, prefersT: !!res.tCopula.prefersT } : null,
-          tail: (res.tail || []).map((t) => ({ a: est.ids[t.i], b: est.ids[t.j], lower: t.lower, upper: t.upper, gaussianExpected: t.gaussianExpected })),
+          tail: (res.tail || []).map((t) => ({ a: est.ids[t.i], b: est.ids[t.j], lower: t.lower, upper: t.upper, gaussianExpected: t.gaussianExpected,
+            zLower: t.zLower ?? null, zUpper: t.zUpper ?? null, reliable: t.reliable !== false })),
         };
         if (!dep.manual) dep.matrix = full.map((r) => r.slice());
       }
@@ -603,10 +604,10 @@ function summarySheets(gen) {
       { header: 'media', values: Array.from(sv.mean), type: 'number' },
       ...sv.bands.p.map((q, i) => ({ header: `P${q}`, values: Array.from(sv.bands.values[i]), type: 'number' })),
     ];
-    sheets.push({ name: `Resumen ${v.symbol}`.slice(0, 31), columns });
+    sheets.push({ name: `Resumen ${v.symbol}`.slice(0, 31), columns, position: 'end' });
   }
   const s = recipe.settings;
-  sheets.push({
+  sheets.unshift({
     name: 'Léeme',
     columns: [
       { header: 'Dato', type: 'text', values: ['Proyecto', 'Trayectorias', 'Puntos por trayectoria', 'Frecuencia', 'Semilla', 'Variables', 'Disposición', 'Generado con'] },
@@ -873,11 +874,11 @@ export async function loadExampleDataset(datasetId) {
   const buf = await (await fetch(`./data/${ds.file}`)).arrayBuffer();
   const file = await parse.readBuffer(buf, ds.file);
   const rows = file.sheets[0].rows;
-  const analysis = table.analyzeTable(rows);
+  const analysis = table.analyzeTable(rows, { delimiter: file.meta?.delimiter });
   const sug = analysis.suggestion;
   const built = seriesMod.buildSeries(rows, {
     dateCol: sug.dateCol, hourCol: sug.hourCol ?? null, quarterCol: sug.quarterCol ?? null, valueCols: sug.valueCols,
-  }, { analysis, duplicates: 'mean' });
+  }, { analysis, duplicates: 'mean', fileName: ds.file, delimiter: file.meta?.delimiter });
   const items = built.series.map((s, i) => {
     const c = ds.columns[i] || {};
     return {
@@ -900,7 +901,7 @@ export async function createExampleProject(onStep) {
   addHistoricalVariables(items);
   await autoModelAll(step);
   step('Estimando cómo se mueven juntas…');
-  await estimateDependence({ method: 'pearson' });
+  await estimateDependence({ method: 'kendall' });
   step('Generando 1.000 trayectorias de 90 sesiones…');
   await generate();
   return dataset;

@@ -10,6 +10,11 @@
 //     los booleanos como 'VERDADERO' / 'FALSO'; las celdas combinadas solo conservan el valor en
 //     la celda superior izquierda (el resto, null).
 // La interpretación (cabecera, tipos de columna, fechas, números) la hace table.js.
+//
+// Punto de entrada habitual: `readFiles(files)` (varios archivos a la vez, cada uno por separado;
+// un .zip con CSV o Excel dentro se despliega). `readFile`/`readBuffer` leen un solo archivo.
+
+import { unzipSync } from '../../vendor/fflate.js';
 
 const CANDIDATE_DELIMITERS = ['\t', ';', '|', ','];
 const DELIMITER_SAMPLE_LINES = 50;
@@ -24,12 +29,19 @@ export const MSG = {
   binary: 'El archivo no parece una tabla de texto ni un libro de Excel (.xlsx). Formatos admitidos: CSV, TXT, TSV y XLSX.',
   noExcelLib: 'No se ha podido cargar la biblioteca de Excel. Comprueba que la aplicación está completa (vendor/exceljs.min.js) o usa un archivo CSV.',
   encrypted: 'El libro de Excel está protegido con contraseña. Quita la protección o guárdalo como CSV.',
+  zip: 'El archivo es un .zip con varios ficheros dentro. Cárgalo junto con los demás archivos (se desplegará solo) o descomprímelo antes.',
+  zipEmpty: 'El archivo .zip no contiene ninguna tabla (CSV, TXT o XLSX).',
+  zipTooBig: 'El contenido del .zip es demasiado grande para cargarlo de una vez (más de 300 MB). Descomprímelo y carga los archivos por separado.',
 };
+
+const ZIP_MAX_ENTRIES = 200;
+const ZIP_MAX_BYTES = 300 * 1024 * 1024;
 
 // ───────────────────────────────────────────── ExcelJS (carga perezosa) ─────
 
 let excelLoader = null;
 let excelUrl = './vendor/exceljs.min.js';
+let excelUrlConfigured = false;
 let excelPromise = null;
 
 /**
@@ -39,7 +51,7 @@ let excelPromise = null;
  */
 export function configureExcelJS({ loader, url } = {}) {
   if (loader !== undefined) excelLoader = loader;
-  if (url !== undefined) excelUrl = url;
+  if (url !== undefined) { excelUrl = url; excelUrlConfigured = true; }
   excelPromise = null;
 }
 
@@ -61,9 +73,18 @@ async function loadExcelJS() {
     await injectScript(excelUrl);
     return globalThis.ExcelJS;
   }
-  if (typeof importScripts === 'function') {
-    // Worker clásico.
-    importScripts(excelUrl);
+  const vendored = new URL('../../vendor/exceljs.min.js', import.meta.url).href;
+  const inNode = typeof process !== 'undefined' && !!process.versions?.node;
+  if (!inNode) {
+    // Worker: las rutas relativas se resuelven contra el script del worker, así que se usa la ruta
+    // del vendor relativa a este módulo. En un worker clásico vale importScripts; en uno de
+    // módulos, el import dinámico del UMD (que define self.ExcelJS).
+    const url = excelUrlConfigured ? excelUrl : vendored;
+    try {
+      importScripts(url);
+    } catch {
+      await import(url);
+    }
     return globalThis.ExcelJS;
   }
   // Node (tests): paquete npm; si no está, el UMD vendorizado (define globalThis.ExcelJS).
@@ -72,7 +93,7 @@ async function loadExcelJS() {
     const mod = await import(spec);
     return mod.default ?? mod;
   } catch {
-    await import(new URL('../../vendor/exceljs.min.js', import.meta.url).href);
+    await import(vendored);
     return globalThis.ExcelJS;
   }
 }
@@ -478,6 +499,31 @@ export async function readWorkbook(arrayBuffer) {
   return sheets;
 }
 
+// ─────────────────────────────────────────────────── zip con varios ficheros ─────
+
+/** Entradas de un zip (sin descomprimir nada) o null si no se puede leer el índice. */
+function zipEntries(bytes) {
+  const entries = [];
+  try {
+    unzipSync(bytes, { filter: (f) => { entries.push({ name: f.name, size: f.originalSize }); return false; } });
+  } catch {
+    return null;
+  }
+  return entries;
+}
+
+/** ¿El zip es un paquete de Office (xlsx, xlsm…) y no un archivo con ficheros sueltos? */
+function isOfficeZip(entries) {
+  return entries === null || entries.some((e) => e.name === '[Content_Types].xml' || e.name.startsWith('xl/') || e.name === 'mimetype');
+}
+
+function isDataEntry(name) {
+  if (name.endsWith('/') || name.startsWith('__MACOSX/')) return false;
+  const base = name.replace(/^.*\//, '');
+  if (base === '' || base.startsWith('.') || base.startsWith('~$')) return false;
+  return true;
+}
+
 // ───────────────────────────────────────────────────── punto de entrada ─────
 
 function baseName(name) {
@@ -518,6 +564,7 @@ export async function readBuffer(arrayBuffer, name = '') {
   if (isZip(bytes)) {
     if (ext === 'xlsb') throw new Error(MSG.xlsb);
     if (ext === 'ods') throw new Error(MSG.ods);
+    if (!isOfficeZip(zipEntries(bytes))) throw new Error(MSG.zip);
     const sheets = await readWorkbook(bytes);
     return { kind: 'xlsx', name, sheets, meta: {} };
   }
@@ -559,19 +606,47 @@ export async function readFile(file) {
  * @param {{ onProgress?: (done: number, total: number, name: string) => void }} [opts]
  * @returns {Promise<Array<{ name: string, ok: true, kind: 'csv'|'xlsx', sheets: Array<{ name, rows }>, meta: object }
  *                        | { name: string, ok: false, error: string }>>}  en el mismo orden que `files`.
+ *   Un .zip con CSV o Excel dentro se despliega: da una entrada por fichero interior, con nombre
+ *   «paquete.zip › carpeta/fichero.csv» y `archive: 'paquete.zip'`.
  */
 export async function readFiles(files, opts = {}) {
   const list = files ? Array.from(files) : [];
   const out = [];
+  const fail = (name, err, extra) => {
+    const msg = err instanceof Error && typeof err.message === 'string' && err.message !== '' ? err.message : String(err);
+    out.push({ name, ok: false, error: /^[A-ZÁÉÍÓÚÑ¿¡«]/.test(msg) && !/^(TypeError|RangeError|Error|Cannot|Unexpected|Invalid)\b/.test(msg) ? msg : `No se ha podido leer el archivo: ${msg}`, ...extra });
+  };
   for (let i = 0; i < list.length; i++) {
     const file = list[i];
     const name = typeof file?.name === 'string' && file.name !== '' ? file.name : `Archivo ${i + 1}`;
     try {
-      const r = await readFile(file);
-      out.push({ name, ok: true, kind: r.kind, sheets: r.sheets, meta: r.meta });
+      if (!file || typeof file.arrayBuffer !== 'function') throw new TypeError('Se esperaba un archivo (File o Blob).');
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const entries = isZip(bytes) ? zipEntries(bytes) : null;
+      if (entries && !isOfficeZip(entries)) {
+        // Un .zip con ficheros sueltos: cada tabla de dentro cuenta como un archivo más.
+        const wanted = entries.filter((e) => isDataEntry(e.name));
+        if (wanted.length === 0) throw new Error(MSG.zipEmpty);
+        let total = 0;
+        for (const e of wanted) total += e.size;
+        if (wanted.length > ZIP_MAX_ENTRIES || total > ZIP_MAX_BYTES) throw new Error(MSG.zipTooBig);
+        const names = new Set(wanted.map((e) => e.name));
+        const inner = unzipSync(bytes, { filter: (f) => names.has(f.name) });
+        for (const e of wanted) {
+          const label = `${name} › ${e.name}`;
+          try {
+            const r = await readBuffer(inner[e.name], e.name);
+            out.push({ name: label, ok: true, kind: r.kind, sheets: r.sheets, meta: r.meta, archive: name });
+          } catch (err) {
+            fail(label, err, { archive: name });
+          }
+        }
+      } else {
+        const r = await readBuffer(bytes, name);
+        out.push({ name, ok: true, kind: r.kind, sheets: r.sheets, meta: r.meta });
+      }
     } catch (err) {
-      const msg = err instanceof Error && typeof err.message === 'string' && err.message !== '' ? err.message : String(err);
-      out.push({ name, ok: false, error: /^[A-ZÁÉÍÓÚÑ¿¡«]/.test(msg) && !/^(TypeError|RangeError|Error|Cannot|Unexpected|Invalid)\b/.test(msg) ? msg : `No se ha podido leer el archivo: ${msg}` });
+      fail(name, err);
     }
     if (typeof opts.onProgress === 'function') opts.onProgress(i + 1, list.length, name);
   }

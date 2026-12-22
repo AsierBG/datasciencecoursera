@@ -6,8 +6,9 @@
 //
 // Para cada variable con histórico se comparan sus variaciones paso a paso (rendimientos
 // logarítmicos si el modelo trabaja en logaritmos, diferencias si no) en el histórico y en
-// una muestra de trayectorias: volatilidad, colas, asimetría, autocorrelación y
-// agrupamiento de volatilidad. Para cada par, la correlación de esas variaciones.
+// una muestra de trayectorias: volatilidad, peso de las colas y asimetría (medidos con
+// cuantiles, que no se disparan por un dato extremo), autocorrelación y rachas de volatilidad
+// (medidas en tramos de la misma longitud que una trayectoria). Para cada par, la correlación de esas variaciones.
 // `ok: null` marca una comprobación informativa (una diferencia esperable, que se explica
 // en `detail`). Una comprobación que no cuadra no es un error del programa: señala una
 // decisión de modelización que conviene revisar.
@@ -37,23 +38,55 @@ function moments(a) {
   return { n, mean: m, std: Math.sqrt(s2 / (n - 1)), skew: v > 0 ? s3 / n / (sd * sd * sd) : NaN, kurt: v > 0 ? s4 / n / (v * v) - 3 : NaN };
 }
 
-/** Autocorrelación de orden 1 de `f(a)` dentro de bloques consecutivos de longitud `block`. */
+/**
+ * Autocorrelación de orden 1 de `f(a)`, calculada dentro de bloques consecutivos de longitud
+ * `block` (cada bloque con su propia media) y promediada. Así el histórico y la simulación se
+ * miden sobre tramos de la misma longitud y la comparación es de igual a igual.
+ */
 function lag1(a, block, f = (x) => x) {
   const n = a.length;
-  let m = 0;
-  for (let i = 0; i < n; i++) m += f(a[i]);
-  m /= n;
-  let num = 0;
-  let den = 0;
-  for (let b = 0; b < n; b += block) {
-    const end = Math.min(n, b + block);
-    for (let i = b; i < end; i++) {
+  const size = Math.max(3, Math.min(block, n));
+  let total = 0;
+  let count = 0;
+  for (let b = 0; b + size <= n; b += size) {
+    let m = 0;
+    for (let i = b; i < b + size; i++) m += f(a[i]);
+    m /= size;
+    let num = 0;
+    let den = 0;
+    for (let i = b; i < b + size; i++) {
       const d = f(a[i]) - m;
       den += d * d;
-      if (i + 1 < end) num += d * (f(a[i + 1]) - m);
+      if (i + 1 < b + size) num += d * (f(a[i + 1]) - m);
     }
+    if (den > 0) { total += num / den; count++; }
   }
-  return den > 0 ? num / den : NaN;
+  return count ? total / count : NaN;
+}
+
+function quantileOf(sorted, p) {
+  const n = sorted.length;
+  const h = (n - 1) * p;
+  const lo = Math.floor(h);
+  const hi = Math.min(n - 1, lo + 1);
+  return sorted[lo] + (h - lo) * (sorted[hi] - sorted[lo]);
+}
+
+/**
+ * Medidas robustas de la forma de una distribución, basadas en cuantiles (la curtosis y la
+ * asimetría clásicas son muy inestables con colas gruesas: un solo dato las cambia).
+ *   tail: (P99 − P1) / (P75 − P25); vale 3,45 en una normal y más cuanto más gruesas las colas.
+ *   skew: (P95 + P5 − 2·P50) / (P95 − P5); 0 si es simétrica, entre −1 y 1.
+ */
+function shape(a) {
+  const s = Float64Array.from(a).sort();
+  const q = (p) => quantileOf(s, p);
+  const iqr = q(0.75) - q(0.25);
+  const span = q(0.95) - q(0.05);
+  return {
+    tail: iqr > 0 ? (q(0.99) - q(0.01)) / iqr : NaN,
+    skew: span > 0 ? (q(0.95) + q(0.05) - 2 * q(0.5)) / span : NaN,
+  };
 }
 
 function corr(a, b) {
@@ -193,27 +226,28 @@ export function checkSimulation(recipe, summary, { series = {}, fitted = {} } = 
     }
     checks.push({ id: `vol:${v.id}`, group: 'volatilidad', variableId: v.id, label: `${name}: volatilidad por paso`, target: mh.std, simulated: ms.std, format: 'num', ok: okVol, detail: detVol });
 
-    // Colas
-    const dk = ms.kurt - mh.kurt;
-    const tolK = Math.max(2, 0.6 * Math.abs(mh.kurt));
-    const okK = Math.abs(dk) <= tolK;
-    let detK;
-    if (okK) detK = 'El peso de las colas simuladas es comparable al histórico.';
-    else if (dk < 0) detK = 'Las colas simuladas son más finas que las históricas: los movimientos extremos salen menos de lo que se han visto. Prueba innovaciones t, empíricas o saltos.';
-    else detK = 'Las colas simuladas son más gruesas que las históricas. Con muestras cortas la curtosis histórica es poco fiable; si no, revisa los grados de libertad o los saltos.';
-    checks.push({ id: `kurt:${v.id}`, group: 'colas', variableId: v.id, label: `${name}: exceso de curtosis`, target: mh.kurt, simulated: ms.kurt, format: 'num', ok: okK, detail: detK });
+    // Colas (medida robusta por cuantiles)
+    const sh = shape(hInc);
+    const ss = shape(inc);
+    const dT = ss.tail / sh.tail - 1;
+    const okT = Math.abs(dT) <= 0.25;
+    let detT;
+    if (okT) detT = 'El peso de las colas simuladas es comparable al histórico (en una normal este cociente vale 3,45).';
+    else if (dT < 0) detT = 'Las colas simuladas son más finas que las históricas: los movimientos extremos salen menos de lo que se han visto. Prueba innovaciones t, empíricas o saltos.';
+    else detT = 'Las colas simuladas son más gruesas que las históricas. Revisa los grados de libertad de la t o los parámetros de los saltos; con históricos cortos, las colas observadas también son inciertas.';
+    checks.push({ id: `tail:${v.id}`, group: 'colas', variableId: v.id, label: `${name}: peso de las colas (rango 1–99 % entre rango 25–75 %)`, target: sh.tail, simulated: ss.tail, format: 'num', ok: okT, detail: detT });
 
-    // Asimetría
-    const dsk = ms.skew - mh.skew;
-    const okS = Math.abs(dsk) <= 0.5;
+    // Asimetría (medida robusta por cuantiles)
+    const dsk = ss.skew - sh.skew;
+    const okS = Math.abs(dsk) <= 0.1;
     checks.push({
-      id: `skew:${v.id}`, group: 'colas', variableId: v.id, label: `${name}: asimetría`, target: mh.skew, simulated: ms.skew, format: 'num', ok: okS,
+      id: `skew:${v.id}`, group: 'colas', variableId: v.id, label: `${name}: asimetría (por cuantiles)`, target: sh.skew, simulated: ss.skew, format: 'num', ok: okS,
       detail: okS ? 'La asimetría simulada es comparable a la histórica.'
-        : `El histórico es ${mh.skew > 0 ? 'asimétrico hacia arriba' : 'asimétrico hacia abajo'} (${n2(mh.skew)}) y la simulación no lo reproduce (${n2(ms.skew)}). Las innovaciones normales y t son simétricas; las empíricas o los saltos sí recogen asimetría.`,
+        : `El histórico es ${sh.skew > 0 ? 'asimétrico hacia arriba' : 'asimétrico hacia abajo'} (${n2(sh.skew)}) y la simulación no lo reproduce (${n2(ss.skew)}). Las innovaciones normales y t son simétricas; las empíricas o los saltos sí recogen asimetría.`,
     });
 
-    // Autocorrelación de las variaciones
-    const ah = lag1(hInc, hInc.length);
+    // Autocorrelación de las variaciones (en tramos de la misma longitud que una trayectoria)
+    const ah = lag1(hInc, blk);
     const as = lag1(inc, blk);
     const okA = Math.abs(as - ah) <= 0.1;
     checks.push({
@@ -222,16 +256,14 @@ export function checkSimulation(recipe, summary, { series = {}, fitted = {} } = 
         : 'La relación entre una variación y la siguiente no coincide con la histórica. Suele indicar reversión a la media o estacionalidad mal recogidas.',
     });
 
-    // Agrupamiento de volatilidad
-    const sq = (x) => x * x;
-    const ch = lag1(hInc, hInc.length, sq);
-    const cs = lag1(inc, blk, sq);
+    // Agrupamiento de volatilidad: autocorrelación de las variaciones en valor absoluto
+    const ch = lag1(hInc, blk, Math.abs);
+    const cs = lag1(inc, blk, Math.abs);
     const dC = cs - ch;
-    let okC = Math.abs(dC) <= 0.12;
-    let detC = okC ? 'El agrupamiento de la volatilidad simulada es comparable al histórico.'
+    const okC = Math.abs(dC) <= 0.1;
+    const detC = okC ? 'Las rachas de volatilidad simuladas son comparables a las históricas.'
       : dC < 0 ? 'En el histórico la volatilidad viene en rachas y en la simulación no (o menos). Si importa para tu uso, elige volatilidad GARCH.'
         : 'La simulación agrupa la volatilidad más que el histórico.';
-    if (!okC && dC < 0 && vt === 'const' && !v.jumps) okC = false;
     checks.push({ id: `clus:${v.id}`, group: 'volatilidad', variableId: v.id, label: `${name}: rachas de volatilidad`, target: ch, simulated: cs, format: 'num', ok: okC, detail: detC });
   }
 

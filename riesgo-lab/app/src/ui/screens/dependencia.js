@@ -2,28 +2,32 @@
 // y con qué mecanismo se simula esa dependencia (independencia, cópulas o remuestreo conjunto).
 
 import { html, useEffect, useState } from '../../../vendor/htm-preact.js';
-import { DEPENDENCE } from '../../content/index.js';
-import { isCorrelationMatrix } from '../../engine/core/linalg.js';
+import { DEPENDENCE, plainText } from '../../content/index.js';
+import { cholesky, isCorrelationMatrix } from '../../engine/core/linalg.js';
 import { dependenceKey, isModelled, navigate, shockVariables, useStore } from '../store.js';
 import {
   estimateDependence, repairCorrelation, restoreEstimatedCorrelation, rollingCorrelation, setCorrelation, setDependence,
 } from '../actions.js';
 import { AiBox } from '../assistant.js';
 import {
-  Button, Card, ChoiceList, DataTable, Empty, Evidence, Explain, Notice, NumberInput, Pill, Recommend, Screen, Segmented, Spinner, Stat, Stats, Term, toast,
+  Button, Card, ChoiceList, DataTable, Empty, Evidence, Explain, Notice, NumberInput, Pill, Recommend, RichText, Screen, Segmented, Spinner, Stat, Stats, Term, toast,
 } from '../components.js';
 import { Heatmap, LineChart, ScatterChart } from '../charts.js';
 import { int, num } from '../fmt.js';
 
 const METHODS = [
-  { value: 'pearson', label: 'Pearson' },
+  { value: 'kendall', label: 'Kendall (recomendada)' },
   { value: 'spearman', label: 'Spearman' },
-  { value: 'kendall', label: 'Kendall' },
+  { value: 'pearson', label: 'Pearson' },
 ];
 const MODE_LABELS = { independent: 'Independientes', gaussian: 'Cópula gaussiana', t: 'Cópula t', historical: 'Remuestreo histórico conjunto' };
 
 function modeText(mode, field) {
   return DEPENDENCE?.modes?.[mode]?.[field] || '';
+}
+
+function plain(text) {
+  return text ? plainText(text) : '';
 }
 
 /** Propuesta por reglas del mecanismo de dependencia. */
@@ -32,7 +36,14 @@ function suggestMode(project, result) {
   if (!est) return null;
   const tc = est.tCopula;
   const tails = est.tail || [];
-  const excess = tails.filter((t) => Number.isFinite(t.lower) && Number.isFinite(t.gaussianExpected) && (t.lower > t.gaussianExpected + 0.1 || t.upper > t.gaussianExpected + 0.1)).length;
+  // Un par "se excede" si sus extremos coinciden claramente más de lo que da una gaussiana
+  // con la misma correlación (más de dos errores estándar, con datos suficientes en la cola).
+  const exceeds = (t) => {
+    if (t.reliable === false) return false;
+    if (Number.isFinite(t.zLower) || Number.isFinite(t.zUpper)) return t.zLower > 2 || t.zUpper > 2;
+    return Number.isFinite(t.lower) && Number.isFinite(t.gaussianExpected) && (t.lower > t.gaussianExpected + 0.1 || t.upper > t.gaussianExpected + 0.1);
+  };
+  const excess = tails.filter(exceeds).length;
   const evidence = [];
   if (tc) evidence.push({ label: 'Grados de libertad de la cópula t ajustada', value: num(tc.nu, 1), verdict: tc.nu < 15 ? 'warn' : 'info' });
   if (tc) evidence.push({ label: 'Mejora de verosimilitud frente a la gaussiana', value: num(tc.logLik - tc.logLikGaussian, 1), verdict: tc.prefersT ? 'warn' : 'info' });
@@ -72,7 +83,7 @@ function PairDetail({ project, a, b, result }) {
   return html`<${Card} kicker="Un par, de cerca" title=${`${va.symbol} y ${vb.symbol}`} sub=${`${va.name} · ${vb.name}`}>
     ${pair ? html`<${Stats} ruled>
       <${Stat} label="Correlación de los shocks" value=${num(pair.rho, 2)} sub=${Number.isFinite(pair.ciLow) ? `intervalo del 95 %: ${num(pair.ciLow, 2)} a ${num(pair.ciHigh, 2)}` : null} />
-      ${tail ? html`<${Stat} label="Coincidencia de caídas extremas" value=${num(tail.lower, 2)} sub=${`una gaussiana daría ${num(tail.gaussianExpected, 2)}`} term="dependencia en colas" />` : null}
+      ${tail ? html`<${Stat} label="Coincidencia de caídas extremas" value=${num(tail.lower, 2)} sub=${`una gaussiana daría ${num(tail.gaussianExpected, 2)}`} term="dependencia_colas" />` : null}
       ${tail ? html`<${Stat} label="Coincidencia de subidas extremas" value=${num(tail.upper, 2)} sub=${`una gaussiana daría ${num(tail.gaussianExpected, 2)}`} />` : null}
       ${stab ? html`<${Stat} label="Primera mitad → segunda mitad" value=${`${num(stab.firstHalf, 2)} → ${num(stab.secondHalf, 2)}`}
         sub=${stab.pValue < 0.05 ? 'la correlación ha cambiado' : 'sin cambio significativo'} />` : null}
@@ -94,7 +105,8 @@ function PairDetail({ project, a, b, result }) {
 function MatrixEditor({ project }) {
   const d = project.dependence;
   const vars = d.order.map((id) => project.variables.find((v) => v.id === id)).filter(Boolean);
-  const valid = isCorrelationMatrix(d.matrix, 1e-8);
+  // Válida = es una matriz de correlación y además se puede factorizar (hace falta para simular).
+  const valid = isCorrelationMatrix(d.matrix, 1e-8) && cholesky(d.matrix) !== null;
   const rows = [];
   for (let i = 0; i < vars.length; i++) for (let j = i + 1; j < vars.length; j++) rows.push({ i, j });
   return html`<${Card} kicker="Opcional" title="Ajustar correlaciones a mano"
@@ -111,7 +123,7 @@ function MatrixEditor({ project }) {
       ${!valid ? html`<${Button} small icon="refresh" onClick=${() => { const r = repairCorrelation(); if (r) toast('Matriz sustituida por la válida más cercana.'); }}>Reparar<//>` : null}
       ${d.manual && d.estimated ? html`<${Button} small variant="ghost" onClick=${() => restoreEstimatedCorrelation()}>Volver a la estimada<//>` : null}
     </div>
-    ${!valid ? html`<${Notice} tone="critical">Estas correlaciones se contradicen entre sí: no existe ningún conjunto de variables que las cumpla todas a la vez. <${Term} id="matriz semidefinida positiva">¿Qué significa?<//> «Reparar» busca la matriz válida más parecida.<//>` : null}
+    ${!valid ? html`<${Notice} tone="critical">Estas correlaciones se contradicen entre sí: no existe ningún conjunto de variables que las cumpla todas a la vez. <${Term} id="matriz_psd">¿Qué significa?<//> «Reparar» busca la matriz válida más parecida.<//>` : null}
   <//>`;
 }
 
@@ -174,7 +186,7 @@ export default function Dependencia() {
       ${noHistory.length ? html`<${Notice} tone="info">${noHistory.map((v) => v.name).join(', ')} no ${noHistory.length === 1 ? 'tiene' : 'tienen'} histórico: su correlación con las demás empieza en cero y puedes fijarla a mano más abajo.<//>` : null}
       <${Segmented} label="Medida de correlación" value=${d.method} options=${METHODS}
         onChange=${(m) => { setDependence({ method: m }); if (d.estimated) run(m); }} />
-      ${DEPENDENCE?.methods?.[d.method] ? html`<p class="prose">${DEPENDENCE.methods[d.method].chooseWhen || DEPENDENCE.methods[d.method].whatItIs}</p>` : null}
+      ${DEPENDENCE?.methods?.[d.method] ? html`<${RichText} text=${DEPENDENCE.methods[d.method].chooseWhen || DEPENDENCE.methods[d.method].whatItIs} />` : null}
       ${d.estimated ? html`
         <${Heatmap} title="Correlación de los shocks" labels=${labels} matrix=${d.matrix} height=${Math.min(460, 120 + 56 * labels.length)}
           onCellClick=${(i, j) => { if (i !== j) setPair([d.order[i], d.order[j]]); }}
@@ -196,7 +208,7 @@ export default function Dependencia() {
       <//>` : null}
       <${ChoiceList} ariaLabel="Mecanismo de dependencia" value=${d.mode} onChange=${(m) => choose(m)}
         options=${['independent', 'gaussian', 't', 'historical'].map((m) => ({
-          value: m, title: DEPENDENCE?.modes?.[m]?.label || MODE_LABELS[m], text: modeText(m, 'oneLiner'),
+          value: m, title: DEPENDENCE?.modes?.[m]?.label || MODE_LABELS[m], text: plain(modeText(m, 'oneLiner')),
           badge: sug && sug.mode === m ? html`<span class="recommend-tag">propuesta</span>` : null,
         }))} />
       ${d.mode === 't' ? html`<${NumberInput} id="dep-nu" label="Grados de libertad de la cópula (ν)" value=${d.nu} min=${2.1} max=${100} width="8em"

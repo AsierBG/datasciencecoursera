@@ -2,23 +2,30 @@
  * core/special.js — funciones especiales (sin dependencias, sin reservas de memoria).
  *
  * Todas son funciones puras de números a número. Argumentos fuera del dominio → NaN.
- * Validadas contra scipy.special (tests/engine/special.test.js, tests/reference/core_a.json).
+ * Validadas en tests/engine/special.test.js contra scipy.special y contra un árbitro
+ * independiente en aritmética decimal de 60+ dígitos (tests/reference/gen_core_a.py).
  *
  * ── Normal ────────────────────────────────────────────────────────────────────────────
- *   erf(x), erfc(x)            función de error y complementaria (Cody; ~1e-15 relativo,
- *                              erfc exacta en la cola hasta x ≈ 26,5).
+ *   erf(x), erfc(x)            función de error y complementaria (Cody; erfc exacta en la
+ *                              cola hasta x ≈ 26,5).
  *   normPdf(x)                 densidad N(0,1).
- *   normCdf(x)                 Φ(x). Precisa en ambas colas: Φ(−38) ≈ 3e-316 sale bien.
- *                              Para la cola derecha usa normCdf(−x), no 1 − normCdf(x).
- *   normInv(p)                 Φ⁻¹(p) (Wichura AS241, ~1e-15 relativo). p=0 → −∞, p=1 → +∞.
+ *   normCdf(x)                 Φ(x) (Cody, el algoritmo de `pnorm` de R). Precisa en ambas
+ *                              colas: Φ(−37) ≈ 5,7e-300 sale con 15 dígitos. Para la cola
+ *                              derecha usa normCdf(−x), no 1 − normCdf(x).
+ *   normInv(p)                 Φ⁻¹(p): exactamente AS241 de Wichura (PPND16), mismos
+ *                              coeficientes y mismo orden de operaciones que el original:
+ *                                |p − ½| ≤ 0,425:  q·NUM(r)/DEN(r), r = 0,180625 − q², q = p − ½
+ *                                si no: r = √(−ln(mín(p, 1−p))); NUM(r − 1,6)/DEN(r − 1,6) si
+ *                                r ≤ 5, y NUM(r − 5)/DEN(r − 5) si r > 5; signo de q.
+ *                              p = 0 → −∞, p = 1 → +∞.
  *
  * ── Gamma ─────────────────────────────────────────────────────────────────────────────
  *   lgamma(x)                  ln|Γ(x)| (x ≤ 0 por reflexión; polos → +∞).
- *   lbeta(a, b)                ln B(a, b), a, b > 0.
+ *   lbeta(a, b)                ln B(a, b), a, b > 0 (sin cancelación con parámetros dispares).
  *   digamma(x), trigamma(x)    ψ(x) y ψ′(x).
  *   gammaP(a, x), gammaQ(a, x) gamma incompleta regularizada inferior / superior
  *                              (a > 0, x ≥ 0). OJO al orden: primero la forma `a`.
- *   gammaInv(p, a)             x tal que gammaP(a, x) = p.
+ *   gammaInv(p, a)             x tal que gammaP(a, x) = p   (= scipy.special.gammaincinv(a, p)).
  *   gammaInvQ(q, a)            x tal que gammaQ(a, x) = q (cola superior, sin pérdida de
  *                              precisión cuando q es diminuto).
  *
@@ -34,6 +41,8 @@
  *   fCdf(x, d1, d2), fSf(x, d1, d2), fInv(p, d1, d2)   F de Fisher–Snedecor.
  *   kolmogorovSf(lambda)               P(K > λ) de la distribución límite de Kolmogorov
  *                                      (p-valor asintótico del contraste KS con λ = √n·D).
+ *   poissonCdf(k, lambda)              P(N ≤ k), N ~ Poisson(λ) (= Q(⌊k⌋+1, λ); k < 0 → 0).
+ *   poissonPmf(k, lambda)              P(N = k) (0 si k no es un entero ≥ 0).
  *
  * ── Piezas de bajo nivel (las usa dist.js; estilo nmath de R) ─────────────────────────
  *   stirlerr(n)                ln Γ(n+1) − [½ln(2πn) + n·ln n − n]  (error de Stirling)
@@ -41,10 +50,24 @@
  *   logPoisRaw(x, lambda)      ln[λ^x e^{−λ} / Γ(x+1)]  (x ≥ 0 real)
  *   logBinomRaw(x, n, p, q)    ln[Γ(n+1)/(Γ(x+1)Γ(n−x+1)) p^x q^{n−x}]  (x, n reales, q = 1−p)
  *
- * Precisión medida frente a scipy 1.18 (peor caso de las rejillas de test):
- *   normCdf / erfc  < 5e-15 relativo incluida la cola lejana; normInv < 1e-14;
- *   lgamma < 1e-14; gammaP/Q, betaI < 1e-11 con parámetros de 0,1 a 1e4;
- *   inversas < 1e-10 con p entre 1e-10 y 1 − 1e-10.
+ * Algoritmos: gamma incompleta = serie (x < a+1) o fracción continua de Lentz, con el
+ * prefactor x^a e^{−x}/Γ(a+1) en la forma de Loader (sin cancelación con a grande). Beta
+ * incompleta = fracción continua BFRAC de TOMS 708 (Didonato y Morris), que recibe x, 1−x
+ * y λ = a − (a+b)x sin restas que cancelen, con el prefactor también en forma de Loader.
+ * Inversas = iteración de Halley con intervalo de salvaguarda sobre el logaritmo de la
+ * cola pequeña; las raíces diminutas (< 1e-17) salen del término dominante.
+ *
+ * Precisión medida (peor caso de las rejillas de test; relativo salvo indicación):
+ *   erf 3e-16 · erfc 4e-15 · normCdf 5e-16 (frente al árbitro decimal, hasta x = −37) ·
+ *   normInv 9e-16 frente a scipy.ndtri; idéntica bit a bit a la transcripción Python de
+ *   PPND16 salvo cuando Math.log de V8 y log de la libm difieren en el último bit (4e-16) ·
+ *   lgamma 5e-16 (también junto a sus ceros x = 1, 2) · lbeta 2e-15 · digamma 1e-15 ·
+ *   gammaP/gammaQ 3e-13 y betaI/betaIc 2e-13 frente al árbitro decimal, con a, b de 0,1 a
+ *   1e4 y colas hasta 1e-250 · gammaInv 2e-13 · betaInv: residuo < 1e-14 en probabilidad ·
+ *   tCdf 8e-15 (formas cerradas) · tInv 3e-14 con nu de 0,5 a 1e7 y p de 1e-300 a 1 − 1e-10 ·
+ *   chi2Cdf/chi2Sf 1e-12 · fCdf 1e-13 · kolmogorovSf 1e-15 · poissonCdf 2e-13 · poissonPmf 5e-14.
+ * Límites conocidos: el coste de gammaP/gammaQ y betaI crece como √a (a = 1e6 → miles de
+ * iteraciones); con a > 1e5 no se ha medido la precisión. normCdf(x) con x > 8,3 vale 1.
  */
 
 const LN_SQRT_2PI = 0.9189385332046727;   // ln √(2π)
@@ -353,6 +376,13 @@ export function bd0(x, np) {
   return x * Math.log(x / np) + np - x;
 }
 
+// Memorias de una entrada para la parte de los núcleos que solo depende de los parámetros de
+// forma (lo habitual es llamar millones de veces con la misma forma). No cambian el resultado.
+let poisCacheX = NaN, poisCacheC = 0;
+let betaCacheA = NaN, betaCacheB = NaN, betaCacheC = 0;
+// Núcleo del último cálculo de gamma/beta incompleta (lo reutiliza el inversor para la densidad).
+let auxK = 0;
+
 /** ln[ λ^x e^{−λ} / Γ(x+1) ] para x ≥ 0 real y λ ≥ 0 (núcleo de Poisson y de la gamma). */
 export function logPoisRaw(x, lambda) {
   if (!(x >= 0) || !(lambda >= 0)) return NaN;
@@ -361,7 +391,11 @@ export function logPoisRaw(x, lambda) {
   if (x === 0) return -lambda;
   if (x === Infinity) return -Infinity;
   if (lambda < x * 2.2250738585072014e-308) return -lambda + x * Math.log(lambda) - lgamma(x + 1);
-  return -stirlerr(x) - bd0(x, lambda) - 0.5 * (LN_2PI + Math.log(x));
+  if (x !== poisCacheX) {
+    poisCacheC = -stirlerr(x) - 0.5 * (LN_2PI + Math.log(x));
+    poisCacheX = x;
+  }
+  return poisCacheC - bd0(x, lambda);
 }
 
 /**
@@ -398,7 +432,8 @@ function gammaPSeries(a, x) {
     sum += term;
     if (term < sum * 1e-17) break;
   }
-  return Math.exp(logPoisRaw(a, x)) * sum;
+  auxK = Math.exp(logPoisRaw(a, x));          // x^a e^{−x} / Γ(a+1)
+  return auxK * sum;
 }
 
 /** Q(a, x) por fracción continua de Lentz (x ≥ a + 1). */
@@ -419,7 +454,8 @@ function gammaQFraction(a, x) {
     h *= del;
     if (Math.abs(del - 1) < 1e-16) break;
   }
-  return Math.exp(logPoisRaw(a, x)) * a * h;
+  auxK = Math.exp(logPoisRaw(a, x));
+  return auxK * a * h;
 }
 
 /** Gamma incompleta regularizada inferior P(a, x) = γ(a, x)/Γ(a). a > 0, x ≥ 0. */
@@ -459,10 +495,12 @@ function gammaInvGuess(p, q, a) {
 }
 
 /**
- * Newton con salvaguarda (intervalo [lo, hi]) sobre el logaritmo de la cola pequeña:
+ * Halley con salvaguarda (intervalo [lo, hi]) sobre el logaritmo de la cola pequeña:
  *   cola inferior → variable ln x (ln F casi lineal en ln x cerca de 0);
  *   cola superior → variable x (ln S casi lineal en x).
  * mode 0: gamma con forma a.  mode 1: beta (a, b) resolviendo en x ∈ (0, hi].
+ * La densidad sale del núcleo que deja en `auxK` la propia función de distribución, y la
+ * segunda derivada de f′/f = (a−1)/x − 1 (gamma) o (a−1)/x − (b−1)/(1−x) (beta).
  */
 function solveTail(mode, a, b, target, lower, x0, hi0) {
   const lt = Math.log(target);
@@ -472,13 +510,16 @@ function solveTail(mode, a, b, target, lower, x0, hi0) {
   if (x >= hi) x = hi0 * (1 - 1e-9);
   let prevStep = Infinity;
   for (let it = 0; it < 200; it++) {
-    let T, logDens;
+    let T, dens, r;
     if (mode === 0) {
       T = lower ? gammaP(a, x) : gammaQ(a, x);
-      logDens = logPoisRaw(a, x) + Math.log(a / x);           // x^{a−1}e^{−x}/Γ(a)
+      dens = auxK * a / x;                                     // x^{a−1}e^{−x}/Γ(a)
+      r = (a - 1) / x - 1;
     } else {
-      T = lower ? ibetaLower(x, 1 - x, a, b) : ibetaLower(1 - x, x, b, a);
-      logDens = logBetaKernel(a, b, x, 1 - x) - Math.log(x * (1 - x));    // x^{a−1}(1−x)^{b−1}/B(a,b)
+      const y = 1 - x;
+      T = lower ? ibetaLower(x, y, a, b) : ibetaLower(y, x, b, a);
+      dens = auxK / (x * y);                                   // x^{a−1}(1−x)^{b−1}/B(a,b)
+      r = (a - 1) / x - (b - 1) / y;
     }
     // g creciente en x: g = ±(ln T − ln target)
     let g;
@@ -487,13 +528,26 @@ function solveTail(mode, a, b, target, lower, x0, hi0) {
     if (g === 0) return x;
     if (g < 0) lo = x; else hi = x;
     let xn = NaN;
-    if (T > 0 && logDens > -Infinity) {
-      const slope = Math.exp(logDens - Math.log(T));            // f/T = |d ln T / dx|
+    let cubic = false;
+    if (T > 0 && dens > 0 && dens < Infinity) {
+      const slope = dens / T;                                  // f/T = |d ln T / dx|
       if (slope > 0 && slope < Infinity) {
-        xn = lower ? x * Math.exp(-g / (x * slope)) : x - g / slope;
+        if (lower) {
+          // h(v) = ln F(e^v) − ln p:  h′ = x·slope,  h″ = h′·(1 + x·f′/f − h′)
+          const s1 = x * slope;
+          const d = g / s1;
+          const corr = 1 - 0.5 * d * (1 + x * r - s1);
+          if (corr > 0.5 && corr < 2) { xn = x * Math.exp(-d / corr); cubic = true; } else xn = x * Math.exp(-d);
+        } else {
+          // g(x) = ln q − ln S(x):  g′ = slope,  g″ = slope·(f′/f + slope)
+          const d = g / slope;
+          const corr = 1 - 0.5 * d * (r + slope);
+          if (corr > 0.5 && corr < 2) { xn = x - d / corr; cubic = true; } else xn = x - d;
+        }
       }
     }
     if (!(xn > lo && xn < hi)) {
+      cubic = false;
       if (hi === Infinity) xn = Math.max(2 * x, x + 1);
       else if (lo > 0) xn = hi / lo > 4 ? Math.sqrt(lo * hi) : 0.5 * (lo + hi);
       else xn = hi / 16;
@@ -502,6 +556,8 @@ function solveTail(mode, a, b, target, lower, x0, hi0) {
     const step = Math.abs(xn - x);
     if (xn < 1e-305) return xn;
     if (step <= 4e-16 * xn) return xn;
+    // convergencia cúbica: tras un paso de Halley < 1e-7 relativo, el error que queda es ~1e-21·K
+    if (cubic && step <= 1e-7 * xn) return xn;
     // parada por ruido: el paso ya no decrece y es despreciable
     if (step >= prevStep && step <= 1e-11 * xn) return xn;
     prevStep = step;
@@ -564,8 +620,12 @@ export function gammaInvQ(q, a) {
  */
 function logBetaKernel(a, b, x, y) {
   const n = a + b;
-  return 0.5 * (Math.log(a) + Math.log(b / n) - LN_2PI) + stirlerr(n) - stirlerr(a) - stirlerr(b) -
-    bd0(a, n * x) - bd0(b, n * y);
+  if (a !== betaCacheA || b !== betaCacheB) {
+    betaCacheC = 0.5 * (Math.log(a) + Math.log(b / n) - LN_2PI) + stirlerr(n) - stirlerr(a) - stirlerr(b);
+    betaCacheA = a;
+    betaCacheB = b;
+  }
+  return betaCacheC - bd0(a, n * x) - bd0(b, n * y);
 }
 
 /**
@@ -611,6 +671,7 @@ function ibetaLower(x, y, a, b) {
   // λ = a − (a+b)x = (a+b)y − b: se usa la forma que no cancela (como BRATIO de TOMS 708).
   const lambda = a > b ? (a + b) * y - b : a - (a + b) * x;
   const k = Math.exp(logBetaKernel(a, b, x, y));
+  auxK = k;
   if (lambda >= 0) return k * betaFrac(a, b, x, y, lambda);
   return 1 - k * betaFrac(b, a, y, x, -lambda);
 }

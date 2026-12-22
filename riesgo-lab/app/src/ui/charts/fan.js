@@ -5,7 +5,7 @@
 
 import {
   html, useState, useMemo, EChart, tipEl, overlaySeries, hiddenAxis, zoomX, ZOOM_SLIDER_SPACE, gridRect,
-  axisTickFormatter, timeTickFormatter, valueFormat, extent, lowerBound, nearestIndex, lastFinite, spreadIndices, tableNote, len,
+  axisTickFormatter, timeTickFormatter, timeSplits, estimateYLabelWidth, valueFormat, extent, lowerBound, nearestIndex, lastFinite, spreadIndices, tableNote, len,
   alpha, textWidth, uiFont, textEl, unitGraphic, dateFor, int, auto,
 } from './core.js';
 
@@ -89,8 +89,8 @@ export function FanChart(props) {
     const pairs = pickPairs(P);
     const median = by.get(50) || null;
     if (!pairs.length && !median) return null;
-    let cnt = 0;
-    for (const arr of V) cnt += extent(arr, 0, n)[2];
+    let cnt = 0, lo = Infinity, hi = -Infinity;
+    for (const arr of V) { const [a, b, c] = extent(arr, 0, n); if (c) { cnt += c; lo = Math.min(lo, a); hi = Math.max(hi, b); } }
     if (!cnt) return null;
     const t0 = times[0], t1 = times[n - 1];
     if (!Number.isFinite(t0) || !Number.isFinite(t1)) return null;
@@ -108,7 +108,7 @@ export function FanChart(props) {
     }
     // tonos: la banda más ancha, el más claro
     const colors = pairs.length === 3 ? [0, 1, 2] : pairs.length === 2 ? [0, 2] : [1];
-    return { n, P, V, by, pairs, colors, median, t0, t1, hist, origin };
+    return { n, P, V, by, pairs, colors, median, t0, t1, hist, origin, lo, hi };
   }, [times, bands, history, historyFraction]);
 
   const vf = useMemo(() => valueFormat({ unit, percent }), [unit, percent]);
@@ -123,7 +123,7 @@ export function FanChart(props) {
     const meanOk = len(mean) >= n ? mean : null;
     const centralOk = len(central) >= n ? central : null;
     return (ctx) => {
-      const { pal, compact, chart } = ctx;
+      const { pal, compact, width, chart } = ctx;
       const cMedian = pal.seq[5], cEdge = pal.seq[3];
       const cPath = alpha(pal.seq[5], pal.dark ? 0.42 : 0.34);
       const bandColor = (k) => pal.seq[colors[k]];
@@ -172,18 +172,33 @@ export function FanChart(props) {
         const out = [];
         const right = rect.x + rect.width;
         const txt = { fontSize: 11, fontFamily: pal.fontUi, verticalAlign: 'bottom' };
-        // paso seleccionado
-        let selBox = null;
+        // «hoy»: dónde irá su rótulo (a la izquierda de la frontera si cabe)
+        let hoyBox = null, hoyLeft = true;
+        const pxO = origin ? proj.x(origin.t) : NaN;
+        if (origin && pxO >= rect.x - 0.5 && pxO <= right + 0.5) {
+          const w = textWidth('hoy', uiFont(pal, 11));
+          hoyLeft = pxO - 4 - w >= rect.x;
+          hoyBox = hoyLeft ? [pxO - 4 - w, pxO - 4] : [pxO + 4, pxO + 4 + w];
+        }
+        // paso seleccionado: filete, punto sobre la mediana y rótulo que no pise «hoy»
         if (sel !== null) {
           const px = proj.x(T[sel]);
           if (px >= rect.x - 0.5 && px <= right + 0.5) {
             out.push({ type: 'line', silent: true, shape: { x1: px, y1: rect.y - 3, x2: px, y2: rect.y + rect.height }, style: { stroke: pal.text, lineWidth: 1 } });
-            const full = `paso ${int(sel + 1)} · ${dateFor(T[sel], freq)}`;
-            const label = textWidth(full, labelFont) + 8 <= rect.width * 0.6 ? full : `paso ${int(sel + 1)}`;
-            const w = textWidth(label, labelFont);
-            const toRight = px + 5 + w <= right + rightPad - 2;
-            selBox = toRight ? [px + 5, px + 5 + w] : [px - 5 - w, px - 5];
-            out.push(textEl(toRight ? px + 5 : px - 5, rect.y - 4, label, { ...txt, fill: pal.text, fontWeight: 500, align: toRight ? 'left' : 'right' }));
+            const texts = [`paso ${int(sel + 1)} · ${dateFor(T[sel], freq)}`, `paso ${int(sel + 1)}`];
+            let placed = null;
+            for (const label of texts) {
+              const w = textWidth(label, labelFont);
+              for (const toRight of [true, false]) {
+                const box = toRight ? [px + 5, px + 5 + w] : [px - 5 - w, px - 5];
+                if (box[0] < rect.x || box[1] > right + rightPad - 2) continue;
+                if (hoyBox && box[0] < hoyBox[1] + 6 && box[1] > hoyBox[0] - 6) continue;
+                placed = { label, toRight };
+                break;
+              }
+              if (placed) break;
+            }
+            if (placed) out.push(textEl(placed.toRight ? px + 5 : px - 5, rect.y - 4, placed.label, { ...txt, fill: pal.text, fontWeight: 500, align: placed.toRight ? 'left' : 'right' }));
             if (median) {
               const py = proj.y(median[sel]);
               if (py >= rect.y && py <= rect.y + rect.height) {
@@ -193,16 +208,11 @@ export function FanChart(props) {
           }
         }
         // «hoy»: frontera entre lo observado y lo simulado
-        if (origin) {
-          const px = proj.x(origin.t);
-          if (px >= rect.x - 0.5 && px <= right + 0.5) {
+        if (hoyBox) {
+          const px = pxO;
+          {
             out.push({ type: 'line', silent: true, shape: { x1: px, y1: rect.y - 3, x2: px, y2: rect.y + rect.height }, style: { stroke: pal.axis, lineWidth: 1 } });
-            const w = textWidth('hoy', uiFont(pal, 11));
-            const toLeft = px - 4 - w >= rect.x;
-            const box = toLeft ? [px - 4 - w, px - 4] : [px + 4, px + 4 + w];
-            if (!selBox || box[1] + 6 < selBox[0] || box[0] - 6 > selBox[1]) {
-              out.push(textEl(toLeft ? px - 4 : px + 4, rect.y - 4, 'hoy', { ...txt, fill: pal.text2, align: toLeft ? 'right' : 'left' }));
-            }
+            out.push(textEl(hoyLeft ? px - 4 : px + 4, rect.y - 4, 'hoy', { ...txt, fill: pal.text2, align: hoyLeft ? 'right' : 'left' }));
             const py = proj.y(origin.y);
             if (py >= rect.y && py <= rect.y + rect.height) {
               out.push({ type: 'circle', silent: true, shape: { cx: px, cy: py, r: 4 }, style: { fill: pal.history, stroke: pal.surface, lineWidth: 2 } });
@@ -267,9 +277,9 @@ export function FanChart(props) {
       const slider = zoom && !compact && !ctx.static;
       return {
         grid: { left: 4, right: rightPad, top: (vf.unitLabel ? 20 : 8) + topBand, bottom: slider ? ZOOM_SLIDER_SPACE : 4, containLabel: true },
-        xAxis: [{ type: 'time', min: 'dataMin', max: 'dataMax', splitNumber: compact ? 3 : 7, axisLabel: { formatter: timeTickFormatter(chart) } }, hiddenAxis()],
+        xAxis: [{ type: 'time', min: 'dataMin', max: 'dataMax', splitNumber: timeSplits(width - rightPad - 40), axisLabel: { formatter: timeTickFormatter(chart) } }, hiddenAxis()],
         yAxis: [{ type: 'value', scale: true, splitNumber: compact ? 4 : 5, axisLabel: { formatter: axisTickFormatter(chart, 'yAxis', 0, { percent }) } }, hiddenAxis()],
-        dataZoom: zoom && !ctx.static ? zoomX(pal, compact) : undefined,
+        dataZoom: zoom && !ctx.static ? zoomX(pal, compact, { left: 12 + estimateYLabelWidth(pal, model.lo, model.hi, 5, { percent }), right: rightPad }) : undefined,
         tooltip: { trigger: 'axis', formatter: tooltipFormatter },
         graphic: unitGraphic(pal, vf.unitLabel),
         series: [bandLayer, ...series, noteLayer],

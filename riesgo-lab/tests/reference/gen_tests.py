@@ -10,11 +10,17 @@ Escribe tests/reference/tests.json. Fuentes de verdad:
   · arch.unitroot.VarianceRatio para la razón de varianzas, contrastada además con una
     implementación escrita aquí con las fórmulas de Lo y MacKinlay (1988).
   · Kupiec y Christoffersen: implementación directa de las razones de verosimilitud.
-  · Ajuste t de Student: máxima verosimilitud con scipy.optimize (Nelder-Mead afinado
-    desde scipy.stats.t.fit).
+  · Ajuste t de Student: máxima verosimilitud con scipy.optimize (Nelder-Mead y BFGS
+    afinados desde scipy.stats.t.fit).
+  · Piezas del diagnóstico (sección "diag"): réplicas independientes, con numpy/pandas, de
+    la medida de estacionalidad (agregación por día o por mes, centrado dentro del ciclo,
+    R² de las ficticias con statsmodels OLS, Kruskal-Wallis de scipy), de la
+    desestacionalización y del filtro de saltos; y los contrastes de statsmodels sobre la
+    serie original y sobre la desestacionalizada, para cruzarlos con los bloques que
+    devuelve diagnose().
 
 Las series sintéticas se guardan en el JSON; las reales se leen de app/data/ (el test de
-JavaScript las lee del mismo sitio).
+JavaScript las lee del mismo sitio). Tarda unos 30 s (los ajustes t de referencia).
 """
 import json
 import math
@@ -359,55 +365,243 @@ def jumps_scratch(r, k=3.5):
             "stdSize": float(r[flag].std(ddof=1)) if flag.sum() > 1 else None}
 
 
-def dummies_r2(y, labels):
-    lv = np.unique(labels)
-    X = np.column_stack([(labels == v).astype(float) for v in lv])
-    res = sm.OLS(y, X).fit()
-    # con el juego completo de ficticias statsmodels no detecta la constante: R² centrado a mano
-    r2 = 1 - np.sum(res.resid ** 2) / np.sum((y - y.mean()) ** 2)
-    kw = st.kruskal(*[y[labels == v] for v in lv])
-    return {"strength": r2, "pValue": kw.pvalue, "stat": kw.statistic,
-            "profile": [float(y[labels == v].mean()) for v in lv], "levels": lv.tolist()}
+DAY_MS = 86400000
 
 
-def diag_ref(dates, y, ppy):
+def parse_times(dates, hours=None):
+    """Hora de pared codificada como UTC, en ms. hours: 1…25 → fecha + (hora − 1) h."""
     import datetime as dt
-    y = np.asarray(y, dtype=float)
-    r = np.diff(np.log(y))
-    d = [dt.datetime.strptime(s, "%d/%m/%Y") for s in dates]
-    dow = np.array([x.weekday() for x in d])
-    month = np.array([x.month - 1 for x in d])
-    ar = sm.OLS(y[1:], sm.add_constant(y[:-1])).fit()
-    out = {
-        "n": len(y),
-        "ar1": {"phi": ar.params[1], "c": ar.params[0]},
-        "returns": {
-            "mean": r.mean(), "std": r.std(ddof=1), "annualVol": r.std(ddof=1) * math.sqrt(ppy),
-            "skew": float(st.skew(r)), "kurt": float(st.kurtosis(r)),
-            "jb": jb_ref(r),
-            "lb10": lb_ref(r)[4], "lb10sq": None, "arch5": None,
-            "leverageCorr": float(np.corrcoef(r[:-1], r[1:] ** 2)[0, 1]),
-            "jumps": jumps_scratch(r),
-        },
-        "seasonLevel": {"dow": dummies_r2(y, dow), "moy": dummies_r2(y, month)},
-        "seasonReturns": {"dow": dummies_r2(r, dow[1:]), "moy": dummies_r2(r, month[1:])},
-    }
-    assert out["returns"]["lb10"]["lags"] == 10 and out["returns"]["lb10"]["dfAdjust"] == 0
-    q = acorr_ljungbox((r - r.mean()) ** 2, lags=[10])
-    q_raw = acorr_ljungbox(r ** 2, lags=[10])
-    out["returns"]["lb10sq"] = {"stat": q["lb_stat"].iloc[0], "pValue": q["lb_pvalue"].iloc[0]}
-    out["returns"]["lb10sqRaw"] = {"stat": q_raw["lb_stat"].iloc[0], "pValue": q_raw["lb_pvalue"].iloc[0]}
-    a = het_arch(r - r.mean(), nlags=5, result_object=True)
-    out["returns"]["arch5"] = {"stat": a.lm, "pValue": a.lmpval}
-    rs = pd_rolling_std(r, 30 if ppy == 365 else 21)
-    out["rollingVol"] = {"window": 30 if ppy == 365 else 21, "last": rs[-1] * math.sqrt(ppy),
-                         "mean": float(np.nanmean(rs)) * math.sqrt(ppy)}
+    epoch = dt.datetime(1970, 1, 1)
+    out = []
+    for i, s in enumerate(dates):
+        if " " in s:
+            d = dt.datetime.strptime(s, "%d/%m/%Y %H:%M")
+        else:
+            d = dt.datetime.strptime(s, "%d/%m/%Y")
+        ms = int((d - epoch).total_seconds() * 1000)
+        if hours is not None:
+            ms += (hours[i] - 1) * 3600000
+        out.append(ms)
+    return np.array(out, dtype=np.int64)
+
+
+def season_stats(x, labels):
+    """R² de las ficticias, Kruskal-Wallis, efecto por nivel y consistencia entre mitades."""
+    x = np.asarray(x, dtype=float)
+    labels = np.asarray(labels)
+    lv = np.unique(labels)
+    gm = x.mean()
+    means = np.array([x[labels == v].mean() for v in lv])
+    cnt = np.array([(labels == v).sum() for v in lv])
+    ssb = float(np.sum(cnt * (means - gm) ** 2))
+    sst = float(np.sum((x - gm) ** 2))
+    # comprobación con una regresión de verdad
+    X = np.column_stack([(labels == v).astype(float) for v in lv])
+    res = sm.OLS(x, X).fit()
+    r2 = 1 - float(np.sum(res.resid ** 2)) / sst
+    assert abs(r2 - ssb / sst) < 1e-9
+    kw = st.kruskal(*[x[labels == v] for v in lv])
+    half = len(x) // 2
+    a, b, ok = [], [], True
+    for v in lv:
+        m1 = labels[:half] == v
+        m2 = labels[half:] == v
+        if m1.sum() == 0 or m2.sum() == 0:
+            ok = False
+            break
+        a.append(x[:half][m1].mean())
+        b.append(x[half:][m2].mean())
+    cons = float(np.corrcoef(a, b)[0, 1]) if ok and len(a) >= 3 else None
+    return {"strength": r2, "stat": kw.statistic, "pValue": kw.pvalue, "levels": lv.tolist(),
+            "effect": (means - gm).tolist(), "consistency": cons, "nObs": len(x)}
+
+
+def blocks_of(keys):
+    """Índices de inicio y fin de los tramos consecutivos con la misma clave."""
+    keys = np.asarray(keys)
+    cut = np.nonzero(np.diff(keys) != 0)[0] + 1
+    starts = np.concatenate([[0], cut])
+    ends = np.concatenate([cut, [len(keys)]])
+    return list(zip(starts.tolist(), ends.tolist()))
+
+
+def aggregate(v, t, keys, nominal, how):
+    tv, vv = [], []
+    for a, b in blocks_of(keys):
+        if b - a >= 0.7 * nominal:
+            tv.append(t[a])
+            vv.append(v[a:b].sum() if how == "sum" else v[a:b].mean())
+    return np.array(tv, dtype=np.int64), np.array(vv)
+
+
+def within(v, keys, nominal):
+    w = np.zeros(len(v))
+    keep = np.zeros(len(v), dtype=bool)
+    for a, b in blocks_of(keys):
+        if b - a >= 0.7 * nominal and b - a >= 2:
+            w[a:b] = v[a:b] - v[a:b].mean()
+            keep[a:b] = True
+    return w, keep
+
+
+def cal(t):
+    import pandas as pd
+    idx = pd.to_datetime(np.asarray(t, dtype=np.int64), unit="ms")
+    return {"hour": idx.hour.to_numpy(), "qh": (idx.hour * 4 + idx.minute // 15).to_numpy(),
+            "dow": idx.dayofweek.to_numpy(), "month": (idx.month - 1).to_numpy()}
+
+
+def season_ref(t, v, freq, basis):
+    """Réplica independiente de measureSeasonality (sin el filtro de ciclos mínimos)."""
+    t = np.asarray(t, dtype=np.int64)
+    v = np.asarray(v, dtype=float)
+    per_day = {"QH": 96, "H": 24, "D": 1, "B": 1}[freq]
+    ppy = {"QH": 35040, "H": 8760, "D": 365, "B": 252}[freq]
+    how = "mean" if basis == "level" else "sum"
+    c = cal(t)
+    out = {}
+    if per_day > 1:
+        lab = c["qh"] if freq == "QH" else c["hour"]
+        if basis == "level":
+            w, keep = within(v, t // DAY_MS, per_day)
+            out["hod"] = season_stats(w[keep], lab[keep])
+        else:
+            out["hod"] = season_stats(v, lab)
+        out["hod"]["profile"] = [float(v[lab == g].mean()) for g in np.unique(lab)]
+    # semanal: datos diarios
+    if per_day > 1:
+        td, vd = aggregate(v, t, t // DAY_MS, per_day, how)
+    else:
+        td, vd = t, v
+    lab = cal(td)["dow"]
+    if basis == "level":
+        w, keep = within(vd, (td + 3 * DAY_MS) // (7 * DAY_MS), 5 if freq == "B" else 7)
+        out["dow"] = season_stats(w[keep], lab[keep])
+    else:
+        out["dow"] = season_stats(vd, lab)
+    out["dow"]["profile"] = [float(v[c["dow"] == g].mean()) for g in np.unique(c["dow"])]
+    # anual: datos mensuales
+    tm, vm = aggregate(v, t, c["month"], ppy / 12, how)
+    out["moy"] = season_stats(vm, cal(tm)["month"])
+    out["moy"]["profile"] = [float(v[c["month"] == g].mean()) for g in np.unique(c["month"])]
     return out
 
 
-def pd_rolling_std(r, w):
+def adjust_ref(t, y, freq, comps, use_log):
+    """Réplica de seasonalAdjust: quita los efectos dentro del ciclo de los componentes dados."""
+    t = np.asarray(t, dtype=np.int64)
+    x = np.log(y) if use_log else np.array(y, dtype=float)
+    per_day = {"QH": 96, "H": 24, "D": 1, "B": 1}[freq]
+    c = cal(t)
+    for comp in comps:
+        if comp == "hod":
+            lab = c["qh"] if freq == "QH" else c["hour"]
+            w, keep = within(x, t // DAY_MS, per_day)
+        else:
+            lab = c["dow"]
+            w, keep = within(x, (t + 3 * DAY_MS) // (7 * DAY_MS), per_day * (5 if freq == "B" else 7))
+        eff = {g: w[keep & (lab == g)].mean() for g in np.unique(lab[keep])}
+        x = x - np.array([eff.get(g, 0.0) for g in lab])
+    return np.exp(x) if use_log else x
+
+
+def series_ref(y, positive, ppy, vr_q):
+    """Medidas de nivel y rendimientos de una serie (para cruzar con los bloques de diagnose)."""
+    y = np.asarray(y, dtype=float)
+    out = {}
+    for name, v in (("level", y),) + ((("levelLog", np.log(y)),) if positive else ()):
+        a = adfuller(v, regression="c", autolag="AIC", result_object=True)
+        k = kpss(v, regression="c", nlags="auto", result_object=True)
+        ar = sm.OLS(v[1:], sm.add_constant(v[:-1])).fit()
+        vr, z, zs = vr_scratch(v, vr_q)
+        out[name] = {
+            "adf": {"stat": a.statistic, "pValue": a.pvalue, "usedLag": a.lags},
+            "kpss": {"stat": k.statistic, "pValue": k.pvalue, "lags": k.lags},
+            "ar1": {"phi": ar.params[1], "c": ar.params[0], "stderr": ar.bse[1], "sigma": math.sqrt(ar.scale)},
+            "vr": {"vr": vr, "stat": zs},
+            "acf": sm.tsa.stattools.acf(v, nlags=5, fft=False), "pacf": sm.tsa.stattools.pacf(v, nlags=5, method="ldb"),
+        }
+    r = np.diff(np.log(y)) if positive else np.diff(y)
+    q = acorr_ljungbox(r, lags=[10])
+    q2 = acorr_ljungbox((r - r.mean()) ** 2, lags=[10])
+    arch5 = het_arch(r - r.mean(), nlags=5, result_object=True)
+    a = r[:-1] - r[:-1].mean()
+    b = r[1:] ** 2 - (r[1:] ** 2).mean()
     import pandas as pd
-    return pd.Series(r).rolling(w).std().to_numpy()
+    w = max(20, round(ppy / 12))
+    rs = pd.Series(r).rolling(w).std().to_numpy() * math.sqrt(ppy)
+    # innovaciones de un AR(1) en la escala de trabajo (para los contrastes ARCH de series que revierten)
+    xw = np.log(y) if positive else y
+    e = sm.OLS(xw[1:], sm.add_constant(xw[:-1])).fit().resid
+    arch5i = het_arch(e - e.mean(), nlags=5, result_object=True)
+    q2i = acorr_ljungbox((e - e.mean()) ** 2, lags=[10])
+    out["returns"] = {
+        "mean": r.mean(), "std": r.std(ddof=1), "annualVol": r.std(ddof=1) * math.sqrt(ppy),
+        "skew": float(st.skew(r)), "kurt": float(st.kurtosis(r)),
+        "jb": jb_ref(r),
+        "lb10": {"stat": q["lb_stat"].iloc[0], "pValue": q["lb_pvalue"].iloc[0]},
+        "lb10sq": {"stat": q2["lb_stat"].iloc[0], "pValue": q2["lb_pvalue"].iloc[0]},
+        "arch5": {"stat": arch5.lm, "pValue": arch5.lmpval},
+        "arch5Innov": {"stat": arch5i.lm, "pValue": arch5i.lmpval},
+        "lb10sqInnov": {"stat": q2i["lb_stat"].iloc[0], "pValue": q2i["lb_pvalue"].iloc[0]},
+        "leverage": {"corr": float(np.corrcoef(r[:-1], r[1:] ** 2)[0, 1]),
+                     "z": float(np.sum(a * b) / math.sqrt(np.sum(a * a * b * b)))},
+        "jumps": jumps_scratch(r),
+        "tfit": t_mle(r),
+        "rollingVol": {"window": w, "first": rs[w - 1], "last": rs[-1], "mean": float(np.nanmean(rs)), "count": int(np.sum(~np.isnan(rs)))},
+        "volLevelCorr": {"diff": float(st.spearmanr(np.abs(np.diff(y)), y[:-1]).statistic),
+                         "log": float(st.spearmanr(np.abs(np.diff(np.log(y))), y[:-1]).statistic)} if positive else None,
+    }
+    return out
+
+
+def diag_refs():
+    out = {}
+    # Spot diario: positivo, se desestacionaliza (semanal) en logaritmos
+    _, dates, cols = read_csv("spot_es_diario.csv", 2)
+    t = parse_times(dates)
+    y = cols[0]
+    adj = adjust_ref(t, y, "D", ["dow"], True)
+    out["spot_diario"] = {
+        "n": len(y),
+        "seasonLevel": season_ref(t, y, "D", "level"),
+        "seasonReturns": season_ref(t[1:], np.diff(np.log(y)), "D", "returns"),
+        "raw": series_ref(y, True, 365, 7),
+        "adjusted": series_ref(adj, True, 365, 7),
+        "adjustedLevelScale": series_ref(adjust_ref(t, y, "D", ["dow"], False), False, 365, 7),
+    }
+    # Futuros: sin estacionalidad
+    _, dates, cols = read_csv("futuros_sinteticos.csv", 0)
+    t = parse_times(dates)
+    for j in range(3):
+        out[f"futuros_{j}"] = {
+            "n": len(cols[j]),
+            "seasonReturns": season_ref(t[1:], np.diff(np.log(cols[j])), "B", "returns"),
+            "seasonLevel": season_ref(t, cols[j], "B", "level"),
+            "raw": series_ref(cols[j], True, 252, 5),
+        }
+    # Spot horario: valores ≤ 0, se desestacionaliza (horario y semanal) en niveles
+    with open(os.path.join(DATA, "spot_es_horario.csv"), encoding="utf-8") as f:
+        rows = [ln.strip().split(";") for ln in f.read().splitlines()[1:] if ln.strip()]
+    t = parse_times([r[0] for r in rows], [int(r[1]) for r in rows])
+    y = np.array([float(r[2].replace(",", ".")) for r in rows])
+    adj = adjust_ref(t, y, "H", ["hod", "dow"], False)
+    sr = series_ref(adj, False, 8760, 24)
+    out["spot_horario"] = {
+        "n": len(y), "duplicates": int(np.sum(np.diff(t) == 0)), "gaps": int(np.sum(np.diff(t) > 3600000)),
+        "zeros": int(np.sum(y == 0)), "negatives": int(np.sum(y < 0)),
+        "seasonLevel": season_ref(t, y, "H", "level"),
+        "adjusted": {"level": sr["level"], "returns": {k: sr["returns"][k] for k in ("std", "skew", "kurt", "leverage", "jumps", "jb", "arch5Innov", "lb10sqInnov", "lb10")}},
+    }
+    # Spot cuartohorario
+    with open(os.path.join(DATA, "spot_es_cuartohorario.csv"), encoding="utf-8") as f:
+        rows = [ln.strip().split(";") for ln in f.read().splitlines()[1:] if ln.strip()]
+    t = parse_times([r[0] for r in rows])
+    y = np.array([float(r[1].replace(",", ".")) for r in rows])
+    s = season_ref(t, y, "QH", "level")
+    s.pop("moy")
+    out["spot_cuartohorario"] = {"n": len(y), "duplicates": int(np.sum(np.diff(t) == 0)), "seasonLevel": s}
+    return out
 
 
 # ───────────────────────── principal ─────────────────────────
@@ -458,10 +652,7 @@ def main():
         "kupiec": kupiec_ref(),
         "christoffersen": christoffersen_ref(rng, series),
         "tfit": tfit_ref(rng, series, fut_cols),
-        "diag": {
-            "spot_diario": diag_ref(spot_dates, spot_cols[0], 365),
-            "futuros_0": diag_ref(fut_dates, fut_cols[0], 252),
-        },
+        "diag": diag_refs(),
     }
     with open(OUT, "w") as f:
         json.dump(clean(out), f, separators=(",", ":"), allow_nan=False)

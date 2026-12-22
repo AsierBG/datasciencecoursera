@@ -26,11 +26,13 @@
 
 .chart-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--sp-3);
+  gap: var(--sp-2) var(--sp-3);
 }
-.chart-titles { min-width: 0; }
+/* El título pide su sitio: si no cabe junto a los botones, estos bajan a la línea siguiente. */
+.chart-titles { min-width: 0; flex: 1 1 13rem; }
 .chart-title {
   font-size: var(--fs-2);
   font-weight: 600;
@@ -49,8 +51,8 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sp-1);
-  flex: none;
-  max-width: 60%;
+  flex: 0 1 auto;
+  margin-left: auto;
 }
 
 .chart-btn {
@@ -111,6 +113,10 @@ button.chart-legend__item {
 button.chart-legend__item:hover { color: var(--chart-text); }
 button.chart-legend__item:focus-visible { outline: none; box-shadow: var(--focus); }
 button.chart-legend__item.is-off { text-decoration: line-through; opacity: 0.55; }
+.chart-legend__detail { color: var(--ink-3); }
+@media (max-width: 560px) {
+  .chart-legend__detail { display: none; }
+}
 @media (pointer: coarse) {
   .chart-legend { gap: 0 var(--sp-4); }
   .chart-legend__item { min-height: 30px; }
@@ -123,6 +129,16 @@ button.chart-legend__item.is-off { text-decoration: line-through; opacity: 0.55;
   width: 16px;
   height: 2px;
   background: linear-gradient(to right, var(--k) 0 6px, transparent 6px 10px, var(--k) 10px 16px);
+}
+.chart-key--dots {
+  width: 16px;
+  height: 2px;
+  background: repeating-linear-gradient(to right, var(--k) 0 2px, transparent 2px 5px);
+}
+.chart-key--ref {
+  width: 16px;
+  height: 2px;
+  background: linear-gradient(to right, var(--k) 0 5px, transparent 5px 8px, var(--k) 8px 13px, transparent 13px 16px);
 }
 .chart-key--dot { width: 8px; height: 8px; border-radius: 50%; background: var(--k); }
 .chart-key--rect { width: 10px; height: 10px; border-radius: 2px; background: var(--k); }
@@ -149,6 +165,7 @@ button.chart-legend__item.is-off { text-decoration: line-through; opacity: 0.55;
 }
 .chart-plot:focus-visible { outline: none; box-shadow: var(--focus); }
 .chart-plot--pan { touch-action: pan-y; }
+.chart-plot--static { animation: none; overflow: hidden; }
 .chart-plot canvas { display: block; }
 .chart-scroll { overflow-x: auto; overflow-y: hidden; max-width: 100%; }
 
@@ -301,6 +318,10 @@ button.chart-legend__item.is-off { text-decoration: line-through; opacity: 0.55;
   display: inline-block;
   vertical-align: middle;
   flex: none;
+  overflow: visible;
+}
+.chart-spark--empty {
+  background: linear-gradient(var(--line-strong), var(--line-strong)) center / 60% 1px no-repeat;
 }
 
 /* Pequeños múltiplos */

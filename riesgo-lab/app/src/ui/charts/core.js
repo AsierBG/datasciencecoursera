@@ -377,7 +377,8 @@ export function axisTickFormatter(getChart, axisKind = 'yAxis', axisIndex = 0, {
       maxAbs = Math.max(Math.abs(ext[0]), Math.abs(ext[1]));
       if (scale.getInterval) step = scale.getInterval();
     } catch { /* primera pasada: aún no hay escala */ }
-    if (percent) return `${formatTick(value * 100, step * 100, maxAbs * 100)} %`;
+    // en ejes de porcentaje la marca lleva solo la cifra: el «%» va en el rótulo del eje
+    if (percent) return formatTick(value * 100, step * 100, maxAbs * 100);
     return formatTick(value, step, maxAbs);
   };
 }
@@ -388,7 +389,7 @@ export function valueFormat({ unit = '', percent = false, sig = 5 } = {}) {
   return {
     tip: (v) => (Number.isFinite(v) ? `${base(v, sig)}${unit && !percent ? ` ${unit}` : ''}` : '—'),
     plain: (v) => (Number.isFinite(v) ? base(v, sig) : '—'),
-    short: (v) => (Number.isFinite(v) ? (percent ? pct(v, 2) : auto(v, 3)) : '—'),
+    short: (v) => (Number.isFinite(v) ? (percent ? pct(v, Math.abs(v) >= 0.1 ? 1 : 2) : auto(v, 3)) : '—'),
     table: (v) => (Number.isFinite(v) ? base(v, sig + 1) : '—'),
     unitLabel: percent ? (unit || '%') : unit,
   };
@@ -405,6 +406,35 @@ export function niceScale(lo, hi, target = 6) {
   const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag;
   const fix = (v) => Number((Math.round(v / step) * step).toPrecision(12));
   return { min: fix(Math.floor(lo / step + 1e-9) * step), max: fix(Math.ceil(hi / step - 1e-9) * step), step };
+}
+
+/** Marcas «redondas» dentro de [lo, hi] (sin ampliar el eje): { values, step }. */
+export function tickValues(lo, hi, target = 6) {
+  // el paso «redondo» más cercano al ideal (no el siguiente por arriba, que dejaría pocas marcas)
+  const raw = (hi - lo) / Math.max(1, target);
+  let step = 1;
+  if (raw > 0 && Number.isFinite(raw)) {
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    let best = Infinity;
+    for (const m of [1, 2, 2.5, 5, 10]) { const d = Math.abs(Math.log(m * mag / raw)); if (d < best) { best = d; step = m * mag; } }
+  }
+  const values = [];
+  const first = Math.ceil(lo / step - 1e-9);
+  for (let k = first; k * step <= hi + step * 1e-9 && values.length < 200; k++) values.push(Number((k * step).toPrecision(12)));
+  return { values, step };
+}
+
+/** Nº de divisiones de un eje temporal según el ancho disponible. */
+export const timeSplits = (width) => Math.max(3, Math.min(8, Math.round(width / 120)));
+
+/** Ancho aproximado de los rótulos del eje de valores (para alinear lo que cuelga del área de trazado). */
+export function estimateYLabelWidth(pal, lo, hi, splits = 5, { percent = false } = {}) {
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return 28;
+  const k = percent ? 100 : 1;
+  const sc = niceScale(lo * k, hi * k, splits);
+  const maxAbs = Math.max(Math.abs(sc.min), Math.abs(sc.max));
+  const font = numFont(pal, 11);
+  return Math.ceil(Math.max(textWidth(formatTick(sc.min, sc.step, maxAbs), font), textWidth(formatTick(sc.max, sc.step, maxAbs), font)));
 }
 
 // ───────────────────────────── utilidades de datos ─────────────────────────────
@@ -692,12 +722,13 @@ export function flagElements({ pal, proj, rect, markers, topBand }) {
   const items = markers.map((m) => ({ px: proj.x(m.x), text: m.text, width: m.text ? textWidth(m.text, font) : 0 }));
   const avail = Math.max(1, Math.floor(topBand / FLAG_ROW_H));
   const placed = layoutFlags(items, rect.x, rect.x + rect.width, avail);
+  const used = flagRows(placed);
   const out = [];
   markers.forEach((m, i) => {
     const px = items[i].px;
     if (!(px >= rect.x - 0.5 && px <= rect.x + rect.width + 0.5)) return;
     const p = placed[i];
-    const rowTop = p ? rect.y - (avail - p.row) * FLAG_ROW_H : rect.y;    // fila 0 = la más alta
+    const rowTop = p ? rect.y - (used - p.row) * FLAG_ROW_H : rect.y;    // fila 0 = la más alta; la última, pegada al trazado
     out.push({
       type: 'line', silent: true,
       shape: { x1: px, y1: p ? rowTop + 2 : rect.y, x2: px, y2: rect.y + rect.height },
@@ -720,8 +751,7 @@ export function estimateFlagRows(pal, markers, xOf, width, { left = 48, right = 
   const font = uiFont(pal, 11, 500);
   const x0 = left, x1 = width - right;
   const items = withText.map((m) => ({ px: x0 + xOf(m.x) * (x1 - x0), text: m.text, width: textWidth(m.text, font) }));
-  // una fila de margen: el área real de trazado puede ser algo más estrecha que la estimada
-  return Math.min(maxRows, Math.max(1, flagRows(layoutFlags(items, x0, x1, maxRows))) + (withText.length > 1 ? 1 : 0));
+  return Math.min(maxRows, Math.max(1, flagRows(layoutFlags(items, x0, x1, maxRows))));
 }
 
 /** Rótulo de la unidad del eje de valores, arriba a la izquierda del lienzo. */
@@ -1106,34 +1136,40 @@ export function EChart(props) {
     zoomed ? html`<button type="button" class="chart-btn" onClick=${() => chartRef.current && chartRef.current.dispatchAction({ type: 'dataZoom', start: 0, end: 100 })}>Ver todo</button>` : null,
   ].concat(tools || []);
   const label = `${ariaLabel || [title, subtitle].filter(Boolean).join('. ') || 'Gráfico'}. Los valores están también en «Ver datos».`;
+  const scrollNote = minWidth && frameW < minWidth ? 'Desliza en horizontal para verlo entero.' : '';
+  const fullNote = [note, scrollNote].filter(Boolean).join(' ');
   return html`<${ChartFrame} title=${title} subtitle=${subtitle} caption=${caption} ariaLabel=${ariaLabel || title} legend=${empty ? null : legend}
-      tools=${empty ? null : allTools} table=${empty ? null : table} note=${empty ? null : note} class=${cls}>
+      tools=${empty ? null : allTools} table=${empty ? null : table} note=${empty ? null : fullNote} class=${cls}>
     <div ref=${frameRef} class="chart-measure">
       ${empty
-        ? html`<${EmptyState} height=${Math.min(hgt, 200)} text=${emptyText} />`
+        ? html`<${EmptyState} height=${Math.min(hgt, 160)} text=${emptyText} />`
         : html`<${Plot} build=${build} height=${hgt} ariaLabel=${label} responsive=${responsive} events=${events}
             zoomKey=${zoomKey} onZoom=${setZoomed} keyNav=${keyNav} pan=${pan} minWidth=${minWidth} chartRef=${chartRef} />`}
     </div>
   <//>`;
 }
 
-/** Zoom horizontal estándar: interior (arrastrar / pellizcar / Ctrl+rueda) y deslizador fino en escritorio. */
-export function zoomX(pal, compact, { slider = true } = {}) {
+/**
+ * Zoom horizontal estándar: interior (arrastrar / pellizcar / Ctrl+rueda) y deslizador fino en
+ * escritorio. `left` y `right` alinean el deslizador con el área de trazado.
+ */
+export function zoomX(pal, compact, { slider = true, left = 44, right = 16 } = {}) {
   const inside = {
     type: 'inside', xAxisIndex: [0], filterMode: 'filter', zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false,
     moveOnMouseMove: true, preventDefaultMouseMove: false, minSpan: 0.02,
   };
   if (compact || !slider) return [inside];
   return [inside, {
-    type: 'slider', xAxisIndex: [0], filterMode: 'filter', height: 14, bottom: 6, left: 48, right: 16,
+    type: 'slider', xAxisIndex: [0], filterMode: 'filter', height: 6, bottom: 9, left, right,
     showDataShadow: false, showDetail: false, brushSelect: false,
-    borderColor: 'transparent', backgroundColor: pal.grid, fillerColor: alpha(pal.text2, 0.28),
-    handleSize: 14, handleStyle: { color: pal.surface, borderColor: pal.text2, borderWidth: 1 },
-    moveHandleSize: 0, emphasis: { handleStyle: { borderColor: pal.text } },
+    borderColor: 'transparent', borderRadius: 3, backgroundColor: pal.grid, fillerColor: alpha(pal.text2, 0.3),
+    handleIcon: 'path://M-6,0a6,6 0 1,0 12,0a6,6 0 1,0 -12,0', handleSize: 12,
+    handleStyle: { color: pal.surface, borderColor: pal.text2, borderWidth: 1.5 },
+    moveHandleSize: 0, emphasis: { handleStyle: { borderColor: pal.text, borderWidth: 1.5 } },
     dataBackground: { lineStyle: { opacity: 0 }, areaStyle: { opacity: 0 } },
     selectedDataBackground: { lineStyle: { opacity: 0 }, areaStyle: { opacity: 0 } },
   }];
 }
-export const ZOOM_SLIDER_SPACE = 30;
+export const ZOOM_SLIDER_SPACE = 28;
 
 export { html, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useContext, auto, num, int, pct, dateFor };

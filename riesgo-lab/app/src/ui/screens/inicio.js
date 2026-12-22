@@ -138,7 +138,7 @@ function Landing() {
   return html`<div class="screen inicio">
     <section class="hero">
       <div class="hero-text">
-        <div class="screen-kicker">Laboratorio de riesgo cuantitativo</div>
+        <div class="screen-kicker">Generador de trayectorias Monte Carlo</div>
         <h1 class="hero-title">De tus históricos a <mark>miles de trayectorias</mark> que puedes explicar</h1>
         <p class="screen-lead">Carga los históricos de tus variables. El laboratorio te guía en cada decisión de modelización, calibra los modelos y sus correlaciones, y genera las trayectorias que pidas: tantas como quieras, con los puntos y la granularidad que necesites. Te llevas los datos, el código Python que los reproduce y el informe metodológico.</p>
         <div class="row">

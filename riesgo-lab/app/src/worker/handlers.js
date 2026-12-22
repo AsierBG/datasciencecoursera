@@ -153,7 +153,7 @@ const methods = {
     let tail = [];
     let tCopula = null;
     const stability = [];
-    try { tail = tailDependence(aligned, 0.05); } catch { tail = []; }
+    try { tail = tailDependence(aligned, 0.05, { matrix: estimate.matrix }); } catch { tail = []; }
     try { tCopula = nAligned >= 60 ? fitTCopula(aligned, estimate.matrix) : null; } catch { tCopula = null; }
     for (let i = 0; i < aligned.ids.length; i++) {
       for (let j = i + 1; j < aligned.ids.length; j++) {

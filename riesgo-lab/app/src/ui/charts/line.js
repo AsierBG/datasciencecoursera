@@ -3,7 +3,7 @@
 
 import {
   html, useState, useMemo, EChart, tipEl, overlaySeries, hiddenAxis, zoomX, ZOOM_SLIDER_SPACE,
-  axisTickFormatter, timeTickFormatter, valueFormat, extent, lowerBound, nearestIndex, lastFinite, spreadIndices, tableNote, len,
+  axisTickFormatter, timeTickFormatter, timeSplits, estimateYLabelWidth, valueFormat, extent, lowerBound, nearestIndex, lastFinite, spreadIndices, tableNote, len,
   seriesColor, seriesVar, alpha, textWidth, uiFont, numFont, fitText, textEl, flagElements, estimateFlagRows,
   FLAG_ROW_H, unitGraphic, dateFor, int, auto,
 } from './core.js';
@@ -91,7 +91,7 @@ export function LineChart(props) {
       const unitText = [vf.unitLabel, log ? 'escala logarítmica' : ''].filter(Boolean).join(' · ');
       const flags = marksOk.map((m) => ({ x: m.t, text: m.label || '', kind: 'ref' }));
       const span = tMax - tMin || 1;
-      const rows = estimateFlagRows(pal, flags, (x) => (x - tMin) / span, width, { maxRows: compact ? 3 : 4 });
+      const rows = estimateFlagRows(pal, flags, (x) => (x - tMin) / span, width, { maxRows: compact ? 3 : 4, left: 44, right: 60 });
       const topBand = rows * FLAG_ROW_H;
       const slider = zoom && !compact && !ctx.static;
 
@@ -102,7 +102,7 @@ export function LineChart(props) {
       if (endLabels !== false && vis.length === 1) {
         endMode = 'value';
         const s = vis[0];
-        endWidth = Math.max(textWidth(vf.plain(s.mn), lblFont), textWidth(vf.plain(s.mx), lblFont), textWidth(vf.plain(s.y[s.last]), lblFont));
+        endWidth = Math.max(textWidth(vf.short(s.mn), lblFont), textWidth(vf.short(s.mx), lblFont), textWidth(vf.short(s.y[s.last]), lblFont));
       } else if (endLabels !== false && !compact && vis.length >= 2 && vis.length <= 4) {
         const lo = Math.min(...vis.map((s) => fy(s.mn))), hi = Math.max(...vis.map((s) => fy(s.mx)));
         const ys = vis.map((s) => fy(s.y[s.last])).sort((a, b) => a - b);
@@ -135,17 +135,27 @@ export function LineChart(props) {
           const y0 = Math.max(rect.y, Math.min(a, c)), y1 = Math.min(rect.y + rect.height, Math.max(a, c));
           if (y1 <= y0) continue;
           out.push({ type: 'rect', silent: true, shape: { x: rect.x, y: y0, width: rect.width, height: y1 - y0 }, style: { fill: alpha(pal.text2, 0.1) } });
-          if (b.label && y1 - y0 >= 16) {
-            out.push(textEl(rect.x + 6, y0 + 3, fitText(b.label, uiFont(pal, 11), rect.width - 12), {
-              fill: pal.text2, fontSize: 11, fontFamily: pal.fontUi, verticalAlign: 'top', align: 'left',
-            }));
-          }
         }
         return out;
       }, { clip: true, z: 1 }) : null;
+      // Los rótulos de las franjas van por encima de las líneas, con un fondo que las deja leer.
+      const bandLabels = ({ rect, proj }) => {
+        const out = [];
+        for (const b of bands) {
+          if (!b.label) continue;
+          const a = proj.y(fy(Math.max(b.from, b.to))), c = proj.y(fy(Math.min(b.from, b.to)));
+          const y0 = Math.max(rect.y, Math.min(a, c)), y1 = Math.min(rect.y + rect.height, Math.max(a, c));
+          if (!(y1 - y0 >= 18)) continue;
+          out.push(textEl(rect.x + 4, y0 + 3, fitText(b.label, uiFont(pal, 11), rect.width - 16), {
+            fill: pal.text2, fontSize: 11, fontFamily: pal.fontUi, verticalAlign: 'top', align: 'left',
+            backgroundColor: alpha(pal.surface, 0.78), padding: [2, 4], borderRadius: 2,
+          }));
+        }
+        return out;
+      };
 
       const noteLayer = overlaySeries('anotaciones', chart, ({ rect, proj }) => {
-        const out = flagElements({ pal, proj, rect, markers: flags, topBand });
+        const out = bandLabels({ rect, proj }).concat(flagElements({ pal, proj, rect, markers: flags, topBand }));
         const ends = [];
         for (const s of vis) {
           let i = Math.min(s.n, lowerBound(s.t, proj.xMax + 1e-6 * span, 0, s.n)) - 1;
@@ -166,7 +176,7 @@ export function LineChart(props) {
           for (let k = 1; k < sorted.length; k++) if (sorted[k].py - sorted[k - 1].py < 13) clash = true;
           if (!clash) {
             for (const e of ends) {
-              const text = endMode === 'value' ? vf.plain(e.v) : fitText(e.s.name, lblFont, 110);
+              const text = endMode === 'value' ? vf.short(e.v) : fitText(e.s.name, lblFont, 110);
               out.push(textEl(e.px + 9, e.py, text, {
                 fill: endMode === 'value' ? pal.text : pal.text2, fontSize: 11, fontWeight: 500,
                 fontFamily: endMode === 'value' ? pal.fontNum : pal.fontUi, align: 'left', verticalAlign: 'middle',
@@ -206,14 +216,16 @@ export function LineChart(props) {
           yAxis0.axisLabel.showMaxLabel = true;
         }
       }
+      const rightPad = 14 + (endMode !== 'none' ? Math.ceil(endWidth) + 6 : 0);
+      const yLabelW = log ? 30 : estimateYLabelWidth(pal, model.yMin, model.yMax, compact ? 4 : 5, { percent });
       return {
         grid: {
-          left: 4, right: 14 + (endMode !== 'none' ? Math.ceil(endWidth) + 6 : 0),
+          left: 4, right: rightPad,
           top: (unitText ? 20 : 8) + topBand + (rows ? 2 : 0), bottom: slider ? ZOOM_SLIDER_SPACE : 4, containLabel: true,
         },
-        xAxis: [{ type: 'time', min: 'dataMin', max: 'dataMax', splitNumber: compact ? 3 : 7, axisLabel: { formatter: timeTickFormatter(chart) } }, hiddenAxis()],
+        xAxis: [{ type: 'time', min: 'dataMin', max: 'dataMax', splitNumber: timeSplits(width - rightPad - 40), axisLabel: { formatter: timeTickFormatter(chart) } }, hiddenAxis()],
         yAxis: [yAxis0, hiddenAxis()],
-        dataZoom: zoom && !ctx.static ? zoomX(pal, compact) : undefined,
+        dataZoom: zoom && !ctx.static ? zoomX(pal, compact, { left: 12 + yLabelW, right: rightPad }) : undefined,
         tooltip: { trigger: 'axis', formatter: tooltipFormatter },
         graphic: unitGraphic(pal, unitText),
         series: [...lines, bandLayer, noteLayer].filter(Boolean),

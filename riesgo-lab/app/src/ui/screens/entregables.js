@@ -2,7 +2,7 @@
 // el informe metodológico y el paquete reproducible completo.
 
 import { html, useEffect, useMemo, useRef, useState } from '../../../vendor/htm-preact.js';
-import { DELIVERABLES, PYTHON_GUIDE } from '../../content/index.js';
+import { DELIVERABLES, PYTHON_GUIDE, plainText } from '../../content/index.js';
 import { FREQS, stepsLabel } from '../../engine/core/time.js';
 import { generationKey, navigate, setUi, useStore } from '../store.js';
 import { exportData, exportPackage, exportPython, exportReport, getPythonScript, getReport, pathsSource } from '../actions.js';
@@ -17,8 +17,15 @@ const WARN_VALUES = 5_000_000;
 const EXCEL_MAX_COLS = 16384;
 const EXCEL_MAX_ROWS = 1048576;
 
+/** Texto de un entregable (con su marcado, para <RichText>). */
 function deliverable(id, field) {
   return DELIVERABLES?.[id]?.[field] || '';
+}
+
+/** Lo mismo, sin marcado: para etiquetas y descripciones cortas. */
+function deliverablePlain(id, field) {
+  const t = deliverable(id, field);
+  return t ? plainText(t) : '';
 }
 
 async function runExport(fn, okText) {
@@ -43,17 +50,17 @@ function DataTab({ gen, busy }) {
   const longRows = s.nPaths * s.nSteps;
   const excelWideOk = s.nPaths + 2 <= EXCEL_MAX_COLS && s.nSteps + 1 <= EXCEL_MAX_ROWS && values <= 12_000_000;
   const options = [
-    { id: 'csv-long', title: 'CSV largo', what: deliverable('datos_largo', 'whatItIs') || 'Una fila por trayectoria y paso; una columna por variable.',
+    { id: 'csv-long', title: 'CSV largo', what: deliverablePlain('datos_largo', 'whatItIs') || 'Una fila por trayectoria y paso; una columna por variable.',
       meta: `${int(longRows)} filas × ${int(nVars + 3)} columnas`, ok: true,
       run: () => exportData({ format: 'csv', layout: 'long', international: intl }) },
-    { id: 'csv-wide', title: 'CSV ancho (un fichero por variable, en .zip)', what: deliverable('datos_ancho', 'whatItIs') || 'Un fichero por variable: una fila por paso y una columna por trayectoria.',
+    { id: 'csv-wide', title: 'CSV ancho (un fichero por variable, en .zip)', what: deliverablePlain('datos_ancho', 'whatItIs') || 'Un fichero por variable: una fila por paso y una columna por trayectoria.',
       meta: `${int(nVars)} ${nVars === 1 ? 'fichero' : 'ficheros'} de ${int(s.nSteps)} filas × ${int(s.nPaths + 2)} columnas`, ok: true,
       run: () => exportData({ format: 'csv', layout: 'wide', international: intl }) },
-    { id: 'xlsx', title: 'Excel (una hoja por variable)', what: deliverable('excel', 'whatItIs') || 'Un libro con una hoja por variable (filas = pasos, columnas = trayectorias) y hojas de resumen con los percentiles.',
+    { id: 'xlsx', title: 'Excel (una hoja por variable)', what: deliverablePlain('excel', 'whatItIs') || 'Un libro con una hoja por variable (filas = pasos, columnas = trayectorias) y hojas de resumen con los percentiles.',
       meta: `${int(nVars)} hojas de ${int(s.nSteps)} filas × ${int(s.nPaths + 2)} columnas`, ok: excelWideOk,
       why: s.nPaths + 2 > EXCEL_MAX_COLS ? `Excel admite ${int(EXCEL_MAX_COLS)} columnas y pides ${int(s.nPaths)} trayectorias.` : 'Demasiadas celdas para un libro de Excel manejable.',
       run: () => exportData({ format: 'xlsx' }) },
-    { id: 'json', title: 'JSON', what: deliverable('json', 'whatItIs') || 'Un único archivo estructurado, cómodo para leerlo desde otros programas.',
+    { id: 'json', title: 'JSON', what: deliverablePlain('json', 'whatItIs') || 'Un único archivo estructurado, cómodo para leerlo desde otros programas.',
       meta: `${int(values)} valores`, ok: values <= 12_000_000, why: 'Con tantos valores el JSON pesaría demasiado; usa el CSV.',
       run: () => exportData({ format: 'json' }) },
   ];
@@ -231,7 +238,7 @@ function ReportTab({ gen }) {
       sub="Qué se ha generado, con qué datos, qué decisiones se han tomado y con qué evidencia, y qué límites tiene."
       actions=${html`<${Button} small icon="download" variant="primary" onClick=${() => runExport(() => exportReport('html', { executiveSummary: summary }), 'Informe descargado.')}>Descargar HTML<//>
         <${Button} small icon="download" onClick=${() => runExport(() => exportReport('md', { executiveSummary: summary }), 'Informe descargado.')}>Markdown<//>`}>
-      <p class="prose">${deliverable('informe', 'whatItIs') || 'El informe se construye solo a partir de tu proyecto: cada decisión que has tomado en la aplicación, con la evidencia que la respalda, queda escrita. El HTML se puede abrir en cualquier navegador e imprimir a PDF.'}</p>
+      <${RichText} text=${deliverable('informe', 'whatItIs') || 'El informe se construye solo a partir de tu proyecto: cada decisión que has tomado en la aplicación, con la evidencia que la respalda, queda escrita. El HTML se puede abrir en cualquier navegador e imprimir a PDF.'} />
       ${claude === false ? null : html`<div class="row">
         ${writing ? html`<${Button} icon="stop" onClick=${() => ctl.current && ctl.current.abort()}>Parar<//><${Spinner} label="Claude está redactando el resumen…" />`
           : html`<${Button} variant="claude" icon="spark" onClick=${write}>${summary ? 'Volver a redactar el resumen ejecutivo' : 'Redactar el resumen ejecutivo con Claude'}<//>`}
@@ -239,15 +246,13 @@ function ReportTab({ gen }) {
       </div>`}
     <//>
     <${Card} title=${model.title} sub=${model.subtitle} flush>
-      <div class="py-wrap">
-        <nav class="py-nav" aria-label="Secciones del informe">
-          ${model.sections.map((s) => html`<button type="button" class="py-nav-item" aria-current=${s.id === cur.id ? 'true' : null} onClick=${() => setSid(s.id)}>
-            <span>${s.number ? `${s.number}. ` : ''}${s.title}</span></button>`)}
-        </nav>
-        <div class="py-main report-body">
-          <h2>${cur.number ? `${cur.number}. ` : ''}${cur.title}</h2>
-          ${cur.blocks.map((b, i) => html`<${ReportBlock} key=${`${cur.id}-${i}`} b=${b} />`)}
-        </div>
+      <div class="report-tabs">
+        <${Tabs} ariaLabel="Secciones del informe" value=${cur.id} onChange=${setSid}
+          tabs=${model.sections.map((s) => ({ id: s.id, label: s.title, step: s.number ? String(s.number) : null }))} />
+      </div>
+      <div class="report-body">
+        <h2>${cur.number ? `${cur.number}. ` : ''}${cur.title}</h2>
+        ${cur.blocks.map((b, i) => html`<${ReportBlock} key=${`${cur.id}-${i}`} b=${b} />`)}
       </div>
     <//>
     <${AiBox} id="ia-informe" title="Pregunta a Claude por el modelo"
@@ -274,7 +279,7 @@ function PackageTab({ gen, busy }) {
     sub="Un solo .zip con todo lo necesario para repetir, auditar o continuar el ejercicio."
     actions=${html`<${Button} variant="primary" icon="download" busy=${!!busy} onClick=${() => runExport(() => exportPackage({ includePaths: paths }), 'Paquete descargado.')}>Descargar el paquete (.zip)<//>`}>
     ${busy ? html`<${Progress} value=${busy.progress} label=${busy.label} />` : null}
-    <p class="prose">${deliverable('paquete', 'whatItIs') || 'Quien reciba este paquete puede comprobar de dónde sale cada cifra: los datos de entrada, las decisiones (en el informe), los parámetros (en la receta) y el código que genera las trayectorias.'}</p>
+    <${RichText} text=${deliverable('paquete', 'whatItIs') || 'Quien reciba este paquete puede comprobar de dónde sale cada cifra: los datos de entrada, las decisiones (en el informe), los parámetros (en la receta) y el código que genera las trayectorias.'} />
     <${DataTable} dense columns=${[{ key: '0', label: 'Archivo', render: (r) => html`<code>${r[0]}</code>` }, { key: '1', label: 'Qué es', render: (r) => r[1] }]} rows=${items} />
     <${Toggle} id="pkg-paths" checked=${paths && values <= 6_000_000} disabled=${values > 6_000_000} onChange=${setPaths} label="Incluir las trayectorias generadas (CSV largo)" />
   <//>`;

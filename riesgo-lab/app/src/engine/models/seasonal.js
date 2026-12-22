@@ -30,6 +30,7 @@
  *   seasonalAt(params, ms) → number                 s(τ) en un instante
  *   seasonalShapeAt(params, ms) → number            s̃(τ) en un instante
  *   normalizeSeasonality(seasonality, freq, t?) → { components, trend, interactHodDow, slots } | null
+ *   seasonalWarnings(params, requested?) → string[]  avisos que se deducen de los parámetros
  *
  * SeasonalParams (lo que se guarda)
  * ─────────────────────────────────
@@ -195,10 +196,7 @@ export function fitSeasonal(t, x, seasonality, { freq } = {}) {
   const hasWorkday = dowObserved.slice(0, 5).some(Boolean);
   const hasWeekend = dowObserved[5] || dowObserved[6];
   let interact = cfg.interactHodDow;
-  if (interact && !(hasWorkday && hasWeekend)) {
-    interact = false;
-    warnings.push('El histórico no tiene a la vez laborables y fines de semana: se usa un único perfil horario.');
-  }
+  if (interact && !(hasWorkday && hasWeekend)) interact = false;
   if (useHod) {
     const groups = interact ? 2 : 1;
     const cnt = new Float64Array(groups * slots);
@@ -217,10 +215,6 @@ export function fitSeasonal(t, x, seasonality, { freq } = {}) {
     if (missing.length) {
       throw fail('SEASONAL_COVERAGE', `No se puede estimar la estacionalidad mensual: el histórico no tiene datos de ${missing.join(', ')}. Hace falta al menos un año completo; aporta más datos o quita el componente mensual.`);
     }
-  }
-  if (useDow && dowObserved.some((o) => !o)) {
-    const miss = DOW_NAMES.filter((_, d) => !dowObserved[d]);
-    warnings.push(`El histórico no tiene datos de ${miss.join(', ')}: su efecto se toma como neutro (0).`);
   }
 
   // ── Columnas del diseño (ficticias respecto a una categoría base) ──
@@ -452,9 +446,7 @@ export function fitSeasonal(t, x, seasonality, { freq } = {}) {
   const fitted = evalSeasonal(params, t);
   const resid = new Float64Array(n);
   for (let i = 0; i < n; i++) resid[i] = x[i] - fitted[i];
-  if (cfg.trend) {
-    warnings.push('La tendencia lineal se prolonga indefinidamente en la simulación: úsala solo si tiene justificación económica y el horizonte es corto.');
-  }
+  warnings.push(...seasonalWarnings(params, cfg));
   return {
     params,
     fitted,
@@ -462,6 +454,26 @@ export function fitSeasonal(t, x, seasonality, { freq } = {}) {
     ols: { names, beta: Array.from(beta), stderr, nObs: n, nParams: k, rss, sigma2, r2, adjR2 },
     warnings,
   };
+}
+
+/**
+ * Avisos que se deducen de los parámetros estimados (así salen igual al estimar y al
+ * refiltrar un proyecto guardado). `requested` = la estacionalidad pedida.
+ */
+export function seasonalWarnings(sp, requested) {
+  const out = [];
+  if (!sp) return out;
+  if (requested && requested.interactHodDow && !sp.interactHodDow && sp.components.includes('hod')) {
+    out.push('El histórico no tiene a la vez laborables y fines de semana: se usa un único perfil horario.');
+  }
+  if (sp.dow && Array.isArray(sp.dowObserved) && sp.dowObserved.some((o) => !o)) {
+    const miss = DOW_NAMES.filter((_, d) => !sp.dowObserved[d]);
+    out.push(`El histórico no tiene datos de ${miss.join(', ')}: su efecto se toma como neutro (0).`);
+  }
+  if (sp.trend) {
+    out.push('La tendencia lineal se prolonga indefinidamente en la simulación: úsala solo si tiene justificación económica y el horizonte es corto.');
+  }
+  return out;
 }
 
 // ─────────────────────────────── evaluación ───────────────────────────────

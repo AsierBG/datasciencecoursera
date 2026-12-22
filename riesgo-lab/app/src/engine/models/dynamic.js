@@ -31,25 +31,30 @@
  *   normal:  ℓ_t = −½·(ln 2π + ln σ²_t + ε²_t/σ²_t)
  *   t:       ℓ_t = lnΓ((ν+1)/2) − lnΓ(ν/2) − ½·ln(π(ν−2)) − ½·ln σ²_t − (ν+1)/2·ln(1 + ε²_t/(σ²_t(ν−2)))
  *   saltos:  ℓ_t = ln Σ_{k=0…K} Pois(k; λ_J)·N(ε_t; k·μ_J, σ² + k·σ_J²)
- *            K = menor entero con P(N > K) < 1e-12 (`jumpTruncation`); la masa despreciada
- *            es < 1e-12 de la densidad.  La simulación usa la Poisson compuesta exacta.
+ *            K = (menor entero con P(N > K) < 1e-12) + 2 (`jumpTruncation`): la masa de
+ *            Poisson despreciada es < 1e-12 (con λ_J ≤ 0,5, K ≤ 13).  La simulación usa la
+ *            Poisson compuesta exacta.
  *   E|z| de EGARCH: √(2/π) con normal y empirical; 2√(ν−2)·Γ((ν+1)/2)/((ν−1)·√π·Γ(ν/2)) con t.
  *
  * Estimación
  * ──────────
  *   1. rw/ar1 + const + normal|empirical sin parámetros fijos: forma cerrada (OLS; σ² = RSS/m).
  *   2. Resto: máxima verosimilitud conjunta.  Los parámetros se optimizan en un espacio sin
- *      restricciones (log / logística / tanh) que garantiza ω > 0, α, β ≥ 0, α+β < 1,
- *      α+γ/2+β < 1, α+γ ≥ 0, 2,05 < ν < 200, 0,5 < λ < 0,9999, |φ| < 1; varios arranques
- *      (rejilla evaluada → BFGS desde los mejores) y pulido final de Newton en escala
- *      natural con gradiente y hessiana numéricos, de modo que el resultado no depende del
- *      camino del optimizador (JS y Python coinciden a ~1e-6 relativo).
+ *      restricciones (log / logística / tanh) que garantiza ω > 0, α, β ≥ 0, α+β ≤ 0,99999,
+ *      α+γ/2+β ≤ 0,99999, α+γ ≥ 0, 2,05 ≤ ν ≤ 200, 0,5 ≤ λ ≤ 0,9999, |φ| ≤ 0,99999 (LIMITS).
+ *      Varios arranques: se evalúa una rejilla de puntos de partida y se lanza BFGS
+ *      (core/optim.js) desde los tres mejores; con saltos o con más de 6.000 datos, los
+ *      tres se exploran 30 iteraciones y solo el mejor se lleva hasta el final.  Después,
+ *      pulido de Newton en escala natural con gradiente y hessiana numéricos, de modo que
+ *      el resultado no depende del camino del optimizador (JS y Python coinciden a ~1e-6
+ *      relativo).  Con saltos el gradiente es analítico.
  *   3. Cotas activas: si el óptimo se pega a una cota (α → 0, persistencia → 1, ν → 200,
  *      λ_J → cota…) y fijar el parámetro EN la cota no empeora la verosimilitud, se fija ahí,
  *      se reestima el resto y se avisa (`converged = false`, `onBound`, `message`).
  *   4. Errores estándar: inversa de la hessiana numérica de −ℓ en el óptimo (en escala
- *      natural, pasos proporcionales al error estándar de cada parámetro).  null para los
- *      parámetros fijos o en una cota, o si la hessiana no es definida positiva.
+ *      natural, pasos de 0,05 errores estándar).  null para los parámetros fijos o en una
+ *      cota, o si la hessiana no es definida positiva (entonces `converged = false`).  Con
+ *      'empirical' son los de la cuasi-verosimilitud gaussiana (no robustos).
  *   Saltos — degeneración de las mezclas: la verosimilitud no está acotada si σ → 0 (la
  *   "difusión" se pega a un dato) y los saltos no se identifican si σ_J → 0 o si hay un
  *   salto casi en cada paso.  Se acota σ ≥ σ_mín y σ_J ≥ σ_mín, con
@@ -58,7 +63,7 @@
  *
  * API pública
  * ───────────
- *   fitDynamic(u, spec, { fixedParams? }) → DynamicFit
+ *   fitDynamic(u, spec, { fixedParams?, withStderr = true }) → DynamicFit
  *       spec: { mean, vol, dist, jumps }.  fixedParams: objeto Params (parcial o completo).
  *       Los parámetros presentes y finitos quedan FIJOS; si están todos, no se optimiza:
  *       solo se filtra (mismo resultado, bit a bit, que el ajuste que los produjo).
@@ -67,7 +72,10 @@
  *       DynamicFit = { params, stderr, logLik, nObs, nParams, converged, message, warnings,
  *                      onBound: string[], estimator: 'mco'|'mv'|'cmv'|'filtro',
  *                      eps, sigma, z, jumpProb (Float64Array(m) | null), sigma2Next,
- *                      absZMean, truncation: K|null, bounds: {…}, optim: {…} }
+ *                      absZMean, truncation: K|null, bounds: {…},
+ *                      optim: { evaluations, iterations, newton, starts, gain } }
+ *       · withStderr: false omite la hessiana (stderr a null y sin comprobación del gradiente).
+ *       · optim.gain = mejora de ℓ que aún promete un paso de Newton, ½·gᵀ(−H)⁻¹g (≈ 0 en un máximo).
  *       · eps, sigma, z alineados con u[1…]. sigma = desviación condicional de ε_t (con
  *         saltos, la total: √(σ² + λ_J(μ_J² + σ_J²))).  z = ε/σ; con saltos, z = Φ⁻¹(F(ε_t))
  *         con F la función de distribución de la mezcla (residuo generalizado, N(0,1) si el
@@ -1086,7 +1094,7 @@ function observedInfo(M, P, idx, seHint) {
 // ─────────────────────────────── optimización ───────────────────────────────
 
 /** BFGS en θ desde P0 con las coordenadas y fijaciones dadas. */
-function optimiseFrom(M, coords, pins, P0, stats) {
+function optimiseFrom(M, coords, pins, P0, stats, maxIter) {
   const T = buildTransform(coords, pins);
   const P = Float64Array.from(P0);
   const W = Float64Array.from(P0);
@@ -1129,14 +1137,14 @@ function optimiseFrom(M, coords, pins, P0, stats) {
       if (!same) evalBoth(th);
       return cacheG.slice();
     };
-    res = bfgs(obj, th0, { gradTol: 1e-10, grad, maxIter: 400 });
+    res = bfgs(obj, th0, { gradTol: 1e-9, grad, maxIter: maxIter || 400 });
   } else {
     const obj = (th) => {
       T.toNat(th, W);
       if (!admissible(M, W)) return Infinity;
       return -logLikCore(M, W, null);
     };
-    res = bfgs(obj, th0, { gradTol: 1e-8, maxIter: 300 });
+    res = bfgs(obj, th0, { gradTol: 1e-8, maxIter: maxIter || 300 });
   }
   stats.evaluations += res.evaluations;
   stats.iterations += res.iterations;
@@ -1268,7 +1276,7 @@ export function fitDynamic(u, spec, opts = {}) {
       if (known[i] && !Number.isFinite(P[i])) throw fail('PARAMS', `El valor fijado para ${LABELS[i]} no es un número.`);
     }
     const closedForm = M.volCode === 0 && !M.isT && !M.jumps && idxAll.every((i) => free[i]) &&
-      Math.abs(prelim.phi) < LIMITS.phiMax;
+      (!M.ar || Math.abs(prelim.phi) < LIMITS.phiMax);
     if (closedForm) {
       estimator = spec.dist === 'empirical' ? 'cmv' : 'mco';
       P[C] = prelim.c;
@@ -1286,13 +1294,20 @@ export function fitDynamic(u, spec, opts = {}) {
       }
       let pins = coords.map(() => NaN);
       const nStarts = Math.min(cands.length, 3);
+      // Con saltos o con series largas (> 6.000 datos) cada evaluación es cara: los
+      // arranques se exploran 30 iteraciones y solo el mejor se lleva hasta el final.
+      const explore = M.jumps || M.n > 6000 ? 30 : 0;
       let best = null;
       for (let s = 0; s < nStarts; s++) {
-        const r = optimiseFrom(M, coords, pins, cands[s].Q, stats);
+        const r = optimiseFrom(M, coords, pins, cands[s].Q, stats, explore);
         stats.starts++;
         if (Number.isFinite(r.ll) && (!best || r.ll > best.ll)) best = r;
       }
       if (!best) throw fail('NO_CONVERGENCE', 'La estimación no ha podido arrancar con estos datos. Prueba un modelo más sencillo.');
+      if (explore) {
+        const r = optimiseFrom(M, coords, pins, best.P, stats, 0);
+        if (Number.isFinite(r.ll) && r.ll >= best.ll) best = r;
+      }
       P.set(best.P);
       let ll = best.ll;
       // Cotas activas: si fijar la coordenada EN la cota no empeora ℓ, se fija y se reestima el resto.
@@ -1363,9 +1378,10 @@ export function fitDynamic(u, spec, opts = {}) {
   const atBound = new Uint8Array(NP);
   for (const bd of active) for (const i of bd.owners) atBound[i] = 1;
   const idxSe = idxAll.filter((i) => free[i] && !atBound[i]);
-  const info = observedInfo(M, P, idxSe, null);
+  const withStderr = opts.withStderr !== false;
+  const info = withStderr ? observedInfo(M, P, idxSe, null) : { ok: true, skipped: true, gain: NaN, se: [] };
   const seFlat = new Array(NP).fill(null);
-  if (info.ok) idxSe.forEach((i, a) => { seFlat[i] = Number.isFinite(info.se[a]) ? info.se[a] : null; });
+  if (info.ok && !info.skipped) idxSe.forEach((i, a) => { seFlat[i] = Number.isFinite(info.se[a]) ? info.se[a] : null; });
   const stderr = {
     c: seFlat[C], phi: seFlat[PHI], sigma: seFlat[SIGMA], omega: seFlat[OMEGA], alpha: seFlat[ALPHA],
     beta: seFlat[BETA], gamma: seFlat[GAMMA], lambda: seFlat[LAMBDA], nu: seFlat[NU],
@@ -1412,6 +1428,6 @@ export function fitDynamic(u, spec, opts = {}) {
     bounds: M.jumps
       ? { sigmaMin: M.sigmaMin, jumpSigmaMin: M.sigmaMin, jumpLambdaMin: LIMITS.jumpLambdaMin, jumpLambdaMax: LIMITS.jumpLambdaMax }
       : null,
-    optim: stats,
+    optim: { ...stats, gain: info.ok && Number.isFinite(info.gain) ? info.gain : null },
   };
 }

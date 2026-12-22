@@ -11,7 +11,10 @@ import { createServer } from 'node:http';
 import { readFile, stat, mkdir } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { createRequire } from 'node:module';
+
+// Playwright está instalado de forma global: se carga con require (la resolución ESM no lo encuentra).
+const { chromium } = createRequire(import.meta.url)('playwright');
 
 const root = resolve(fileURLToPath(new URL('../../app/', import.meta.url)));
 const tmp = resolve(fileURLToPath(new URL('../.tmp/', import.meta.url)));

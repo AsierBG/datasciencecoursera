@@ -191,7 +191,7 @@ export function blankProject(name, description = '') {
     schema: SCHEMA, id: newId('p'), name: name || 'Proyecto sin nombre', description, createdAt: now, updatedAt: now,
     settings: { freq: null, nSteps: 90, nPaths: 1000, seed: 20260101, start: { mode: 'afterHistory', date: null } },
     variables: [],
-    dependence: { mode: 'gaussian', method: 'pearson', order: [], matrix: [], manual: false, nu: 8, blockLength: 1, estimated: null },
+    dependence: { mode: 'gaussian', method: 'kendall', order: [], matrix: [], manual: false, nu: 8, blockLength: 1, estimated: null },
     decisions: [],
   };
 }

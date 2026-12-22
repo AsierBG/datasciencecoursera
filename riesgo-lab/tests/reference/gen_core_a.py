@@ -318,6 +318,38 @@ def dec_log_binom(x, n, p):
     return float(v)
 
 
+# ═════════════════════════ t de Student: referencias bien condicionadas ═════════════════════════
+
+def t_cdf_ref(x, nu):
+    if x == 0:
+        return 0.5
+    t2 = x * x
+    if t2 <= nu:
+        tail2 = float(sc.betaincc(0.5, nu / 2, t2 / (nu + t2)))
+    else:
+        tail2 = float(sc.betainc(nu / 2, 0.5, nu / (nu + t2)))
+    return 0.5 * tail2 if x < 0 else 1 - 0.5 * tail2
+
+def t_inv_ref(p, nu):
+    if p == 0.5:
+        return 0.0
+    lower = p < 0.5
+    two = 2 * p if lower else 2 * (1 - p)
+    cen = 1 - 2 * p if lower else 2 * (p - 0.5)
+    if cen < 0.5:
+        y = float(sc.betaincinv(0.5, nu / 2, cen))
+    else:
+        y = float(sc.betainccinv(0.5, nu / 2, two))
+    if y < 0.5:
+        t = math.sqrt(nu * y / (1 - y))
+    else:
+        x = float(sc.betaincinv(nu / 2, 0.5, two))
+        if x < 1e-290:
+            return None     # la raíz en x subdesborda: ver tInvFar
+        t = math.sqrt(nu * (1 - x) / x)
+    return -t if lower else t
+
+
 # ═════════════════════════════════ funciones especiales ═════════════════════════════════
 
 def gen_special():
@@ -374,8 +406,15 @@ def gen_special():
 
     xs = np.concatenate([10.0 ** np.linspace(-8, 8, 65), np.linspace(0.05, 12, 120),
                          [-0.5, -1.5, -2.5, -0.1, -0.9, -3.3, -10.2, -100.5, 1.0, 2.0, 1.4616321449683623, 10, 9.999, 1e15,
-                          -1e-10, -1e-5, -1 + 1e-9, -2 - 1e-9, -1e5 - 0.25]])
+                          -1e-5, -1e5 - 0.25]])
     S["digamma"] = rows(xs, sc.psi(xs))
+    # junto a los polos scipy.psi pierde dígitos (reduce mal el argumento): referencia por la
+    # recurrencia ψ(x) = ψ(x+n) − Σ_{k<n} 1/(x+k), que solo evalúa ψ en argumentos positivos
+    near_pole = []
+    for x in [-1e-10, -1e-300, -1 + 1e-9, -1 - 1e-9, -2 - 1e-9, -3 + 1e-12, -0.25, -7.75]:
+        n = int(math.floor(-x)) + 1
+        near_pole.append([x, float(sc.psi(x + n)) - sum(1.0 / (x + k) for k in range(n))])
+    S["digammaNearPole"] = near_pole
     S["trigamma"] = rows(xs, sc.polygamma(1, xs))
     ab = [0.1, 0.5, 1, 2.5, 7.9, 8, 30, 1e3, 1e5, 1e8]
     A, B = np.meshgrid(ab, ab)
@@ -478,35 +517,6 @@ def gen_special():
     # eligiendo siempre la forma bien condicionada.  scipy.special.stdtr y stdtrit se guardan
     # aparte solo como información: fallan cerca de la mediana (stdtrit(4, 0.499999) tiene un
     # error relativo de 4e-5) y en colas extremas.
-    def t_cdf_ref(x, nu):
-        if x == 0:
-            return 0.5
-        t2 = x * x
-        if t2 <= nu:
-            tail2 = float(sc.betaincc(0.5, nu / 2, t2 / (nu + t2)))
-        else:
-            tail2 = float(sc.betainc(nu / 2, 0.5, nu / (nu + t2)))
-        return 0.5 * tail2 if x < 0 else 1 - 0.5 * tail2
-
-    def t_inv_ref(p, nu):
-        if p == 0.5:
-            return 0.0
-        lower = p < 0.5
-        two = 2 * p if lower else 2 * (1 - p)
-        cen = 1 - 2 * p if lower else 2 * (p - 0.5)
-        if cen < 0.5:
-            y = float(sc.betaincinv(0.5, nu / 2, cen))
-        else:
-            y = float(sc.betainccinv(0.5, nu / 2, two))
-        if y < 0.5:
-            t = math.sqrt(nu * y / (1 - y))
-        else:
-            x = float(sc.betaincinv(nu / 2, 0.5, two))
-            if x < 1e-290:
-                return None     # la raíz en x subdesborda: ver tInvFar
-            t = math.sqrt(nu * (1 - x) / x)
-        return -t if lower else t
-
     nus = [0.5, 1, 2, 2.01, 2.5, 3, 4, 5, 7.3, 10, 30, 100, 1e3, 1e5, 1e7]
     tx = [1e-8, 1e-3, 0.1, 0.5, 1, 2, 3, 5, 10, 30, 100, 1e3, 1e5, 1e10]
     tx = [-v for v in tx] + [0.0] + tx
@@ -777,19 +787,341 @@ def gen_optim():
     return O
 
 
+# ═════════════════════════════════ distribuciones ═════════════════════════════════
+
+PGRID = [1e-12, 1e-8, 1e-5, 1e-3, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999, 1 - 1e-5, 1 - 1e-8, 1 - 1e-12]
+QGRID = [1e-10, 1e-6, 1e-3, 0.01, 0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95, 0.99, 0.999, 1 - 1e-6, 1 - 1e-10]
+
+
+class TRef:
+    """t de Student (loc, scale) con cdf/ppf por la beta incompleta bien condicionada."""
+
+    def __init__(self, nu, loc=0.0, scale=1.0):
+        self.nu, self.loc, self.scale = nu, loc, scale
+        self.d = st.t(nu, loc=loc, scale=scale)
+
+    def pdf(self, x):
+        return self.d.pdf(x)
+
+    def logpdf(self, x):
+        return self.d.logpdf(x)
+
+    def cdf(self, x):
+        return np.array([t_cdf_ref((float(v) - self.loc) / self.scale, self.nu) for v in np.atleast_1d(x)])
+
+    def ppf(self, p):
+        return np.array([self.loc + self.scale * t_inv_ref(float(v), self.nu) for v in np.atleast_1d(p)])
+
+    def mean(self):
+        return float(self.d.mean())
+
+    def var(self):
+        return float(self.d.var())
+
+
+class FRef:
+    """F de Fisher con cdf/ppf por la beta incompleta de Boost en la forma bien condicionada.
+
+    scipy.stats.f.cdf (fdtr) pierde hasta 5e-10 absoluto en la cola superior de F(1, 1).
+    """
+
+    def __init__(self, d1, d2):
+        self.d1, self.d2 = d1, d2
+        self.d = st.f(d1, d2)
+
+    def pdf(self, x):
+        return self.d.pdf(x)
+
+    def logpdf(self, x):
+        return self.d.logpdf(x)
+
+    def _cdf1(self, x):
+        d1, d2 = self.d1, self.d2
+        if x <= 0:
+            return 0.0
+        den = d2 + d1 * x
+        if d1 * x <= d2:
+            return float(sc.betainc(d1 / 2, d2 / 2, d1 * x / den))
+        return 1.0 - float(sc.betainc(d2 / 2, d1 / 2, d2 / den))
+
+    def cdf(self, x):
+        return np.array([self._cdf1(float(v)) for v in np.atleast_1d(x)])
+
+    def _ppf1(self, p):
+        d1, d2 = self.d1, self.d2
+        w = float(sc.betaincinv(d1 / 2, d2 / 2, p))
+        if w <= 0.5:
+            return d2 * w / (d1 * (1 - w))
+        v = float(sc.betainccinv(d2 / 2, d1 / 2, p))    # v = 1 − w
+        return d2 * (1 - v) / (d1 * v)
+
+    def ppf(self, p):
+        return np.array([self._ppf1(float(v)) for v in np.atleast_1d(p)])
+
+    def mean(self):
+        return float(self.d.mean())
+
+    def var(self):
+        return float(self.d.var())
+
+
+def dist_case(spec, d, discrete=False, extra_x=()):
+    """Evalúa pdf/logpdf/cdf en una rejilla que incluye colas y ppf en QGRID."""
+    if discrete:
+        ks = set(int(v) for v in d.ppf([1e-9, 1e-4, 0.01, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99, 1 - 1e-6, 1 - 1e-10]))
+        ks |= {0, 1, 2, 3}
+        xs = np.array(sorted(ks) + list(extra_x), dtype=float)
+        pdf = d.pmf(xs)
+        logpdf = d.logpmf(xs)
+    else:
+        xs = np.array(list(np.asarray(d.ppf(PGRID), dtype=float)) + list(extra_x), dtype=float)
+        xs = xs[np.isfinite(xs)]
+        pdf = d.pdf(xs)
+        logpdf = d.logpdf(xs)
+    cdf = d.cdf(xs)
+    ppf = d.ppf(QGRID)
+    return {"spec": spec, "discrete": discrete, "x": xs, "pdf": pdf, "logpdf": logpdf, "cdf": cdf,
+            "p": QGRID, "ppf": ppf, "mean": float(d.mean()), "var": float(d.var())}
+
+
+def pois_ref(lam, ks):
+    """pmf y logpmf de Poisson con el árbitro decimal (scipy pierde precisión con λ grande)."""
+    lp = [dec_log_pois(k, lam) for k in ks]
+    return [float(v.exp()) for v in lp], [float(v) for v in lp]
+
+
+def mle_polish(nll, x0, bounds=None):
+    best = np.asarray(x0, float)
+    fbest = nll(best)
+    for _ in range(3):
+        r = so.minimize(nll, best, method="Nelder-Mead", bounds=bounds,
+                        options={"xatol": 1e-11, "fatol": 1e-12, "maxiter": 3000, "maxfev": 3000, "adaptive": True})
+        if r.fun < fbest:
+            best, fbest = r.x, r.fun
+        r = so.minimize(nll, best, method="L-BFGS-B", bounds=bounds, options={"ftol": 1e-15, "gtol": 1e-11, "maxiter": 5000})
+        if r.fun < fbest:
+            best, fbest = r.x, r.fun
+    return best, fbest
+
+
+def fit_entry(name, x, params, frozen, scipy_raw=None, n_params=None, raw_frozen=None):
+    ll = float(np.sum(frozen.logpdf(x)))
+    k = n_params
+    n = len(x)
+    ks = st.kstest(x, frozen.cdf)
+    return {"name": name, "x": x, "params": params, "scipy_raw": scipy_raw, "logLik": ll, "nParams": k,
+            "logLik_scipy_fit": None if raw_frozen is None else float(np.sum(raw_frozen.logpdf(x))),
+            "aic": 2 * k - 2 * ll, "bic": k * math.log(n) - 2 * ll,
+            "ks": {"stat": float(ks.statistic), "pValue": float(ks.pvalue),
+                   "pValueAsymp": float(sc.kolmogorov(math.sqrt(n) * ks.statistic))}}
+
+
+def gen_dist():
+    D = {}
+    cases = []
+
+    for mu, sg in [(0.0, 1.0), (-3.5, 0.2), (1e6, 1e3)]:
+        cases.append(dist_case({"dist": "normal", "params": {"mu": mu, "sigma": sg}}, st.norm(mu, sg)))
+    for mu, sg in [(0.0, 1.0), (2.5, 0.3), (-1.0, 1.5)]:
+        cases.append(dist_case({"dist": "lognormal", "params": {"mu": mu, "sigma": sg}}, st.lognorm(sg, scale=math.exp(mu)),
+                               extra_x=[0.0, -1.0]))
+    for nu, loc, sc_ in [(1.0, 0.0, 1.0), (2.5, 0.0, 1.0), (5.0, 1.0, 2.0), (30.0, -2.0, 0.5), (300.0, 0.0, 1.0)]:
+        cases.append(dist_case({"dist": "t", "params": {"nu": nu, "loc": loc, "scale": sc_}}, TRef(nu, loc, sc_)))
+    for nu in [2.1, 3.0, 5.0, 12.0, 100.0]:
+        cases.append(dist_case({"dist": "stdT", "params": {"nu": nu}}, TRef(nu, 0.0, math.sqrt((nu - 2) / nu))))
+    for a, b in [(-1.0, 3.0), (0.0, 1e-3)]:
+        cases.append(dist_case({"dist": "uniform", "params": {"a": a, "b": b}}, st.uniform(a, b - a),
+                               extra_x=[a - 1, b + 1, a, b]))
+    for a, c, b in [(0.0, 0.3, 1.0), (-5.0, -5.0, 10.0), (2.0, 9.0, 9.0), (10.0, 12.0, 20.0)]:
+        cases.append(dist_case({"dist": "triangular", "params": {"a": a, "c": c, "b": b}},
+                               st.triang((c - a) / (b - a), loc=a, scale=b - a), extra_x=[a - 1, b + 1]))
+    for a, m, b, lam in [(0.0, 3.0, 10.0, 4.0), (0.0, 0.0, 1.0, 4.0), (100.0, 180.0, 200.0, 2.0)]:
+        al = 1 + lam * (m - a) / (b - a)
+        be = 1 + lam * (b - m) / (b - a)
+        cases.append(dist_case({"dist": "pert", "params": {"a": a, "m": m, "b": b, "lambda": lam}},
+                               st.beta(al, be, loc=a, scale=b - a), extra_x=[a - 1, b + 1]))
+    for a, b, lo, hi in [(2.0, 5.0, 0.0, 1.0), (0.5, 0.5, 0.0, 1.0), (1.0, 3.0, 0.0, 1.0), (0.3, 4.0, 0.0, 1.0),
+                         (50.0, 60.0, -1.0, 4.0), (1000.0, 2000.0, 0.0, 1.0)]:
+        cases.append(dist_case({"dist": "beta", "params": {"a": a, "b": b, "lo": lo, "hi": hi}},
+                               st.beta(a, b, loc=lo, scale=hi - lo), extra_x=[lo - 1, hi + 1]))
+    for k, th in [(0.5, 2.0), (1.0, 1.0), (3.7, 0.25), (200.0, 0.1)]:
+        cases.append(dist_case({"dist": "gamma", "params": {"k": k, "theta": th}}, st.gamma(k, scale=th), extra_x=[-1.0]))
+    for k, lam in [(0.8, 2.0), (1.0, 1.0), (2.2, 7.0), (10.0, 0.5)]:
+        cases.append(dist_case({"dist": "weibull", "params": {"k": k, "lambda": lam}}, st.weibull_min(k, scale=lam),
+                               extra_x=[-1.0]))
+    for rate in [0.2, 3.0]:
+        cases.append(dist_case({"dist": "exponential", "params": {"rate": rate}}, st.expon(scale=1 / rate), extra_x=[-1.0, 0.0]))
+    for k in [1.0, 4.5, 100.0]:
+        cases.append(dist_case({"dist": "chi2", "params": {"k": k}}, st.chi2(k), extra_x=[-1.0]))
+    for d1, d2 in [(1.0, 1.0), (3.0, 10.0), (2.0, 5.0), (12.5, 40.0)]:
+        c = dist_case({"dist": "f", "params": {"d1": d1, "d2": d2}}, FRef(d1, d2), extra_x=[-1.0])
+        if d2 <= 2:
+            c["mean"] = float("inf")
+        if d2 <= 4:
+            c["var"] = float("inf") if d2 > 2 else float("nan")
+        cases.append(c)
+    for lam in [0.05, 0.3, 4.0, 25.0, 800.0]:
+        c = dist_case({"dist": "poisson", "params": {"lambda": lam}}, st.poisson(lam), discrete=True, extra_x=[-1.0, 2.5])
+        ks = [k for k in c["x"] if k >= 0 and k == int(k)]
+        pm, lp = pois_ref(lam, ks)
+        idx = [i for i, k in enumerate(c["x"]) if k >= 0 and k == int(k)]
+        pdf = np.array(c["pdf"], dtype=float)
+        logpdf = np.array(c["logpdf"], dtype=float)
+        for j, i in enumerate(idx):
+            pdf[i] = pm[j]
+            logpdf[i] = lp[j]
+        c["pdf"], c["logpdf"] = pdf, logpdf
+        cases.append(c)
+    for pr in [0.3, 0.85]:
+        c = dist_case({"dist": "bernoulli", "params": {"p": pr}}, st.bernoulli(pr), discrete=True, extra_x=[-1.0, 0.5, 2.0])
+        # convenio propio: quantile(0) = 0 (scipy devuelve −1)
+        cases.append(c)
+    D["cases"] = cases
+
+    # ── empírica: numpy.quantile por defecto ──
+    rng = np.random.default_rng(99)
+    emp = []
+    for sample in [rng.normal(size=37).round(2), np.array([3.0, 1.0]), np.array([5.0]),
+                   np.array([1.0, 1.0, 2.0, 2.0, 2.0, 7.5, 9.0]), rng.standard_t(3, size=500)]:
+        s = np.sort(sample)
+        ps = np.concatenate([[0, 1, 0.5, 1e-9, 1 - 1e-9], np.linspace(0.013, 0.987, 41), rng.random(60)])
+        if len(s) > 1:
+            m1 = float(np.mean((s[:-1] + s[1:]) / 2))
+            m2 = float(np.mean((s[:-1] ** 2 + s[:-1] * s[1:] + s[1:] ** 2) / 3))
+        else:
+            m1, m2 = float(s[0]), float(s[0] ** 2)
+        emp.append({"sample": sample, "p": ps, "q": np.quantile(sample, ps), "mean": m1, "var": m2 - m1 * m1})
+    D["empirical"] = emp
+
+    # ── ajustes por máxima verosimilitud ──
+    fits = []
+    rng = np.random.default_rng(20261222)
+
+    x = rng.normal(1.5, 2.2, size=800)
+    mu, sg = st.norm.fit(x)
+    fits.append(fit_entry("normal", x, {"mu": mu, "sigma": sg}, st.norm(mu, sg), n_params=2))
+
+    x = rng.lognormal(3.1, 0.45, size=700)
+    s_, _, scale_ = st.lognorm.fit(x, floc=0)
+    fits.append(fit_entry("lognormal", x, {"mu": math.log(scale_), "sigma": s_}, st.lognorm(s_, scale=scale_), n_params=2))
+
+    for (nu0, loc0, sc0, n) in [(4.0, 0.001, 0.02, 1500), (8.0, 10.0, 3.0, 600), (2.5, -50.0, 12.0, 900)]:
+        x = st.t.rvs(nu0, loc=loc0, scale=sc0, size=n, random_state=rng)
+        raw = st.t.fit(x)
+        m_, s_ = np.median(x), np.std(x)
+
+        def nll(v):
+            nu, loc, scale = v
+            if nu <= 0 or scale <= 0:
+                return 1e300
+            return -float(np.sum(st.t.logpdf((x - m_) / s_, nu, loc=loc, scale=scale)))
+        v, _ = mle_polish(nll, [raw[0], (raw[1] - m_) / s_, raw[2] / s_])
+        pars = {"nu": v[0], "loc": m_ + s_ * v[1], "scale": s_ * v[2]}
+        fits.append(fit_entry("t", x, pars, st.t(pars["nu"], loc=pars["loc"], scale=pars["scale"]),
+                              scipy_raw={"nu": raw[0], "loc": raw[1], "scale": raw[2]}, n_params=3,
+                              raw_frozen=st.t(raw[0], loc=raw[1], scale=raw[2])))
+
+    for (k0, th0, n) in [(2.5, 1.7, 600), (0.6, 40.0, 500), (60.0, 0.02, 400)]:
+        x = st.gamma.rvs(k0, scale=th0, size=n, random_state=rng)
+        raw = st.gamma.fit(x, floc=0)
+        sstat = math.log(np.mean(x)) - np.mean(np.log(x))
+        k = so.brentq(lambda kk: math.log(kk) - sc.psi(kk) - sstat, 1e-6, 1e9, xtol=1e-15, rtol=1e-15)
+        pars = {"k": k, "theta": float(np.mean(x) / k)}
+        fits.append(fit_entry("gamma", x, pars, st.gamma(pars["k"], scale=pars["theta"]),
+                              scipy_raw={"k": raw[0], "theta": raw[2]}, n_params=2,
+                              raw_frozen=st.gamma(raw[0], scale=raw[2])))
+
+    for (k0, lam0, n) in [(1.8, 6.5, 600), (0.7, 0.01, 500), (12.0, 300.0, 400)]:
+        x = st.weibull_min.rvs(k0, scale=lam0, size=n, random_state=rng)
+        raw = st.weibull_min.fit(x, floc=0)
+        lx = np.log(x)
+
+        def g(kk):
+            e = np.exp(kk * (lx - lx.max()))
+            return float(np.sum(e * lx) / np.sum(e) - 1 / kk - np.mean(lx))
+        k = so.brentq(g, 1e-3, 1e4, xtol=1e-15, rtol=1e-15)
+        lam = float(math.exp(lx.max()) * np.mean(np.exp(k * (lx - lx.max()))) ** (1 / k))
+        pars = {"k": k, "lambda": lam}
+        fits.append(fit_entry("weibull", x, pars, st.weibull_min(k, scale=lam),
+                              scipy_raw={"k": raw[0], "lambda": raw[2]}, n_params=2,
+                              raw_frozen=st.weibull_min(raw[0], scale=raw[2])))
+
+    x = rng.exponential(1 / 0.35, size=500)
+    _, scale_ = st.expon.fit(x, floc=0)
+    fits.append(fit_entry("exponential", x, {"rate": 1 / scale_}, st.expon(scale=scale_), n_params=1))
+
+    x = rng.uniform(-2.0, 5.5, size=400)
+    loc_, scale_ = st.uniform.fit(x)
+    fits.append(fit_entry("uniform", x, {"a": loc_, "b": loc_ + scale_}, st.uniform(loc_, scale_), n_params=2))
+
+    for (a0, b0, lo0, hi0, n) in [(2.0, 5.0, 0.0, 1.0, 700), (0.8, 0.6, 10.0, 30.0, 500)]:
+        x = lo0 + (hi0 - lo0) * rng.beta(a0, b0, size=n)
+        pad = 0.01 * (x.max() - x.min())
+        lo, hi = x.min() - pad, x.max() + pad
+        raw = st.beta.fit(x, floc=lo, fscale=hi - lo)
+        z = (x - lo) / (hi - lo)
+
+        def nll(v):
+            if v[0] <= 0 or v[1] <= 0:
+                return 1e300
+            return -float(np.sum(st.beta.logpdf(z, v[0], v[1])))
+        v, _ = mle_polish(nll, [raw[0], raw[1]], bounds=[(1e-6, None), (1e-6, None)])
+        pars = {"a": v[0], "b": v[1], "lo": lo, "hi": hi}
+        fits.append(fit_entry("beta", x, pars, st.beta(v[0], v[1], loc=lo, scale=hi - lo),
+                              scipy_raw={"a": raw[0], "b": raw[1]}, n_params=4,
+                              raw_frozen=st.beta(raw[0], raw[1], loc=lo, scale=hi - lo)))
+
+    for (a0, c0, b0, n) in [(0.0, 3.0, 10.0, 600), (-4.0, 2.5, 3.0, 400)]:
+        x = st.triang.rvs((c0 - a0) / (b0 - a0), loc=a0, scale=b0 - a0, size=n, random_state=rng)
+        raw = st.triang.fit(x)
+        ll_raw = float(np.sum(st.triang.logpdf(x, *raw)))
+        mn, mx = x.min(), x.max()
+        rg = mx - mn
+
+        def nll(v):
+            a = mn - rg * math.exp(v[0])
+            b = mx + rg * math.exp(v[1])
+            c = a + (b - a) / (1 + math.exp(-v[2]))
+            return -float(np.sum(st.triang.logpdf(x, (c - a) / (b - a), loc=a, scale=b - a)))
+        best, fbest = None, float("inf")
+        for q in [0.1, 0.3, 0.5, 0.7, 0.9]:
+            cq = np.quantile(x, q)
+            pad = 1 / math.sqrt(n)
+            a_, b_ = mn - rg * pad, mx + rg * pad
+            v0 = [math.log(pad), math.log(pad), math.log((cq - a_) / (b_ - cq))]
+            for _ in range(3):
+                r = so.minimize(nll, v0, method="Nelder-Mead",
+                                options={"xatol": 1e-10, "fatol": 1e-11, "maxiter": 2000, "maxfev": 2000})
+                v0 = r.x
+            if r.fun < fbest:
+                best, fbest = r.x, r.fun
+        a = mn - rg * math.exp(best[0])
+        b = mx + rg * math.exp(best[1])
+        c = a + (b - a) / (1 + math.exp(-best[2]))
+        pars = {"a": a, "c": c, "b": b}
+        e = fit_entry("triangular", x, pars, st.triang((c - a) / (b - a), loc=a, scale=b - a),
+                      scipy_raw={"c": raw[0], "loc": raw[1], "scale": raw[2]}, n_params=3)
+        e["logLik_scipy_fit"] = ll_raw
+        fits.append(e)
+    D["fits"] = fits
+    return D
+
+
 def main():
-    out = {
-        "meta": {"scipy": scipy.__version__, "numpy": np.__version__},
-        "special": gen_special(),
-        "optim": gen_optim(),
-    }
-    try:
-        out["dist"] = gen_dist()
-    except NameError:
-        pass
+    """Sin argumentos regenera todo; con argumentos (special, optim, dist) solo esas secciones."""
+    import sys
+    sections = {"special": gen_special, "optim": gen_optim, "dist": gen_dist}
+    wanted = [a for a in sys.argv[1:] if a in sections] or list(sections)
+    out = {}
+    if len(wanted) < len(sections) and os.path.exists(OUT):
+        with open(OUT) as fh:
+            out = json.load(fh)
+    out["meta"] = {"scipy": scipy.__version__, "numpy": np.__version__}
+    for name in wanted:
+        out[name] = clean(sections[name]())
     with open(OUT, "w") as fh:
         json.dump(clean(out), fh)
-    print("escrito", OUT, os.path.getsize(OUT), "bytes")
+    print("escrito", OUT, os.path.getsize(OUT), "bytes; secciones:", ", ".join(wanted))
 
 
 if __name__ == "__main__":

@@ -272,6 +272,7 @@ function decideNumberFormat(evidences, hintDelimiter) {
   const fallback = hintDelimiter === ',' ? '.' : ',';
   let decimal;
   let ambiguous = false;
+  let ambChar = null;
   if (strongComma + strongPoint > 0) {
     decimal = strongComma === strongPoint ? fallback : (strongComma > strongPoint ? ',' : '.');
   } else if (anyAmb) {
@@ -287,8 +288,10 @@ function decideNumberFormat(evidences, hintDelimiter) {
       let w = 1;
       if (e.intLong > 0) { dec = ch; w = 2; } // hay enteros de 4+ cifras sin separador: no se usan miles
       else if (e.intShort > 0) dec = other; // mezcla de "950" y "1.234": son miles
+      else if (ch === '.' && hintDelimiter === ';') dec = other; // CSV con «;» (configuración con coma decimal): el punto es de miles
       else dec = ch; // todas las celdas con tres cifras detrás: decimales
       if (dec === ',') voteComma += w; else votePoint += w;
+      ambChar = ch;
     }
     decimal = voteComma === votePoint ? fallback : (voteComma > votePoint ? ',' : '.');
     ambiguous = true;
@@ -298,7 +301,7 @@ function decideNumberFormat(evidences, hintDelimiter) {
   const mixed = strongComma > 0 && strongPoint > 0 && Math.min(strongComma, strongPoint) > 0.02 * (strongComma + strongPoint);
   let thousands = decimal === ',' ? '.' : ',';
   if (mixed) thousands = '';
-  return { decimal, thousands, ambiguous, mixed, spaces: spaces > 0 };
+  return { decimal, thousands, ambiguous, ambChar, mixed, spaces: spaces > 0 };
 }
 
 /**
@@ -519,7 +522,7 @@ function matchFamily(s) {
       const okM = !Number.isNaN(fromDMY(m, true));
       return okD || okM ? FAM.dmy : null;
     }
-    if (s.length === 4) return RE_Y.test(s) && +s >= 1900 && +s <= 2100 ? FAM.y : null;
+    if (s.length === 4 && RE_Y.test(s)) return +s >= 1900 && +s <= 2100 ? FAM.y : null;
     if ((m = RE_COMPACT.exec(s))) return Number.isNaN(fromCompact(m)) || +m[1] < 1900 || +m[1] > 2100 ? null : FAM.compact;
     if ((m = RE_MY.exec(s))) return Number.isNaN(makeDate(+m[3], +m[1], 1)) ? null : (m[2] === '.' ? FAM.myDot : FAM.my);
     if ((m = RE_YM.exec(s))) return Number.isNaN(makeDate(+m[1], +m[3], 1)) ? null : (m[2] === '.' ? FAM.ymDot : FAM.ym);
@@ -731,7 +734,7 @@ const HEADER_QUARTER = /^(cuarto|cuartos|cuarto de hora|cuarto horario|cuartohor
 const HEADER_YEAR = /^(ano|anio|year|any|ejercicio)$/;
 const HEADER_MONTH = /^(mes|month|mm)$/;
 const HEADER_DAY = /^(dia|day|dd)$/;
-const HEADER_AUX = /^(ano|anio|year|mes|month|dia|day|semana|week|trimestre|quarter|dia semana|dia de la semana|weekday|dow|id|n|no|num|numero|indice|index|#|fila|row)$/;
+const HEADER_AUX = /^(ano|anio|year|mes|month|dia|day|semana|week|trimestre|quarter|dia semana|dia de la semana|weekday|dow|id|n|no|num|numero|indice|index|#|fila|row|geoid|geo id|codigo|code|cod|\w+ id|id \w+)$/;
 const HEADER_VALUE = /(precio|price|valor|value|cierre|close|settle|liquidacion|cotizacion|importe|last|ultimo)/;
 const RE_UNIT_IN_HEADER = /[([]\s*([^()[\]]{1,16}?)\s*[)\]]\s*$/;
 const RE_UNITISH = /[€$£%/°]|^(?:[kMGT]?Wh?|MMBtu|therm|bbl|t|tCO2|EUR|USD|GBP|m3|Nm3|GJ|MJ|kg|c€|p)$/i;
@@ -1082,9 +1085,9 @@ export function analyzeTable(rows, opts = {}) {
     : { decimal: nfDecision.decimal, thousands: nfDecision.thousands };
   if (!opts.numberFormat?.decimal) {
     if (nfDecision.ambiguous) {
-      const sep = numberFormat.decimal;
-      warnings.push(`No está claro si los números usan «${sep}» como separador decimal o de miles (p. ej. «1${sep}234»); se ha interpretado como decimal. Compruébalo en la vista previa.`
-        .replace('se ha interpretado como decimal', numberFormat.decimal === nfDecision.decimal ? `se ha tomado «${sep}» como separador decimal` : ''));
+      const sep = nfDecision.ambChar ?? numberFormat.decimal;
+      warnings.push(`No está claro si los números usan «${sep}» como separador decimal o de miles (p. ej. «1${sep}234»); `
+        + `se ha tomado como separador ${sep === numberFormat.decimal ? 'decimal' : 'de miles'}. Compruébalo en la vista previa y cámbialo si no es así.`);
     }
     if (nfDecision.mixed) warnings.push('El archivo mezcla números con coma decimal y con punto decimal; revisa las columnas numéricas.');
   }
@@ -1247,13 +1250,18 @@ export function analyzeTable(rows, opts = {}) {
   for (const k of [hourCol, quarterCol]) if (k !== null) { delete columns[k].decimal; delete columns[k].unit; }
 
   // 8) Columnas de valores y disposición.
+  // Se apartan las columnas auxiliares (contadores, identificadores, partes de calendario) y las
+  // enteras constantes, salvo que no quede ninguna otra candidata.
   let valueCols = [];
+  const auxCols = [];
   for (const f of infos) {
     const j = f.col.index;
     if (usedCols.has(j) || f.col.type !== 'number' || f.col.validCount === 0) continue;
-    if (haveDate && hasHeader && HEADER_AUX.test(hname[j]) && f.ints?.allInt) continue;
-    valueCols.push(j);
+    const aux = haveDate && f.ints?.allInt
+      && ((hasHeader && HEADER_AUX.test(hname[j])) || (f.ints.distinct === 1 && f.col.validCount >= 10));
+    if (aux) auxCols.push(j); else valueCols.push(j);
   }
+  if (valueCols.length === 0 && auxCols.length > 0) valueCols = auxCols;
 
   let layout = 'wide';
   let seriesCol = null;

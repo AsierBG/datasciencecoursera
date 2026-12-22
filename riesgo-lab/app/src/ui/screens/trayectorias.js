@@ -112,8 +112,9 @@ function Request({ project, busy, fresh, hasGeneration }) {
       <span class="num">${int(st.nPaths)} × ${int(st.nSteps)} × ${int(nVars)} ${nVars === 1 ? 'variable' : 'variables'} = <strong>${int(values)}</strong> valores</span>
       ${size === 'ok' ? html`<${Pill} tone="good">tamaño cómodo<//>` : size === 'warn' ? html`<${Pill} tone="warn">tamaño grande<//>` : html`<${Pill} tone="critical">demasiado grande<//>`}
     </div>
-    ${size === 'warn' ? html`<${Notice} tone="warn">Es una petición grande: generarla llevará un rato y los archivos pesarán decenas de megas. Excel puede no abrirlos con soltura. <${Term} id="tamano">¿Por qué?<//><//>` : null}
-    ${size === 'block' ? html`<${Notice} tone="critical">Más de ${int(BLOCK_VALUES)} valores no caben en el navegador. Reduce trayectorias o puntos, usa una granularidad más gruesa, o genera aquí una tirada más pequeña y lanza la grande con el script de Python (da las mismas cifras). <${Term} id="tamano">¿Por qué?<//><//>` : null}
+    ${size === 'warn' ? html`<${Notice} tone="warn">Es una petición grande: generarla llevará un rato y los archivos pesarán decenas de megas. Excel puede no abrirlos con soltura.<//>` : null}
+    ${size === 'block' ? html`<${Notice} tone="critical">Más de ${int(BLOCK_VALUES)} valores no caben en el navegador. Reduce trayectorias o puntos, usa una granularidad más gruesa, o genera aquí una tirada más pequeña y lanza la grande con el script de Python (da las mismas cifras).<//>` : null}
+    ${size !== 'ok' && TRAJ?.tamano ? html`<${Explain} title="¿Por qué hay un límite de tamaño?" text=${[TRAJ.tamano.definition, TRAJ.tamano.read].filter(Boolean).join('\n\n')} />` : null}
     ${pending.length ? html`<${Notice} tone="warn">${pending.length === 1 ? 'Falta' : 'Faltan'} por modelizar: ${pending.map((v) => v.name).join(', ')}.
       <${Button} small variant="ghost" icon="chevronRight" onClick=${() => navigate('modelos')}>Ir a Modelos<//><//>` : null}
     ${depPending ? html`<${Notice} tone="warn">No has estimado la dependencia: las variables se simularían como si no tuvieran relación entre sí.
@@ -174,8 +175,8 @@ function Result({ project, gen }) {
       caption="La banda oscura contiene la mitad central de las trayectorias en cada fecha; la intermedia, el 90 %; la clara, el 98 %. La línea gruesa es la mediana. Pulsa sobre el gráfico para ver la distribución en esa fecha." />
     <${Stats} ruled>
       <${Stat} label=${`Mediana · ${dateFor(times[k], freq)}`} value=${auto(med)} unit=${unit} sub=${`paso ${int(k + 1)} de ${int(summary.meta.nSteps)}`} term="mediana" />
-      <${Stat} label="Media" value=${auto(sv.mean[k])} unit=${unit} term="media_vs_mediana" />
-      <${Stat} label="Rango del 90 %" value=${`${auto(p5)} – ${auto(p95)}`} unit=${unit} sub="entre el percentil 5 y el 95" term="abanico de percentiles" />
+      <${Stat} label="Media" value=${auto(sv.mean[k])} unit=${unit} term="media" />
+      <${Stat} label="Rango del 90 %" value=${`${auto(p5)} – ${auto(p95)}`} unit=${unit} sub="entre el percentil 5 y el 95" term="intervalo_prediccion" />
       <${Stat} label="Senda central" value=${auto(sv.center[k])} unit=${unit} term="senda_central" />
     <//>
     <div class="grid cols-2">
@@ -210,7 +211,8 @@ function Checks({ checks }) {
   const groups = GROUP_ORDER.map((g) => ({ g, items: checks.filter((c) => c.group === g) })).filter((x) => x.items.length);
   return html`<${Card} kicker="Comprobaciones" title="¿Se parecen las trayectorias a la historia?"
     sub=${`${ok} dentro de tolerancia${bad ? ` · ${bad} que conviene revisar` : ''}${info ? ` · ${info} con explicación` : ''}`}>
-    <p class="prose">Se comparan las variaciones paso a paso del histórico con las de una muestra de trayectorias. Una diferencia no es un fallo del programa: señala una decisión de modelización que quizá quieras revisar. <${Term} id="comprobaciones">Más sobre estas comprobaciones<//></p>
+    <p class="prose">Se comparan las variaciones paso a paso del histórico con las de una muestra de trayectorias. Una diferencia no es un fallo del programa: señala una decisión de modelización que quizá quieras revisar.</p>
+    ${TRAJ?.comprobaciones ? html`<${Explain} title="Cómo leer estas comprobaciones" text=${[TRAJ.comprobaciones.definition, TRAJ.comprobaciones.read, TRAJ.comprobaciones.caveat].filter(Boolean).join('\n\n')} />` : null}
     ${groups.map(({ g, items }) => html`<div class="stack tight">
       <h4>${GROUP_TITLES[g] || g}</h4>
       <${DataTable} dense columns=${[

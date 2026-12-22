@@ -163,8 +163,7 @@ function checkSource(source, force) {
   if (!force && nPaths * nSteps * variables.length > BLOCK_VALUES) throw new Error(BLOCKED_MSG);
   const seen = new Set();
   const vars = variables.map((v, i) => {
-    let symbol = String(v.symbol ?? v.id ?? `V${i + 1}`);
-    if (symbol === '') symbol = `V${i + 1}`;
+    let symbol = String(v.symbol || v.id || `V${i + 1}`);
     let unique = symbol;
     for (let k = 2; seen.has(unique.toLowerCase()); k++) unique = `${symbol}_${k}`;
     seen.add(unique.toLowerCase());
@@ -235,7 +234,8 @@ export function numberFormatter(digits = null, decimal = '.') {
     return (x) => {
       if (x - x !== 0) return '';
       const s = `${x}`;
-      return Number.isInteger(x) && s.indexOf('.') === -1 ? s : s.replace('.', decimal);
+      const i = s.indexOf('.');
+      return i === -1 ? s : s.slice(0, i) + decimal + s.slice(i + 1);
     };
   }
   const D = Math.min(Math.max(Math.floor(digits), 1), 17);
@@ -436,6 +436,9 @@ export async function pathsToCsv(source, opts = {}) {
   const nV = vars.length;
   report(onProgress, 0, 'leer');
 
+  // Cada trozo de texto se pasa a bytes en cuanto está listo: una cadena construida por
+  // concatenación ocupa en memoria varias veces su tamaño hasta que se aplana.
+  const encoder = new TextEncoder();
   if (layout === 'long') {
     const parts = [`${bom ? '\ufeff' : ''}${['trayectoria', 'paso', 'fecha', ...vars.map((v) => quote(v.symbol))].join(delimiter)}\n`];
     const stepPrefix = new Array(nSteps);
@@ -455,7 +458,7 @@ export async function pathsToCsv(source, opts = {}) {
           text += `${line}\n`;
         }
       }
-      parts.push(text);
+      parts.push(encoder.encode(text));
       report(onProgress, (p0 + count) / nPaths, 'escribir');
     }
     return new Blob(parts, { type: MIME.csv });
@@ -479,7 +482,7 @@ export async function pathsToCsv(source, opts = {}) {
         for (let p = 0, i = k; p < nPaths; p++, i += nSteps) line += delimiter + fmt(a[i]);
         text += `${line}\n`;
       }
-      parts.push(text);
+      parts.push(encoder.encode(text));
       report(onProgress, 0.3 + (0.7 * (v + k1 / nSteps)) / nV, 'escribir');
     }
     files.push({ name: `${safeFileName(vars[v].symbol)}.csv`, blob: new Blob(parts, { type: MIME.csv }), symbol: vars[v].symbol });
@@ -998,6 +1001,7 @@ export async function pathsToJson(source, opts = {}) {
     + `,"freq":${JSON.stringify(freq)},"nPaths":${nPaths},"nSteps":${nSteps},"times":${JSON.stringify(timeStrings)}`
     + `,"variables":${JSON.stringify(vars.map((v) => ({ id: v.id, symbol: v.symbol, name: v.name, unit: v.unit })))},"paths":{`;
   const parts = vars.map(() => []);
+  const encoder = new TextEncoder();
   const per = chunkPathsOf(source, nPaths, nSteps, nV);
   report(onProgress, 0, 'leer');
   for (let p0 = 0; p0 < nPaths; p0 += per) {
@@ -1021,7 +1025,7 @@ export async function pathsToJson(source, opts = {}) {
         }
         text += `${p0 + p > 0 ? ',' : ''}[${rowText}]`;
       }
-      parts[v].push(text);
+      parts[v].push(encoder.encode(text));
     }
     report(onProgress, (p0 + count) / nPaths, 'escribir');
   }
@@ -1067,11 +1071,12 @@ async function toBytes(data) {
  * Los formatos ya comprimidos (.xlsx, .zip, .png…) se guardan sin recomprimir.
  * @param {Array<{ name: string, data: string|Uint8Array|ArrayBuffer|Blob }>} files
  * @param {{ onProgress?: (fraction: number, name: string) => void, shouldCancel?: () => boolean, level?: number, mtime?: Date|number }} [opts]
+ *   `level`: nivel de compresión 0–9 (por defecto 6, o 3 para ficheros de más de 8 MB).
  * @returns {Promise<Blob>}
  */
 export async function zipFiles(files, opts = {}) {
   const list = Array.isArray(files) ? files : [];
-  const { onProgress, shouldCancel, level = 6 } = opts;
+  const { onProgress, shouldCancel, level } = opts;
   const mtime = opts.mtime ?? new Date();
   const pace = makePacer(shouldCancel);
   const out = [];
@@ -1089,7 +1094,8 @@ export async function zipFiles(files, opts = {}) {
     await pace();
     const name = zipEntryName(f.name, used);
     const bytes = await toBytes(f.data);
-    const entry = STORED_EXTENSIONS.test(name) ? new ZipPassThrough(name) : new ZipDeflate(name, { level });
+    // Nivel 6 para lo pequeño; los ficheros grandes (decenas de MB de CSV o JSON) a nivel 3, bastante más rápido.
+    const entry = STORED_EXTENSIONS.test(name) ? new ZipPassThrough(name) : new ZipDeflate(name, { level: level ?? (bytes.length > 8_000_000 ? 3 : 6) });
     entry.mtime = mtime;
     zip.add(entry);
     if (bytes.length === 0) entry.push(new Uint8Array(0), true);
@@ -1241,7 +1247,7 @@ export function serializeProject(project, seriesById, opts = {}) {
   if (!project || typeof project !== 'object') throw new TypeError('No hay proyecto que guardar.');
   const series = {};
   const entries = seriesById instanceof Map ? seriesById.entries() : Object.entries(seriesById ?? {});
-  for (const [id, s] of entries) if (s) series[id] = s;
+  for (const [id, s] of entries) if (s && id !== '__proto__') series[id] = s;
   const savedAt = new Date(opts.savedAt ?? Date.now()).toISOString();
   const doc = { format: PROJECT_FORMAT, version: PROJECT_VERSION, app: 'Laboratorio de trayectorias', savedAt, project, series };
   return JSON.stringify(doc, projectReplacer, opts.pretty ? 1 : undefined);
@@ -1276,6 +1282,7 @@ export function deserializeProject(text) {
   if (!doc.project || typeof doc.project !== 'object') throw new Error('El archivo del proyecto está incompleto: falta el proyecto.');
   const seriesById = {};
   for (const [id, s] of Object.entries(doc.series ?? {})) {
+    if (id === '__proto__') continue;
     if (!s || !(s.t instanceof Float64Array) || !(s.y instanceof Float64Array) || s.t.length !== s.y.length) {
       throw new Error(`El archivo del proyecto está dañado: la serie «${id}» no se ha podido recuperar.`);
     }

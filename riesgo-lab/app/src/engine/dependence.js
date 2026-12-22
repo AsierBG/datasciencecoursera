@@ -19,13 +19,16 @@
 //
 // ───────────────────────────── API pública ─────────────────────────────
 //
-// alignResiduals(sets: [{ id, t, z, label? }])
+// alignResiduals(sets: [{ id, t, z, label? }], { minSeries = 1 } = {})
 //     → { ids, labels, t: Float64Array, Z: Float64Array[], dropped: [{ id, n, kept, nonFinite,
 //         duplicates }], reason: null | 'pocas-series' | 'sin-coincidencias', warnings }
 //     Unión interna (inner join) por marca de tiempo exacta, O(longitud total). Las filas
 //     con t o z no finitos se descartan; si una serie no viene ordenada se ordena una copia;
-//     de las marcas repetidas se conserva la primera. Con menos de 2 series o sin fechas
-//     comunes devuelve una alineación vacía (t.length === 0), no lanza.
+//     de las marcas repetidas se conserva la primera. Nunca lanza por falta de datos: sin
+//     series, con menos de `minSeries` o sin fechas comunes devuelve una alineación vacía
+//     (t.length === 0) con su `reason`. Una sola serie se devuelve tal cual (limpia): es lo
+//     que necesita el remuestreo histórico de una única variable; con `minSeries: 2` también
+//     ese caso devuelve la alineación vacía.
 //
 // estimateCorrelation(aligned, { method = 'pearson', window = null, level = 0.95, robust = true } = {})
 //     → { ids, labels, matrix, nObs, method, raw, pairs: [{ i, j, idI, idJ, rho, raw, n,
@@ -46,14 +49,20 @@
 //     tienen colas pesadas: κ = max(1, v/(1−r²)²), con v = media de (a·b − r·(a² + b²)/2)²
 //     sobre las series tipificadas a, b (varianza asintótica de r por el método delta, sin
 //     suponer normalidad; bajo normalidad v = (1−r²)² y κ = 1, la fórmula clásica). Con
-//     `robust: false` se usa κ = 1 siempre (intervalo de Fisher de manual, = scipy).
+//     menos de 30 observaciones κ̂ es puro ruido y se usa κ = 1. Con `robust: false` se usa
+//     κ = 1 siempre (intervalo de Fisher de manual, = scipy).
 //     `pValue` contrasta ρ = 0: t de Student con n−2 g.l. sobre r·√((n−2)/(1−r²))/√κ
 //     (Pearson; con κ = 1 es el de scipy) o sobre ρ_S·√((n−2)/(1−ρ_S²)) (Spearman, como scipy)
 //     y normal asintótica con corrección de empates (Kendall, como
 //     scipy.stats.kendalltau(method='asymptotic')). `pairs[].rho` es la estimación antes de
-//     reparar. Si la matriz ensamblada no es definida positiva (autovalor mínimo < 1e-8) se
+//     reparar; `pairs[].se` es el error típico del estadístico en la escala atanh.
+//     Si la matriz ensamblada no es definida positiva (autovalor mínimo < 1e-8) se
 //     sustituye por la correlación válida más próxima (`nearestCorr`) y `repaired = true`;
 //     `minEigenvalue` es el de la matriz devuelta y `minEigenvalueRaw` el de antes.
+//     Cuál usar: Kendall es consistente para cualquier cópula elíptica (gaussiana o t) y no
+//     depende de las marginales; la conversión de Spearman solo es exacta bajo cópula
+//     gaussiana; Pearson es la correlación de los propios residuos y coincide con el
+//     parámetro de la cópula solo si sus marginales son normales.
 //
 // tailDependence(aligned, q = 0.05, { matrix = null, window = null } = {})
 //     → [{ i, j, idI, idJ, q, qEffective, n, nTail, rho, lower, upper, gaussianExpected,
@@ -96,9 +105,17 @@
 //     zDiff = (atanh(s₁) − atanh(s₂))/√(se₁² + se₂²), con los mismos errores típicos que
 //     estimateCorrelation (incluida la corrección κ de Pearson); `unstable` = pValue < 0,05.
 //
-// summarizeDependence({ estimate, tail, tCopula, at })
+// summarizeDependence({ estimate, tail, tCopula, stability, at })
 //     → resumen pequeño y serializable (JSON) para guardar en el proyecto
-//       (`Dependence.estimated`) y para el informe metodológico.
+//       (`Dependence.estimated`) y para el informe metodológico: matriz, pares con sus
+//       intervalos, colas frente a la gaussiana, cópula t, pares inestables,
+//       `suggestedMode` ('independent' | 'gaussian' | 't') y `reasons` / `warnings` en castellano.
+//
+// analyzeDependence(aligned, { method, window, q = 0.05, level, robust, at } = {})
+//     → { estimate, tail, tCopula, stability: [{ i, j, idI, idJ, …correlationStability }], summary }
+//     Todo lo anterior en una llamada. Solo lanza si no se puede estimar la matriz; lo que
+//     no se pueda calcular después (colas, cópula t, estabilidad) queda en null o se omite
+//     y se explica en `summary.warnings`.
 //
 // bivariateNormalCdf(h, k, rho) → P(X ≤ h, Y ≤ k)     Drezner–Wesolowsky / Genz, ~1e-15
 // spearmanToRho(rhoS), kendallToRho(tau)              conversiones a correlación de cópula
@@ -113,6 +130,8 @@ import { normCdf, normInv, normPdf, tCdf, tInv, lgamma } from './core/special.js
 const MIN_OBS = 5;
 /** Por debajo de este tamaño los resultados llevan aviso. */
 const SHORT_OBS = 20;
+/** Mínimo de observaciones para corregir por curtosis la varianza de la r de Pearson. */
+const ROBUST_MIN_OBS = 30;
 /** Autovalor mínimo admitido en la matriz de correlación devuelta. */
 const MIN_EIG = 1e-8;
 /** Intervalo de búsqueda de los grados de libertad de la cópula t. */
@@ -189,13 +208,15 @@ function prepareSet(set, pos) {
  *
  * @param {{ id: string, t: ArrayLike<number>, z: ArrayLike<number>, label?: string }[]} sets
  *   series ordenadas por tiempo ascendente (si alguna no lo está, se ordena una copia).
+ * @param {{ minSeries?: number }} [opts] con menos series que `minSeries` (por defecto 1)
+ *   se devuelve una alineación vacía con reason 'pocas-series'.
  * @returns {{ ids: string[], labels: string[], t: Float64Array, Z: Float64Array[],
  *             dropped: { id: string, n: number, kept: number, nonFinite: number, duplicates: number }[],
  *             reason: null|'pocas-series'|'sin-coincidencias', warnings: string[] }}
  *   Z[j] es la columna de la serie ids[j]; todas tienen la longitud de t. `dropped[j].n` es
  *   la longitud original y `kept` las filas que sobreviven al cruce.
  */
-export function alignResiduals(sets) {
+export function alignResiduals(sets, { minSeries = 1 } = {}) {
   if (!Array.isArray(sets)) throw fail('ARGUMENT', 'alignResiduals: se esperaba una lista de series { id, t, z }');
   const k = sets.length;
   const prep = sets.map(prepareSet);
@@ -221,9 +242,19 @@ export function alignResiduals(sets) {
     warnings,
   });
 
-  if (k < 2) {
-    warnings.push('Hacen falta al menos dos series con residuos para medir su dependencia.');
+  if (k < Math.max(1, minSeries)) {
+    warnings.push(
+      minSeries >= 2
+        ? 'Hacen falta al menos dos series con residuos para medir su dependencia.'
+        : 'No hay ninguna serie de residuos que alinear.',
+    );
     return done(0, new Float64Array(0), prep.map(() => new Float64Array(0)), 'pocas-series');
+  }
+  if (k === 1) {
+    // Una sola serie: la alineación es la propia serie (ya limpia y ordenada).
+    const only = prep[0];
+    if (only.m === 0) warnings.push(`«${only.label}» no tiene ningún residuo válido.`);
+    return done(only.m, Float64Array.from(only.t), [Float64Array.from(only.z)], only.m === 0 ? 'sin-coincidencias' : null);
   }
 
   let cap = Infinity;
@@ -346,11 +377,15 @@ function clampUnit(x) {
 
 /** ρ de la cópula elíptica a partir de la ρ_S de Spearman (exacta para la gaussiana). */
 export function spearmanToRho(rhoS) {
+  if (rhoS >= 1) return 1; // 2·sin(π/6) no es exactamente 1 en coma flotante
+  if (rhoS <= -1) return -1;
   return clampUnit(2 * Math.sin((Math.PI * rhoS) / 6));
 }
 
 /** ρ de la cópula elíptica a partir de la τ de Kendall (exacta para toda cópula elíptica). */
 export function kendallToRho(tau) {
+  if (tau >= 1) return 1;
+  if (tau <= -1) return -1;
   return clampUnit(Math.sin((Math.PI * tau) / 2));
 }
 
@@ -390,12 +425,13 @@ function unitVariance(c) {
  * Factor κ de inflación de la varianza de la r de Pearson respecto a la fórmula normal:
  * n·Var(r) → v = E[(a·b − r·(a² + b²)/2)²] (función de influencia de r; a, b tipificadas),
  * que bajo normalidad vale (1 − r²)². κ = max(1, v/(1 − r²)²): nunca estrecha el intervalo
- * clásico y lo ensancha cuando hay colas pesadas o extremos comunes.
+ * clásico y lo ensancha cuando hay colas pesadas o extremos comunes. Con n < 30 los
+ * momentos de cuarto orden no se pueden estimar y se devuelve 1.
  */
 function pearsonInflation(a, b, r) {
   const den = (1 - r) * (1 + r);
-  if (!(den > 1e-12)) return 1;
   const n = a.length;
+  if (n < ROBUST_MIN_OBS || !(den > 1e-12)) return 1;
   let v = 0;
   for (let i = 0; i < n; i++) {
     const f = a[i] * b[i] - 0.5 * r * (a[i] * a[i] + b[i] * b[i]);
@@ -524,7 +560,7 @@ export function estimateCorrelation(aligned, { method = 'pearson', window = null
   if (minEig < 1e-4) {
     warnings.push('La matriz de correlación es casi singular: alguna variable es prácticamente una combinación lineal de las demás.');
   }
-  if (maxInflation > 1.5) {
+  if (maxInflation > 1.5 && n >= 50) {
     warnings.push(
       `Los residuos tienen colas pesadas o extremos comunes: los intervalos de Pearson se han ensanchado hasta un ${fmt(100 * (Math.sqrt(maxInflation) - 1), 0)} % ` +
       'respecto a la fórmula clásica. Con colas pesadas, la correlación de Kendall es la estimación más fiable.',
@@ -990,7 +1026,7 @@ function tLogLik(P, nu, exact) {
   return n * cst - 0.5 * (nu + d) * sumJoint + 0.5 * (nu + 1) * sumOwn;
 }
 
-function copulaInputs(aligned, matrix, name, window) {
+function copulaInputs(aligned, name, window) {
   const { ids, labels, cols, n, k } = useAligned(aligned, name, window);
   if (k < 2) throw fail('ARGUMENT', `${name}: una cópula necesita al menos dos variables.`);
   requireObs(n, name, 'ajustar una cópula');
@@ -1007,7 +1043,7 @@ function copulaInputs(aligned, matrix, name, window) {
 export function tCopulaLogLik(aligned, matrix, nu) {
   const name = 'tCopulaLogLik';
   if (!(nu > 0) || !Number.isFinite(nu)) throw fail('ARGUMENT', `${name}: los grados de libertad deben ser un número positivo`);
-  const { cols, n } = copulaInputs(aligned, matrix, name, null);
+  const { cols, n } = copulaInputs(aligned, name, null);
   return tLogLik(prepareCopula(cols, n, matrix, name), nu, true);
 }
 
@@ -1017,7 +1053,7 @@ export function tCopulaLogLik(aligned, matrix, nu) {
  */
 export function gaussianCopulaLogLik(aligned, matrix) {
   const name = 'gaussianCopulaLogLik';
-  const { cols, n } = copulaInputs(aligned, matrix, name, null);
+  const { cols, n } = copulaInputs(aligned, name, null);
   return gaussianLogLik(prepareCopula(cols, n, matrix, name));
 }
 
@@ -1035,7 +1071,7 @@ const NU_GRID = [2.1, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 40, 50
  */
 export function fitTCopula(aligned, matrix = null, { window = null } = {}) {
   const name = 'fitTCopula';
-  const { cols, n, k: d } = copulaInputs(aligned, matrix, name, window);
+  const { cols, n, k: d } = copulaInputs(aligned, name, window);
   const warnings = [];
   let R = matrix;
   if (R == null) {
@@ -1223,9 +1259,10 @@ const plain = (M) => M.map((row) => Array.from(row));
  * Resumen serializable de la dependencia estimada: lo que se guarda en
  * `project.dependence.estimated` y lo que cita el informe metodológico.
  *
- * @param {{ estimate: object, tail?: object[]|null, tCopula?: object|null, at?: number|null }} parts
+ * @param {{ estimate: object, tail?: object[]|null, tCopula?: object|null, stability?: object[]|null, at?: number|null }} parts
  *   estimate: resultado de estimateCorrelation (obligatorio); tail: de tailDependence;
- *   tCopula: de fitTCopula; at: marca de tiempo (ms) que quiera anotar quien llama.
+ *   tCopula: de fitTCopula; stability: [{ i, j, …correlationStability }] de los pares que
+ *   se hayan contrastado; at: marca de tiempo (ms) que quiera anotar quien llama.
  * @returns {{
  *   ids: string[], method: string, nObs: number, window: number|null, at: number|null,
  *   matrix: number[][], repaired: boolean, minEigenvalue: number,
@@ -1233,12 +1270,13 @@ const plain = (M) => M.map((row) => Array.from(row));
  *   tail: null | { i, j, q, nTail, lower, upper, gaussianExpected, z, corner, excess }[],
  *   tailExcess: null | { q, nTail, count, pairs, maxZ, reliable },
  *   tCopula: null | { nu, nuLow, nuHigh, logLik, logLikGaussian, aicT, aicGaussian, prefersT, pValue },
+ *   stability: null | { i, j, firstHalf, secondHalf, pValue, unstable }[],
  *   suggestedMode: 'independent'|'gaussian'|'t', reasons: string[], warnings: string[] }}
  *   `tail[]`: para cada par, las dos esquinas que corresponden al signo de su correlación
  *   (`corner`: 'same' = lower/upper son coincidencias cola baja–baja y alta–alta; 'opposite'
  *   = baja–alta y alta–baja); `z` = el mayor de los dos z; `excess` = z > 2 y cola fiable.
  */
-export function summarizeDependence({ estimate, tail = null, tCopula = null, at = null } = {}) {
+export function summarizeDependence({ estimate, tail = null, tCopula = null, stability = null, at = null } = {}) {
   const name = 'summarizeDependence';
   if (!estimate || !Array.isArray(estimate.matrix) || !Array.isArray(estimate.pairs)) {
     throw fail('ARGUMENT', `${name}: falta la estimación de correlaciones (resultado de estimateCorrelation)`);
@@ -1291,6 +1329,23 @@ export function summarizeDependence({ estimate, tail = null, tCopula = null, at 
     for (const w of tCopula.warnings ?? []) if (!warnings.includes(w)) warnings.push(w);
   }
 
+  let stabOut = null;
+  if (Array.isArray(stability) && stability.length > 0) {
+    stabOut = stability.map((e) => ({
+      i: e.i, j: e.j, firstHalf: e.firstHalf, secondHalf: e.secondHalf, pValue: e.pValue, unstable: Boolean(e.unstable),
+    }));
+    // Aviso solo para los cambios claros (corrección de Bonferroni por el nº de pares contrastados).
+    const names = estimate.labels ?? estimate.ids;
+    for (const e of stabOut) {
+      if (e.pValue < 0.05 / stabOut.length) {
+        warnings.push(
+          `La correlación entre «${names[e.i]}» y «${names[e.j]}» no es estable: ${fmt(e.firstHalf, 2)} en la primera mitad de la muestra ` +
+          `y ${fmt(e.secondHalf, 2)} en la segunda. Valora estimarla solo con el tramo reciente (ventana).`,
+        );
+      }
+    }
+  }
+
   // Sugerencia de modo: sin correlaciones significativas (Bonferroni) → independiente;
   // si la cópula t gana con claridad → t; en otro caso → gaussiana.
   const alpha = nPairs > 0 ? 0.05 / nPairs : 0.05;
@@ -1313,6 +1368,9 @@ export function summarizeDependence({ estimate, tail = null, tCopula = null, at 
       suggestedMode = 'gaussian';
       if (tOut) reasons.push(`La cópula t no mejora a la gaussiana de forma apreciable (ν ≈ ${fmt(tOut.nu, 1)}; AIC ${fmt(tOut.aicT, 1)} frente a ${fmt(tOut.aicGaussian, 1)}): basta la cópula gaussiana.`);
     }
+    if (suggestedMode === 't' && stabOut && stabOut.some((e) => e.pValue < 0.05 / stabOut.length)) {
+      reasons.push('Ojo: alguna correlación cambia a lo largo de la muestra, y eso por sí solo hace que los extremos parezcan coincidir más; comprueba el ajuste con el tramo reciente.');
+    }
     if (tailExcess && tailExcess.count > 0) {
       reasons.push(`En ${tailExcess.count} de ${tailExcess.pairs} pares los extremos coinciden más de lo que predice una cópula gaussiana (cola del ${fmt(100 * tailExcess.q, 1)} %).`);
     } else if (tailExcess) {
@@ -1333,8 +1391,66 @@ export function summarizeDependence({ estimate, tail = null, tCopula = null, at 
     tail: tailOut,
     tailExcess,
     tCopula: tOut,
+    stability: stabOut,
     suggestedMode,
     reasons,
     warnings,
   };
+}
+
+/**
+ * Análisis completo de la dependencia en una llamada: correlaciones, colas, cópula t,
+ * estabilidad de cada par y resumen. Solo lanza si no se puede estimar la matriz de
+ * correlación (alineación vacía, serie constante, menos de 5 observaciones…); las piezas
+ * posteriores que no se puedan calcular quedan en null (o fuera de `stability`) y el
+ * motivo se añade a `summary.warnings`.
+ *
+ * @param {{ ids: string[], t: Float64Array, Z: Float64Array[] }} aligned
+ * @param {{ method?: 'pearson'|'spearman'|'kendall', window?: number|null, q?: number,
+ *           level?: number, robust?: boolean, at?: number|null }} [opts]
+ * @returns {{ estimate: object, tail: object[]|null, tCopula: object|null,
+ *             stability: object[], summary: object }}
+ */
+export function analyzeDependence(aligned, { method = 'pearson', window = null, q = 0.05, level = 0.95, robust = true, at = null } = {}) {
+  const estimate = estimateCorrelation(aligned, { method, window, level, robust });
+  const notes = [];
+  const attempt = (fn) => {
+    try {
+      return fn();
+    } catch (err) {
+      if (!err || !err.code) throw err; // error de programación: que se vea
+      const msg = String(err.message).replace(/^\w+: /, '');
+      notes.push(msg.charAt(0).toUpperCase() + msg.slice(1));
+      return null;
+    }
+  };
+  let tail = null;
+  let tCopula = null;
+  const stability = [];
+  if (estimate.pairs.length > 0) {
+    tail = attempt(() => tailDependence(aligned, q, { matrix: estimate.matrix, window }));
+    tCopula = attempt(() => fitTCopula(aligned, estimate.matrix, { window }));
+    // La estabilidad se contrasta sobre el mismo tramo que se ha usado para estimar.
+    const n = estimate.nObs;
+    const off = aligned.Z[0].length - n;
+    const used = off > 0
+      ? { ...aligned, t: aligned.t ? aligned.t.subarray(off) : aligned.t, Z: aligned.Z.map((c) => c.subarray(off)) }
+      : aligned;
+    let failed = null;
+    for (const p of estimate.pairs) {
+      try {
+        stability.push({ i: p.i, j: p.j, idI: p.idI, idJ: p.idJ, ...correlationStability(used, p.i, p.j, { method, robust }) });
+      } catch (err) {
+        if (!err || !err.code) throw err;
+        failed = err;
+      }
+    }
+    if (failed && stability.length === 0) {
+      const msg = String(failed.message).replace(/^\w+: /, '');
+      notes.push(msg.charAt(0).toUpperCase() + msg.slice(1));
+    }
+  }
+  const summary = summarizeDependence({ estimate, tail, tCopula, stability, at });
+  for (const m of notes) if (!summary.warnings.includes(m)) summary.warnings.push(m);
+  return { estimate, tail, tCopula, stability, summary };
 }

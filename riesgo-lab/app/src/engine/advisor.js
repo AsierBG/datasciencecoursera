@@ -65,17 +65,24 @@ export function specName(spec) {
   if (spec.family === 'iid') return 'Distribución fija (sin dinámica)';
   if (spec.family === 'det') return 'Determinista';
   const id = presetOf(spec);
-  const seas = spec.seasonality ? ' con estacionalidad' : '';
+  const extras = [];
+  let name;
   if (id) {
-    let name = PRESETS[id].name;
-    if ((id === 'garch' || id === 'gjr' || id === 'egarch' || id === 'ewma') && spec.dist === 't') name += ' con colas t de Student';
+    name = PRESETS[id].name;
+    if ((id === 'garch' || id === 'gjr' || id === 'egarch' || id === 'ewma') && spec.dist === 't') extras.push('colas t de Student');
     if (id === 'mrjd' && spec.transform === 'log') name += ' (en logaritmos)';
-    return name + seas;
+  } else {
+    const log = spec.transform === 'log' ? ' en logaritmos' : '';
+    name = spec.mean === 'ar1' ? `Reversión a la media${log}` : `Paseo aleatorio${log}`;
+    if (spec.vol !== 'const') extras.push(VOL_NAMES[spec.vol]);
+    if (spec.dist !== 'normal') extras.push(DIST_NAMES[spec.dist]);
+    if (spec.jumps) extras.push('saltos');
   }
-  const mean = spec.mean === 'ar1' ? 'Reversión a la media' : 'Paseo aleatorio';
-  const parts = [VOL_NAMES[spec.vol], DIST_NAMES[spec.dist]];
-  if (spec.jumps) parts.push('saltos');
-  return `${mean}${spec.transform === 'log' ? ' en logaritmos' : ''}${seas}, ${parts.join(', ')}`;
+  if (spec.seasonality) extras.push('estacionalidad');
+  if (!extras.length) return name;
+  const joined = extras.length === 1 ? extras[0] : `${extras.slice(0, -1).join(', ')} y ${extras[extras.length - 1]}`;
+  if (!name.includes(' con ')) return `${name} con ${joined}`;
+  return extras.length === 1 ? `${name} y ${joined}` : `${name}, ${joined}`;
 }
 
 // ── Utilidades de texto ──────────────────────────────────────────────────────

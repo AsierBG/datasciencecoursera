@@ -114,19 +114,18 @@ export function numGradient(f, x, opts = {}) {
   const xw = Array.from(x);
   const fw = (z) => finiteOrInf(f(z));
   const out = new Array(n);
-  // f(x) solo hace falta si hay que recurrir a una diferencia lateral.
+  // f(x) solo hace falta si hay que recurrir a una diferencia lateral
   let fx = NaN;
   let fxKnown = false;
-  const lazy = (z) => fw(z);
   for (let i = 0; i < n; i++) {
     const xi = xw[i];
     const h = stepFor(xi, i, CBRT_EPS, opts);
     const xp = xi + h;
     const xm = xi - h;
     xw[i] = xp;
-    const fp = lazy(xw);
+    const fp = fw(xw);
     xw[i] = xm;
-    const fm = lazy(xw);
+    const fm = fw(xw);
     xw[i] = xi;
     if (fp < Infinity && fm < Infinity) { out[i] = (fp - fm) / (xp - xm); continue; }
     if (!fxKnown) { fx = fw(xw); fxKnown = true; }
@@ -667,7 +666,8 @@ function snapToBounds(tr, x, fx, fnat) {
     const old = x[i];
     x[i] = target;
     const ft = fnat(x.slice());
-    if (ft <= fbest) fbest = ft; else x[i] = old;
+    // se admite un empate hasta el ruido de redondeo (óptimo degenerado justo en la cota)
+    if (ft <= fbest + 1e-12 * Math.abs(fbest)) fbest = ft; else x[i] = old;
   }
   return fbest;
 }

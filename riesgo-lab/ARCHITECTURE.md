@@ -46,7 +46,7 @@ con hacer bien tu parte, anótalo en tu informe final y no cambies archivos de o
   números en formato `es-ES` (`ui/fmt.js`).
 - **Series**: `Float64Array`. Tiempos: epoch ms en **hora de pared codificada como UTC**
   (se usan siempre `getUTC*`), ver `core/time.js`.
-- **Tests**: `node --test tests/` desde `riesgo-lab/`. Referencias con Python
+- **Tests**: `node --test "tests/**/*.test.js"` desde `riesgo-lab/`. Referencias con Python
   (`/opt/riesgo-venv/bin/python`: numpy, scipy, pandas, statsmodels, arch, openpyxl):
   script `tests/reference/gen_<modulo>.py` → `tests/reference/<modulo>.json` versionado.
 

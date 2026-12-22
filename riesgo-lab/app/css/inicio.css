@@ -19,10 +19,12 @@
 .hero-figure figcaption { font-family: var(--font-read); max-width: 60ch; }
 
 .tour { display: flex; flex-direction: column; gap: var(--sp-4); }
-.tour-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.tour-item { background: var(--surface-1); padding: var(--sp-4); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
+.tour-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); overflow: hidden; }
+.tour-item { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); border-left: 1px solid var(--line); min-width: 0; }
+.tour-item:first-child { border-left: 0; }
 .tour-item h3 { margin-bottom: 6px; }
-.tour-num { font-family: var(--font-num); font-size: var(--fs-4); color: var(--accent); line-height: 1.1; min-width: 1.4ch; }
+.tour-num { font-family: var(--font-num); font-size: var(--fs-4); color: var(--accent); line-height: 1.1; }
+.tour-item .prose { font-size: var(--fs-1); }
 
 .flow { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); overflow: hidden; }
 .flow-step { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; cursor: pointer; color: var(--ink); }
@@ -32,10 +34,12 @@
 .flow-num.done { background: var(--good-soft); border-color: transparent; color: var(--good-ink); }
 .flow-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 
+@media (max-width: 1180px) {
+  .tour-list { grid-template-columns: minmax(0, 1fr); }
+  .tour-item { flex-direction: row; gap: var(--sp-3); border-left: 0; border-top: 1px solid var(--line); }
+  .tour-item:first-child { border-top: 0; }
+  .tour-item .prose { font-size: var(--fs-2); }
+}
 @media (max-width: 980px) {
   .hero { grid-template-columns: minmax(0, 1fr); padding: var(--sp-4); gap: var(--sp-4); }
-  .tour-list { grid-template-columns: minmax(0, 1fr); }
-}
-@media (min-width: 981px) and (max-width: 1280px) {
-  .tour-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -60,8 +60,11 @@
 //        Matriz de correlación válida más cercana a A en norma de Frobenius (Higham 2002:
 //        proyecciones alternadas con corrección de Dykstra), con autovalores ≥ minEig para
 //        que Cholesky no falle. `matrix` es simétrica, con diagonal exactamente 1 y
-//        definida positiva. `distance` = ‖matrix − (A+Aᵀ)/2‖_F. `changed` = alguna entrada
-//        se movió más de 1e-6 (si A ya era válida se devuelve una copia y changed = false).
+//        definida positiva. `distance` = ‖matrix − (A+Aᵀ)/2‖_F; `maxAbsDiff` = mayor cambio
+//        en una entrada. `changed` = A no era ya una correlación válida con λ_min ≥ minEig
+//        y por tanto `matrix` difiere de ella, aunque sea en 1e-8 (si A ya era válida se
+//        devuelve una copia, changed = false e iterations = 0). Para saber si el cambio es
+//        apreciable, mirar `maxAbsDiff`.
 //        `converged` = se alcanzó `tol` antes de `maxIter` (si no, el resultado sigue siendo
 //        una correlación válida y factorizable, pero no necesariamente la más cercana).
 //   covToCorr(S) → number[][]                      alias: corrFromCov
@@ -728,20 +731,29 @@ function frobFlat(a) {
  * de modo que `cholesky(matrix)` no falla (con minEig > ~1e-12).
  *
  * Si A ya es una correlación válida con λ_min ≥ minEig se devuelve una copia
- * (iterations = 0, distance = 0, changed = false).
+ * (iterations = 0, distance = 0, changed = false). La comprobación admite una holgura de
+ * 1e-12 en λ_min (el ruido de redondeo del cálculo espectral), de modo que la función es
+ * idempotente: aplicada a una matriz que ella misma ha devuelto, no la toca.
  *
- * @param {number[][]} A matriz cuadrada (se simetriza; la diagonal se ignora en la práctica)
+ * Coste: una descomposición espectral (Jacobi) por iteración, ~0,02 ms con n = 6,
+ * ~0,5 ms con n = 30 y ~4 ms con n = 60; lo habitual son entre 20 y 200 iteraciones
+ * (convergencia lineal), es decir, instantáneo hasta n ≈ 20 y ~0,5 s con n = 60.
+ *
+ * @param {number[][]} A matriz cuadrada. Se simetriza; su diagonal no influye en la matriz
+ *   devuelta (sí en `distance`).
  * @param {{ maxIter?: number, tol?: number, minEig?: number }} [opts]
  *   tol: criterio de parada relativo de Higham sobre iteraciones sucesivas.
  *   minEig: suelo de autovalores en [0, 1). Con 0 el resultado es solo semidefinido
  *   (λ_min ≈ 0 ± 1e-16) y `cholesky` puede devolver null.
- * @throws Error code 'NOT_SQUARE' | 'NOT_FINITE' | 'ARGUMENT'
- *   Coste: una descomposición espectral (Jacobi) por iteración; ~0,05 ms con n = 6,
- *   ~0,7 ms con n = 30 y ~4,5 ms con n = 60 (decenas de iteraciones en casos normales).
  * @returns {{ matrix: number[][], iterations: number, distance: number, maxAbsDiff: number,
  *             converged: boolean, changed: boolean }}
  *   distance = ‖matrix − (A+Aᵀ)/2‖_F; maxAbsDiff = mayor cambio en una entrada;
- *   changed = maxAbsDiff > 1e-6.
+ *   changed = A no era ya válida (hubo que modificarla, poco o mucho: una correlación
+ *   singular como [[1,1],[1,1]] se mueve solo ~1e-8 y aun así changed = true, porque sin
+ *   ese cambio `cholesky` falla; quien quiera saber si el cambio es apreciable debe mirar
+ *   maxAbsDiff); converged = se alcanzó `tol` en `maxIter` iteraciones o menos (si no,
+ *   `matrix` sigue siendo válida y factorizable, pero no la más cercana).
+ * @throws Error code 'NOT_SQUARE' | 'NOT_FINITE' | 'ARGUMENT' (minEig fuera de [0, 1))
  */
 export function nearestCorr(A, { maxIter = 500, tol = 1e-9, minEig = 1e-8 } = {}) {
   const n = assertSquare(A, 'nearestCorr');
@@ -759,7 +771,7 @@ export function nearestCorr(A, { maxIter = 500, tol = 1e-9, minEig = 1e-8 } = {}
     for (let i = 0; i < n; i++) M[i] = Array.from(flat.subarray(i * n, (i + 1) * n));
     return M;
   };
-  const finish = (flat, iterations, converged) => {
+  const finish = (flat, iterations, converged, changed) => {
     // Simetría y diagonal exactas.
     for (let i = 0; i < n; i++) {
       flat[i * n + i] = 1;
@@ -781,12 +793,13 @@ export function nearestCorr(A, { maxIter = 500, tol = 1e-9, minEig = 1e-8 } = {}
       distance: frobDiff(flat, a0),
       maxAbsDiff,
       converged,
-      changed: maxAbsDiff > 1e-6,
+      changed,
     };
   };
-  if (n === 0) return finish(new Float64Array(0), 0, true);
+  if (n === 0) return finish(new Float64Array(0), 0, true, false);
 
-  // ¿Ya es válida? (diagonal 1 y autovalores ≥ minEig)
+  // ¿Ya es válida? Diagonal 1 y autovalores ≥ minEig, con 1e-12 de holgura: es el ruido de
+  // redondeo de los autovalores (~n·ε·‖A‖) y hace que la propia salida se reconozca válida.
   let unitDiag = true;
   for (let i = 0; i < n; i++) {
     if (Math.abs(a0[i * n + i] - 1) > 1e-12) { unitDiag = false; break; }
@@ -795,7 +808,7 @@ export function nearestCorr(A, { maxIter = 500, tol = 1e-9, minEig = 1e-8 } = {}
     const { d } = jacobiFlat(Float64Array.from(a0), n);
     let lo = Infinity;
     for (let i = 0; i < n; i++) if (d[i] < lo) lo = d[i];
-    if (lo >= minEig) return finish(Float64Array.from(a0), 0, true);
+    if (lo >= minEig - 1e-12) return finish(Float64Array.from(a0), 0, true, false);
   }
 
   const nn = n * n;
@@ -833,9 +846,9 @@ export function nearestCorr(A, { maxIter = 500, tol = 1e-9, minEig = 1e-8 } = {}
     for (let i = 0; i < n; i++) {
       for (let j = 0; j < n; j++) polished[i * n + j] *= s[i] * s[j];
     }
-    return finish(polished, iterations, converged);
+    return finish(polished, iterations, converged, true);
   }
-  return finish(y, iterations, converged);
+  return finish(y, iterations, converged, true);
 }
 
 // ─────────────────────────── Mínimos cuadrados ───────────────────────────
@@ -1112,6 +1125,10 @@ function olsQR(columns, y, n, k, norms, rankTol) {
  *   · hasConst: la constante está en el espacio de columnas (columna de unos o juego
  *     completo de ficticias). Como statsmodels: r2 = 1 − rss/tss con tss centrada si
  *     hasConst y sin centrar si no; adjR2 = 1 − (n − hasConst)/(n−k)·(1 − r2).
+ *     Criterio numérico: ‖1 − P·1‖² ≤ 1e-10·n (P = proyector sobre las columnas), o una
+ *     columna constante no nula. Es algo más laxo que la prueba de rango de statsmodels:
+ *     solo difiere si el vector de unos queda a menos de ~1e-5 (seno del ángulo) del
+ *     espacio de columnas sin estar en él.
  *   · logLik gaussiana concentrada = −n/2·(ln 2π + ln(rss/n) + 1); aic = −2·logLik + 2k;
  *     bic = −2·logLik + k·ln n (k = nº de columnas; σ² no cuenta, como statsmodels).
  *   · cond: estimación (norma 1) del número de condición del diseño equilibrado; por

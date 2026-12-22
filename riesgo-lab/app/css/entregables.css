@@ -13,7 +13,10 @@
 .py-main { min-width: 0; display: flex; flex-direction: column; }
 .py-explain { padding: var(--sp-4); border-bottom: 1px solid var(--line); }
 .py-main > .code { border: 0; border-radius: 0; max-height: 62vh; }
-.report-body { padding: var(--sp-4) var(--sp-5); gap: var(--sp-3); }
+.report-tabs { padding: 0 var(--sp-3); }
+.report-body { padding: var(--sp-4) var(--sp-5) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.report-body .kv { grid-template-columns: minmax(140px, 220px) minmax(0, 1fr); }
+.report-body .kv dd { font-family: var(--font-ui); }
 .report-body h2 { margin-bottom: var(--sp-2); }
 .report-body h3 { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--line); }
 .report-body h4 { margin-top: var(--sp-2); color: var(--ink-2); }
