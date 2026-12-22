@@ -294,6 +294,116 @@ async function exportCheck(page, tag) {
   ok(`[${tag}] chartToDataUrl en los dos temas para 6 componentes (${times}); vacío → «${res.emptyRejects}»`);
 }
 
+// Entradas raras: nada debe lanzar; cada caso acaba en un gráfico o en «Sin datos».
+async function edgeCases(page, tag) {
+  const res = await page.evaluate(async () => {
+    const { html, render } = window.__preact;
+    const C = window.__charts;
+    const host = document.createElement('div');
+    host.style.cssText = 'width:480px;margin:0 auto';
+    document.body.appendChild(host);
+    const f32 = (a) => Float32Array.from(a), f64 = (a) => Float64Array.from(a);
+    const day = (i) => Date.UTC(2027, 0, 1 + i);
+    const t = f64([0, 1, 2, 3, 4].map(day));
+    const rnd = (() => { let s = 7; return () => { s = (s * 16807) % 2147483647; return s / 2147483647 - 0.5; }; })();
+    const cases = [
+      ['abanico de un paso', C.FanChart, { times: f64([day(0)]), bands: { p: [5, 50, 95], values: [f32([1]), f32([2]), f32([3])] } }, 'plot'],
+      ['abanico con NaN', C.FanChart, { times: t, bands: { p: [5, 50, 95], values: [f32([1, NaN, 1, 1, 1]), f32([2, 2, NaN, 2, 2]), f32([3, 3, 3, NaN, 3])] }, mean: f32([2, 2, 2, 2, 2]), samplePaths: [f32([1, 2, 3, 2, 1]), f32([1])], showPaths: true }, 'plot'],
+      ['abanico solo con mediana', C.FanChart, { times: t, bands: { p: [50], values: [f32([1, 2, 3, 2, 1])] } }, 'plot'],
+      ['abanico plano con paso elegido', C.FanChart, { times: t, bands: { p: [25, 50, 75], values: [f32([5, 5, 5, 5, 5]), f32([5, 5, 5, 5, 5]), f32([5, 5, 5, 5, 5])] }, selectedStep: 2, onStepSelect() {} }, 'plot'],
+      ['abanico con percentiles sueltos', C.FanChart, { times: t, bands: { p: [10, 50, 90, 97], values: [f32([1, 1, 1, 1, 1]), f32([2, 2, 2, 2, 2]), f32([3, 3, 3, 3, 3]), f32([4, 4, 4, 4, 4])] }, history: { t: f64([day(-3), day(-2), day(-1)]), y: f64([2, NaN, 2.2]) }, selectedStep: 99 }, 'plot'],
+      ['abanico todo NaN', C.FanChart, { times: t, bands: { p: [5, 95], values: [f32([NaN, NaN, NaN, NaN, NaN]), f32([NaN, NaN, NaN, NaN, NaN])] } }, 'empty'],
+      ['abanico sin props', C.FanChart, {}, 'empty'],
+      ['línea de un punto', C.LineChart, { series: [{ name: 'a', t: f64([day(0)]), y: f64([3]) }] }, 'plot'],
+      ['línea constante en logarítmica', C.LineChart, { series: [{ name: 'a', t, y: f64([3, 3, 3, 3, 3]) }], logScale: true }, 'plot'],
+      ['línea con huecos, negativos y marcas rotas', C.LineChart, { series: [{ name: 'a', t, y: f64([1, NaN, -2, NaN, 4]) }, { name: 'b', t, y: [NaN, NaN, NaN, NaN, NaN] }, null], logScale: true, marks: [{ t: t[2], label: 'marca' }, { t: NaN, label: 'rota' }, null], bandsY: [{ from: -1, to: 1, label: 'franja' }, { from: NaN, to: 2 }] }, 'plot'],
+      ['línea con nueve series', C.LineChart, { series: Array.from({ length: 9 }, (_, k) => ({ name: `Serie con nombre largo ${k + 1}`, t, y: f64([k, k + 1, k + 0.5, k + 2, k + 1]) })) }, 'plot'],
+      ['línea con énfasis', C.LineChart, { series: [{ name: 'a', t, y: f64([1, 2, 3, 2, 1]), emphasis: true }, { name: 'b', t, y: f64([2, 1, 2, 1, 2]) }], percent: true }, 'plot'],
+      ['línea sin props', C.LineChart, {}, 'empty'],
+      ['histograma de un valor', C.Histogram, { values: f64([3]) }, 'plot'],
+      ['histograma de constantes', C.Histogram, { values: f64([2, 2, 2, 2]), markers: [{ x: 2, label: 'm' }, { x: NaN, label: 'rota' }] }, 'plot'],
+      ['histograma con infinitos', C.Histogram, { values: [1, 2, Infinity, -Infinity, NaN, 3, 2, 2], compare: { name: 'c', values: [] }, curves: [{ name: 'k', x: [], y: [] }, null] }, 'plot'],
+      ['histograma con intervalos dados', C.Histogram, { bins: { edges: [0, 1, 3, 10], counts: [5, 0, 2] }, curves: [{ name: 'k', x: [0, 5, 10], y: [0.1, 0.2, 0.05] }], unit: 'MWh' }, 'plot'],
+      ['histograma con rango', C.Histogram, { values: Float64Array.from({ length: 500 }, rnd), range: [-0.1, 0.1], compare: { name: 'otra', values: Float64Array.from({ length: 80 }, rnd) }, percent: true }, 'plot'],
+      ['histograma sin props', C.Histogram, {}, 'empty'],
+      ['cuantil-cuantil constante', C.QQPlot, { sample: f64([1, 1, 1, 1, 1, 1]) }, 'plot'],
+      ['cuantil-cuantil mínimo', C.QQPlot, { sample: [1, 2, 3, 4] }, 'plot'],
+      ['cuantil-cuantil con teórica inservible', C.QQPlot, { sample: [1, 2, 3, 4, 5, 6, 7, 8], theoretical: [1] }, 'empty'],
+      ['cuantil-cuantil grande', C.QQPlot, { sample: Float64Array.from({ length: 30000 }, rnd) }, 'plot'],
+      ['autocorrelación sin n', C.AcfChart, { acf: [1, 0.5, 0.2] }, 'plot'],
+      ['autocorrelación con NaN', C.AcfChart, { acf: [1, NaN, 0.3], n: 10, compare: { name: 'x', acf: [1] } }, 'plot'],
+      ['autocorrelación larga', C.AcfChart, { acf: Array.from({ length: 400 }, (_, i) => Math.cos(i / 5) * Math.exp(-i / 80)), n: 5000, maxLag: 300 }, 'plot'],
+      ['autocorrelación vacía', C.AcfChart, { acf: [1] }, 'empty'],
+      ['matriz 1×1', C.Heatmap, { labels: ['a'], matrix: [[1]] }, 'plot'],
+      ['matriz con NaN y fuera de rango', C.Heatmap, { labels: ['a', 'b', 'con un nombre larguísimo que no cabe en ningún sitio'], matrix: [[1, NaN, 2], [NaN, 1, -3], [2, -3, 1]], onCellClick() {}, selected: [0, 2] }, 'plot'],
+      ['matriz incompleta', C.Heatmap, { labels: ['a', 'b'], matrix: [[1]] }, 'empty'],
+      ['dispersión de un punto', C.ScatterChart, { x: [1], y: [2], fitLine: true, highlightTails: true }, 'plot'],
+      ['dispersión de puntos iguales', C.ScatterChart, { x: [1, 1, 1], y: [2, 2, 2], fitLine: true }, 'plot'],
+      ['dispersión con colas', C.ScatterChart, { x: Float64Array.from({ length: 60 }, rnd), y: Float64Array.from({ length: 60 }, rnd), highlightTails: true, fitLine: { slope: 1, intercept: 0, label: 'identidad' }, percent: true }, 'plot'],
+      ['dispersión con NaN', C.ScatterChart, { x: [NaN, 1], y: [2, NaN] }, 'empty'],
+      ['barras con negativos y NaN', C.BarChart, { categories: ['a', 'b', 'c'], values: [-1, 2, NaN], errorLow: [-2, 1, 0], errorHigh: [0, 3, 1], compare: { name: 'c', values: [0, NaN, 1] } }, 'plot'],
+      ['barra única en horizontal', C.BarChart, { categories: ['una categoría con un nombre muy largo que hay que recortar'], values: [0], horizontal: true }, 'plot'],
+      ['barras negativas en horizontal', C.BarChart, { categories: ['a', 'b', 'c', 'd'], values: [-3, -1, 2, 4], horizontal: true, highlight: 'c', unit: '€' }, 'plot'],
+      ['barras todo NaN', C.BarChart, { categories: ['a'], values: [NaN] }, 'empty'],
+      ['minigráfico de un punto', C.Sparkline, { y: [1] }, 'spark'],
+      ['minigráfico con huecos', C.Sparkline, { y: [NaN, 1, NaN, 2, 3, NaN] }, 'spark'],
+      ['minigráfico largo', C.Sparkline, { y: Float64Array.from({ length: 20000 }, rnd) }, 'spark'],
+      ['gráfico suelto sin opción', C.EChart, { option: null }, 'any'],
+      ['pequeños múltiplos vacíos', C.MultiLine, { panels: [] }, 'empty'],
+    ];
+    const boxes = cases.map(([name, Comp, props]) => {
+      const box = document.createElement('div');
+      host.appendChild(box);
+      render(html`<${Comp} title=${name} ...${props} />`, box);
+      return box;
+    });
+    await new Promise((r) => setTimeout(r, 700));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const out = [];
+    cases.forEach(([name, , , want], i) => {
+      const box = boxes[i];
+      const got = box.querySelector('.chart-plot canvas') ? 'plot' : box.querySelector('.chart-empty') ? 'empty' : box.querySelector('.chart-spark') ? 'spark' : 'nothing';
+      if (want !== 'any' && got !== want) out.push(`${name}: se esperaba ${want} y hay ${got}`);
+      // tabla de datos: tampoco debe fallar
+      const btn = [...box.querySelectorAll('.chart-btn')].find((b) => b.textContent === 'Ver datos');
+      if (btn) btn.click();
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    let tables = 0;
+    boxes.forEach((box) => { if (box.querySelector('.chart-table')) tables++; });
+    boxes.forEach((box) => render(null, box));
+    host.remove();
+    return { n: cases.length, problems: out, tables };
+  });
+  for (const p of res.problems) fail(`[${tag}] caso límite · ${p}`);
+  if (res.tables < 20) fail(`[${tag}] casos límite: solo ${res.tables} tablas de datos`);
+  ok(`[${tag}] ${res.n} casos límite sin errores (${res.tables} tablas de datos abiertas)`);
+}
+
+// El tema del sistema (prefers-color-scheme) cuando la página no fija data-theme.
+async function systemThemeCheck() {
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 }, deviceScaleFactor: 1, colorScheme: 'dark' });
+  const page = await context.newPage();
+  page.on('console', (m) => { if (m.type() === 'error') fail(`[sistema] consola: ${m.text()}`); });
+  page.on('pageerror', (e) => fail(`[sistema] excepción: ${e.message}`));
+  await page.goto(url, { waitUntil: 'load' });
+  await page.waitForFunction(() => window.__galleryReady === true, null, { timeout: 20000 });
+  await page.click('#theme-auto');
+  await settle(page, 400);
+  const probe = () => page.evaluate(() => {
+    const plot = document.querySelector('#fan .chart-plot');
+    const inst = window.echarts.getInstanceByDom(plot);
+    return { dark: window.__chartPalette().dark, surface: window.__chartPalette().surface, label: inst.getOption().yAxis[0].axisLabel.color, attr: document.documentElement.getAttribute('data-theme') };
+  });
+  const a = await probe();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await settle(page, 400);
+  const b = await probe();
+  if (!a.dark || a.attr !== null || b.dark || a.label === b.label) fail(`[sistema] los gráficos no siguen prefers-color-scheme: ${JSON.stringify(a)} → ${JSON.stringify(b)}`);
+  else ok(`[sistema] sin data-theme, los gráficos siguen el tema del sistema: ${a.surface} → ${b.surface}`);
+  await context.close();
+}
+
 async function perfCheck(page, tag) {
   await page.locator('#perf').scrollIntoViewIfNeeded();
   const rows = await page.evaluate(() => window.__measure());
@@ -356,6 +466,7 @@ try {
       await interactions(page, tag, viewport.width < 600);
       await exportCheck(page, tag);
       if (theme === 'light') await perfCheck(page, tag);
+      if (viewport.width > 600) await edgeCases(page, tag);
       // cambio de tema en caliente: los gráficos se repintan sin errores
       await page.click(theme === 'dark' ? '#theme-light' : '#theme-dark');
       await settle(page, 400);
@@ -370,6 +481,8 @@ try {
       await context.close();
     }
   }
+  console.log('\nTema del sistema');
+  await systemThemeCheck();
 } catch (err) {
   fail(`la prueba se interrumpió: ${err.stack || err}`);
 } finally {

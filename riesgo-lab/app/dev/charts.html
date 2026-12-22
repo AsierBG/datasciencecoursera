@@ -356,7 +356,9 @@ function OneOff() {
   const t = D.tR.subarray(D.tR.length - days), v = D.vol30.subarray(D.vol30.length - days);
   const option = useMemo(() => ({ pal }) => ({
     xAxis: { type: 'time' },
-    yAxis: { type: 'value', scale: true, axisLabel: { formatter: (x) => `${num(x * 100, 0)} %` } },
+    yAxis: { type: 'value', scale: true, axisLabel: { formatter: (x) => num(x * 100, 0) } },
+    graphic: [{ type: 'text', left: 0, top: 0, style: { text: '%', fill: pal.text2, fontSize: 11, fontFamily: pal.fontUi } }],
+    grid: { top: 22 },
     tooltip: { trigger: 'axis', formatter: (ps) => `${date(ps[0].value[0])} · ${pct(ps[0].value[1], 1)}` },
     series: [{ type: 'line', data: Array.from(t, (ms, i) => [ms, v[i]]), lineStyle: { color: pal.series[0] }, areaStyle: { color: pal.series[0], opacity: 0.1 } }],
   }), []);
@@ -367,11 +369,15 @@ function OneOff() {
 }
 
 function ThemeToggle() {
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme || 'light');
-  const set = (t) => { document.documentElement.dataset.theme = t; setTheme(t); };
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme || 'auto');
+  const set = (t) => {
+    if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+    setTheme(t);
+  };
   return html`<div class="segmented" role="group" aria-label="Tema">
     <button type="button" id="theme-light" aria-pressed=${theme === 'light'} onClick=${() => set('light')}>Claro</button>
     <button type="button" id="theme-dark" aria-pressed=${theme === 'dark'} onClick=${() => set('dark')}>Oscuro</button>
+    <button type="button" id="theme-auto" aria-pressed=${theme === 'auto'} onClick=${() => set('auto')} title="Sigue el tema del sistema (prefers-color-scheme)">Sistema</button>
   </div>`;
 }
 
@@ -573,7 +579,9 @@ function Gallery() {
 
 render(html`<${Gallery} />`, document.getElementById('app'));
 window.__chartToDataUrl = chartToDataUrl;
-window.__charts = { FanChart, LineChart, Histogram, Heatmap, AcfChart, BarChart, QQPlot, ScatterChart };
+window.__chartPalette = chartPalette;
+window.__preact = { html, render };
+window.__charts = { FanChart, LineChart, MultiLine, Histogram, Heatmap, AcfChart, BarChart, QQPlot, ScatterChart, Sparkline, EChart };
 requestAnimationFrame(() => requestAnimationFrame(() => { window.__galleryReady = true; }));
 </script>
 </body>

@@ -346,7 +346,9 @@ export async function applyRecommendation(variableId) {
   if (!summary || summary.converged !== false) return summary;
   let list = [];
   try { list = await fitCandidates(variableId); } catch { list = []; }
-  const best = list.find((c) => c.summary && c.summary.converged !== false);
+  // EWMA solo como último recurso: a horizontes largos su volatilidad simulada tiende a apagarse.
+  const usable = list.filter((c) => c.summary && c.summary.converged !== false);
+  const best = usable.find((c) => c.spec.vol !== 'ewma') || usable[0];
   if (!best || blocksKey(best.spec) === blocksKey(rec.primary.spec)) return summary;
   const reason = summary.message || 'la calibración no ha convergido';
   updateVariable(variableId, (x) => {

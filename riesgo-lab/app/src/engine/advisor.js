@@ -364,7 +364,7 @@ export function recommend(meta, d) {
     if (flags.jumps && !useJumps) alt({ jumps: true, vol: 'const', dist: 'normal' }, 'Con un proceso de saltos explícito en lugar de colas gruesas.');
     if (useJumps) alt({ jumps: false, vol: flags.archEffects ? 'garch' : 'const', dist: 't' }, 'Sin saltos, con colas t: más simple de calibrar y a menudo suficiente.');
     if (vol === 'garch') alt({ vol: 'gjr' }, 'Permite que las caídas suban la volatilidad más que las subidas.');
-    if (vol !== 'const' && vol !== 'ewma') alt({ vol: 'ewma' }, 'Versión más sencilla de la volatilidad cambiante, con un solo parámetro: útil si la persistencia de GARCH sale pegada a 1.');
+    if (vol !== 'const' && vol !== 'ewma') alt({ vol: 'ewma' }, 'Versión más sencilla de la volatilidad cambiante, con un solo parámetro: útil si la persistencia de GARCH sale pegada a 1. Pensada para horizontes cortos: a horizontes largos su volatilidad simulada tiende a apagarse.');
   }
   for (const a of alternatives) delete a.key;
 

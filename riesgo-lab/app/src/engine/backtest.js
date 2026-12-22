@@ -15,7 +15,7 @@
 //   medias se reutilizan los últimos parámetros (siempre estimados con datos anteriores al origen).
 //
 // BacktestResult = {
-//   horizon, nPaths, refitEvery, nOrigins, spacing, overlapping,
+//   horizon, nPaths, refitEvery, nOrigins, effectiveOrigins, spacing, overlapping,
 //   origins: [{ i, t0, tH, last, realized, median, mean, pit, bands: { '0.5': [lo, hi], … }, inside: { '0.5': bool, … } }],
 //   coverage: [{ nominal, empirical, n, misses, kupiec: { stat, pValue, reject } }],
 //   independence: { stat, pValue, reject } | null,     // Christoffersen sobre los fallos del intervalo del 90 %
@@ -91,10 +91,10 @@ export async function backtest(series, spec, opts = {}, hooks = {}) {
     let fitted;
     try {
       if (params === null || k % refitEvery === 0) {
-        fitted = fitModel(train, btSpec, {});
+        fitted = fitModel(train, btSpec, { withStderr: false });
         params = fitted.params;
       } else {
-        fitted = fitModel(train, { ...btSpec, params }, { fixedParams: params });
+        fitted = fitModel(train, { ...btSpec, params }, { fixedParams: params, withStderr: false });
       }
     } catch (e) {
       failures++;
@@ -165,11 +165,13 @@ export async function backtest(series, spec, opts = {}, hooks = {}) {
   for (const o of origins) { err += o.realized - o.median; lvl += Math.abs(o.realized); }
   const bias = { meanError: err / m, relative: lvl > 0 ? err / lvl : NaN };
 
-  // Veredicto: margen de error binomial de cada cobertura.
+  // Veredicto: margen de error binomial de cada cobertura. Si las ventanas se solapan, los
+  // aciertos consecutivos no son independientes: se usa un número efectivo de pruebas menor.
+  const nEff = overlapping && horizon > 0 ? Math.max(3, (m * spacing) / horizon) : m;
   let worst = 0;
   let worstTxt = '';
   for (const c of coverage) {
-    const se = Math.sqrt((c.nominal * (1 - c.nominal)) / c.n);
+    const se = Math.sqrt((c.nominal * (1 - c.nominal)) / nEff);
     const zc = (c.empirical - c.nominal) / (se || 1);
     if (Math.abs(zc) > Math.abs(worst)) {
       worst = zc;
@@ -182,5 +184,5 @@ export async function backtest(series, spec, opts = {}, hooks = {}) {
   else if (worst < 0) verdict = { level: Math.abs(worst) > 3 ? 'bad' : 'warn', text: `El modelo se queda corto: ${worstTxt}. Sus abanicos habrían sido demasiado estrechos; revisa la volatilidad, las colas o los saltos.` };
   else verdict = { level: Math.abs(worst) > 3 ? 'bad' : 'warn', text: `El modelo exagera la incertidumbre: ${worstTxt}. Sus abanicos habrían sido demasiado anchos; puede sobrar volatilidad o faltar reversión a la media.` };
 
-  return { horizon, nPaths, refitEvery, nOrigins: m, spacing, overlapping, origins, coverage, independence, pit, pitTest, bias, verdict, notes };
+  return { horizon, nPaths, refitEvery, nOrigins: m, effectiveOrigins: nEff, spacing, overlapping, origins, coverage, independence, pit, pitTest, bias, verdict, notes };
 }

@@ -61,7 +61,7 @@
 import { specName } from './advisor.js';
 import { FREQS, periodsPerYear, nextTimes } from './core/time.js';
 import { lgamma } from './core/special.js';
-import { auto, num, int, pct, pval, dateFor, dateTime } from '../ui/fmt.js';
+import { auto, num as fmtNum, int, pct, pval, dateFor, dateTime } from '../ui/fmt.js';
 
 // Los contenidos didácticos se cargan sin que su ausencia impida generar el informe.
 let CONTENT = {};
@@ -76,6 +76,8 @@ try {
 // ═════════════════════════════════════════════════════════════════════════════════════
 
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+/** Número con decimales fijos; un valor que redondea a cero se escribe sin signo ("0,00", no "−0,00"). */
+const num = (x, digits = 2) => fmtNum(x, digits).replace(/^−(0(?:,0+)?)$/, '$1');
 const arr = (x) => (Array.isArray(x) ? x : []);
 const obj = (x) => (x && typeof x === 'object' ? x : {});
 const str = (x) => (typeof x === 'string' ? x.trim() : (isNum(x) ? String(x) : ''));
@@ -985,7 +987,7 @@ function secDatos(ctx) {
     out.push(table('Históricos: cobertura y estadísticos básicos (cada variable en su unidad)',
       ['Símbolo', R('Obs.'), 'Desde', 'Hasta', 'Frecuencia', R('Mínimo'), R('Media'), R('Máximo'), R('Último')],
       withStats.map((x) => {
-        const dec = decimalsFor(maxAbs([x.stats.mean, x.stats.max]));
+        const dec = decimalsFor(Math.max(Math.abs(x.stats.mean), Math.abs(x.stats.max - x.stats.min) / 4));
         return [lit(x.symbol), int(x.stats.n), dateFor(x.stats.start, x.freq), dateFor(x.stats.end, x.freq), cap(freqLabel(x.freq)),
           num(x.stats.min, dec), num(x.stats.mean, dec), num(x.stats.max, dec), num(x.stats.last, dec)];
       })));
@@ -1592,7 +1594,7 @@ function centralBlocks(ctx, x) {
   const H = sv ? seq(obj(sv.bands).values).length && seq(sv.bands.values[0]).length : 0;
   if (sv && H > 0) {
     const ks = [...new Set([0, Math.round((H - 1) / 4), Math.round((H - 1) / 2), Math.round((3 * (H - 1)) / 4), H - 1])].filter((k) => k >= 0 && k < H);
-    const dec = decimalsFor(maxAbs(ks.map((k) => bandAt(sv, 95, k))));
+    const dec = decimalsFor(Math.max(maxAbs(ks.map((k) => bandAt(sv, 50, k))), maxAbs(ks.map((k) => bandAt(sv, 95, k) - bandAt(sv, 5, k))) / 4));
     const rows = ks.map((k) => [int(k + 1), isNum(times[k]) ? dateFor(times[k], ctx.freq) : '—',
       num(bandAt(sv, 5, k), dec), num(bandAt(sv, 25, k), dec), num(bandAt(sv, 50, k), dec), num(bandAt(sv, 75, k), dec), num(bandAt(sv, 95, k), dec),
       num(seq(sv.mean)[k], dec), num(seq(sv.center)[k], dec)]);
@@ -2321,6 +2323,10 @@ td { vertical-align: top; padding: 1.2mm 2mm 1.2mm 0; border-bottom: .3pt solid 
 tbody tr:last-child td { border-bottom: .9pt solid var(--ink); }
 th:last-child, td:last-child { padding-right: 0; }
 th.r, td.r { text-align: right; white-space: nowrap; }
+td.nw, table.compact caption.nw { white-space: nowrap; }
+table.compact { width: auto; min-width: 45%; }
+table.compact th, table.compact td { padding-right: 6mm; }
+table.compact th:last-child, table.compact td:last-child { padding-right: 0; }
 tr { break-inside: avoid; page-break-inside: avoid; }
 .math-block { margin: 3mm 0 3.5mm 8mm; overflow-x: auto; overflow-y: hidden; break-inside: avoid; }
 math { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", "Libertinus Math", "DejaVu Math TeX Gyre", "Noto Sans Math", "Times New Roman", "DejaVu Serif", serif; font-size: 1.06em; }
@@ -2383,11 +2389,15 @@ export function renderHtml(model, { figures = {}, mathToHtml = null } = {}) {
         case 'kv': parts.push(`<dl class="kv">${b.items.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`); break;
         case 'table': {
           let cap0 = '';
-          if (b.caption) { counters.table++; cap0 = `<caption><strong>Tabla ${counters.table}.</strong> ${esc(b.caption)}</caption>`; }
-          const cls = (c) => (c.align === 'right' ? ' class="r"' : '');
-          const head = `<thead><tr>${b.columns.map((c) => `<th scope="col"${cls(c)}>${esc(c.label)}</th>`).join('')}</tr></thead>`;
-          const rows = b.rows.map((r) => `<tr>${r.map((c, i) => `<td${cls(b.columns[i])}>${esc(c)}</td>`).join('')}</tr>`).join('');
-          parts.push(`<div class="table-wrap"><table>${cap0}${head}<tbody>${rows}</tbody></table></div>`);
+          if (b.caption) { counters.table++; cap0 = `<caption${b.caption.length <= 90 ? ' class="nw"' : ''}><strong>Tabla ${counters.table}.</strong> ${esc(b.caption)}</caption>`; }
+          // Las columnas de texto corto (fechas, símbolos, veredictos) no se parten en varias líneas.
+          const short = b.columns.map((c, i) => c.align !== 'right' && b.rows.every((r) => String(r[i] ?? '').length <= 20));
+          const cls = (c, i) => (c.align === 'right' ? ' class="r"' : short[i] ? ' class="nw"' : '');
+          const head = `<thead><tr>${b.columns.map((c, i) => `<th scope="col"${cls(c, i)}>${esc(c.label)}</th>`).join('')}</tr></thead>`;
+          const rows = b.rows.map((r) => `<tr>${r.map((c, i) => `<td${cls(b.columns[i], i)}>${esc(c)}</td>`).join('')}</tr>`).join('');
+          // Una tabla solo de cifras (una matriz, por ejemplo) no se estira a todo el ancho.
+          const compact = b.columns.length <= 8 && b.columns.slice(1).every((c) => c.align === 'right') && short[0];
+          parts.push(`<div class="table-wrap"><table${compact ? ' class="compact"' : ''}>${cap0}${head}<tbody>${rows}</tbody></table></div>`);
           break;
         }
         case 'math': parts.push(`<div class="math-block">${mathHtml(b.tex, true, mathToHtml)}</div>`); break;

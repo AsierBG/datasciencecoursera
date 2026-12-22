@@ -580,10 +580,10 @@ test('marcado en línea: solo en párrafos, listas y notas; el resto es texto ll
   assert.ok(html.includes('<p>Una <strong>negrita con <code class="tex">a_1</code> dentro</strong>, una <em>cursiva</em> y un enlace a paseo aleatorio.</p>'));
   assert.ok(html.includes('<p>Sin marcado: 2 * 3 * 4, un solo $ y \\barra.</p>'));
   assert.ok(html.includes('<ul><li>Uno con <code class="tex">x^2</code></li><li><strong>dos</strong></li></ul>'));
-  assert.ok(html.includes('<td>**no negrita** y $x$</td><td class="r">x|y</td>'));
+  assert.ok(html.includes('<td class="nw">**no negrita** y $x$</td><td class="r">x|y</td>'));
   assert.ok(html.includes('<dt>Etiqueta &lt;b&gt;</dt><dd>valor con *asteriscos* y 5 $ y 3 $</dd>'));
   assert.ok(html.includes('<aside class="note warn"><p><span class="tag">Aviso</span>Ojo &amp; <em>cuidado</em></p></aside>'));
-  assert.ok(html.includes('<caption><strong>Tabla 1.</strong> Con |barras| y $no mates$</caption>'));
+  assert.ok(html.includes('<caption class="nw"><strong>Tabla 1.</strong> Con |barras| y $no mates$</caption>'));
   assert.ok(html.includes('<th scope="col" class="r">n</th>'));
   parseHtml(html);
   const md = renderMarkdown(model);
@@ -856,6 +856,7 @@ function heatSvg(labels, matrix) {
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 }
 
+const BLOCK_NAMES = { transform: 'Transformación', seasonality: 'Estacionalidad', mean: 'Media', vol: 'Volatilidad', dist: 'Innovaciones', jumps: 'Saltos', drift: 'Senda central' };
 let realReport = null;   // { html, md } para la prueba de Chromium
 
 test('extremo a extremo: informe real a partir de futuros_sinteticos.csv', async (t) => {
@@ -883,7 +884,7 @@ test('extremo a extremo: informe real a partir de futuros_sinteticos.csv', async
     variables.push({ ...d, description: 'Futuro sintético de ejemplo.', kind: 'historical', nature: meta.nature, freq: 'B', seriesId: ser.id,
       model: { ...rec.primary.spec, params: fm.params, paramsSource: 'fit' }, fit: fits[d.id], advice: E.adviceSnapshot(rec, now), notes: {} });
     decisions.push({ ts: now + j * 1000, scope: 'datos', key: 'carga', source: 'usuario', title: `Se carga el histórico de «${d.name}»`, detail: `${ser.y.length} datos, frecuencia diaria (días laborables), del archivo futuros_sinteticos.csv.` });
-    decisions.push({ ts: now + 60_000 + j * 1000, scope: `variable:${d.id}`, key: 'modelo', choice: rec.primary.presetId || 'custom', source: 'consejero', title: `«${d.name}» · Se adopta la propuesta del consejero: ${rec.primary.name}`, detail: rec.steps.map((s) => `${s.decision}: ${s.label}.`).join(' ') });
+    decisions.push({ ts: now + 60_000 + j * 1000, scope: `variable:${d.id}`, key: 'modelo', choice: rec.primary.presetId || 'custom', source: 'consejero', title: `«${d.name}» · Se adopta la propuesta del consejero: ${rec.primary.name}`, detail: rec.steps.map((s) => `${BLOCK_NAMES[s.decision] || s.decision}: ${s.label}.`).join(' ') });
   });
   const ids = defs.map((d) => d.id);
   const aligned = E.alignResiduals(ids.map((id) => ({ id, t: fitted[id].fitted.t, z: fitted[id].fitted.z })));

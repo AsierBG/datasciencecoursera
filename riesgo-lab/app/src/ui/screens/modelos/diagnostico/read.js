@@ -65,7 +65,7 @@ export function calendarText(steps, freq) {
   return txt === stepsText(steps, freq) ? null : txt;
 }
 
-function join(list) {
+export function join(list) {
   if (list.length <= 1) return list.join('');
   return `${list.slice(0, -1).join(', ')} y ${list[list.length - 1]}`;
 }
@@ -126,9 +126,15 @@ export function levelSentence(lr, freq) {
 
 // ── Hallazgos ────────────────────────────────────────────────────────────────
 
-const SEASON_SHORT = { hod: 'horario', dow: 'semanal', moy: 'anual' };
+export const SEASON_SHORT = { hod: 'horario', dow: 'semanal', moy: 'anual' };
 export const SEASON_LONG = { hod: 'la hora del día', dow: 'el día de la semana', moy: 'el mes del año' };
 const SEASON_SCOPE = { hod: 'dentro de cada día', dow: 'dentro de cada semana', moy: '' };
+
+/** «horario y semanal»: los patrones que el motor ha descontado antes de medir, o '' si ninguno. */
+export function adjustedText(d) {
+  const comps = d?.seasonallyAdjusted?.components || [];
+  return comps.length ? join(comps.map((c) => SEASON_SHORT[c] || c)) : '';
+}
 
 /** Mayor autocorrelación (en valor absoluto) de los primeros `max` retardos. */
 export function largestAcf(acf, max = 10) {
