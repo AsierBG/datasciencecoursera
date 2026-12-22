@@ -1,11 +1,15 @@
 /* Modelos · pestaña Modelo: propuesta, decisiones, calibración, comparación y variables sin histórico.
    Solo tokens de tokens.css. Prefijo propio: mdl-. */
 
+/* Párrafo de lectura con negritas, cifras o enlaces dentro (.prose es una columna flex y los separaría) */
+.mdl-p { font-family: var(--font-read); font-size: var(--fs-2); line-height: 1.58; color: var(--ink); max-width: 68ch; }
+
 /* ── Estado del modelo (línea fina de cabecera) ───────────────────── */
 
 .mdl-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--surface-1); border: 1px solid var(--line); border-left: 2px solid var(--warn); border-radius: var(--radius); }
 .mdl-status[data-state="ok"] { border-left-color: var(--good); }
-.mdl-status-text { display: flex; align-items: baseline; gap: var(--sp-3); flex: 1 1 320px; min-width: 0; }
+.mdl-status-text { display: flex; align-items: baseline; gap: var(--sp-3); flex: 1 1 430px; min-width: 0; }
+.mdl-status > .row { margin-left: auto; }
 .mdl-status-text > .pill { flex: none; align-self: flex-start; margin-top: 1px; }
 .mdl-status-text .recommend-tag { margin-right: 2px; }
 
@@ -18,8 +22,9 @@
 /* ── Sección de decisiones ────────────────────────────────────────── */
 
 .mdl-section { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
-.mdl-section-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-4); }
+.mdl-section-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--sp-4); }
 .mdl-section-head h2 { font-size: var(--fs-4); }
+.mdl-section-head p { grid-column: 1 / -1; }
 .mdl-decisions { display: flex; flex-direction: column; gap: var(--sp-2); }
 
 .mdl-decision[data-open="true"] { border-color: var(--line-strong); }
@@ -45,6 +50,7 @@
 .mdl-choices .choice[disabled] .choice-title, .mdl-choices .choice[disabled] .choice-text { color: var(--ink-3); }
 .mdl-choices .choice[disabled]:hover { border-color: var(--line); }
 .mdl-choices .choice-title .pill { font-weight: 500; }
+.mdl-choices .choice-title .recommend-tag { font-weight: 400; }
 
 /* Subpanel con las entradas de la opción elegida */
 .mdl-sub { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--surface-2); border-radius: var(--radius); min-width: 0; }
@@ -85,15 +91,30 @@
 .mdl-eqs .katex-display { margin: 0.35em 0; text-align: left; }
 .mdl-eqs .katex-display > .katex { text-align: left; }
 .mdl-legend .katex { font-size: 1em; }
-.mdl-read { display: block; min-width: 200px; max-width: 46ch; white-space: normal; font-family: var(--font-read); color: var(--ink); }
+.mdl-pname { display: block; font-weight: 600; }
+.mdl-read { display: block; min-width: 180px; max-width: 52ch; white-space: normal; font-family: var(--font-read); color: var(--ink-2); margin-top: 2px; }
+.mdl-cell-label { display: none; }
+.mdl-foot-text { flex: 1 1 260px; min-width: 0; }
+.mdl-fit-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); margin-top: 3px; }
 .mdl-fitstats { max-width: 520px; }
 .mdl-notice-more { margin-top: var(--sp-2); }
 
 /* ── Comparar con otros modelos ───────────────────────────────────── */
 
-.mdl-cand { display: flex; flex-direction: column; gap: 5px; min-width: 230px; max-width: 420px; white-space: normal; }
-.mdl-cand-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.mdl-cands { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); }
+.mdl-cand { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); align-items: start; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); }
+.mdl-cand:first-child { border-top: 0; }
+.mdl-cand[data-current="true"] { background: var(--accent-soft); }
+.mdl-cand-rank { font-family: var(--font-num); font-size: var(--fs-0); width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--ink-2); background: var(--surface-1); }
+.mdl-cand[data-rank="1"] .mdl-cand-rank { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.mdl-cand-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mdl-cand-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); }
+.mdl-cand-act { display: flex; align-items: center; min-height: 28px; }
 .mdl-health { display: flex; flex-wrap: wrap; gap: 4px; }
+.mdl-metrics { display: grid; grid-template-columns: repeat(5, max-content); gap: var(--sp-2) var(--sp-5); margin: 2px 0 0; }
+.mdl-metric { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.mdl-metric dt { font-size: var(--fs-0); color: var(--ink-3); }
+.mdl-metric dd { margin: 0; font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: var(--fs-1); white-space: nowrap; }
 
 /* ── Modelos clásicos ─────────────────────────────────────────────── */
 
@@ -116,6 +137,21 @@
 /* ── Pantallas estrechas ──────────────────────────────────────────── */
 
 @media (max-width: 860px) {
+  .mdl-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); }
+  /* La tabla de parámetros pasa a fichas: símbolo, nombre y lectura; debajo, estimación y error. */
+  .mdl-params thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .mdl-params table.table, .mdl-params tbody { display: block; }
+  .mdl-params tbody tr { display: grid; grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-2) var(--sp-2); padding: var(--sp-3); border-bottom: 1px solid var(--line); }
+  .mdl-params tbody tr:last-child { border-bottom: 0; }
+  .mdl-params .table td { display: block; padding: 0; border: 0; text-align: left; white-space: normal; }
+  .mdl-params .table td:nth-child(1) { grid-row: 1 / span 2; }
+  .mdl-params .table td:nth-child(2) { grid-column: 2 / -1; }
+  .mdl-params .table td:nth-child(3) { grid-column: 2; }
+  .mdl-params .table td:nth-child(4) { grid-column: 3; }
+  .mdl-cell-label { display: block; font-family: var(--font-ui); font-size: var(--fs-0); color: var(--ink-3); }
+  .mdl-read { min-width: 0; }
+  .mdl-cand { grid-template-columns: 26px minmax(0, 1fr); padding: var(--sp-3); }
+  .mdl-cand-act { grid-column: 2; }
   .mdl-decision .decision-head { padding: var(--sp-3); gap: var(--sp-2); }
   .mdl-decision .decision-body { padding: var(--sp-3); }
   .mdl-season-row { grid-template-columns: minmax(0, 1fr); }

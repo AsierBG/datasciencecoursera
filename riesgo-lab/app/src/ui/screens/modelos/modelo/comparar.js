@@ -7,7 +7,7 @@ import { BLOCKS, PRESETS, TESTS } from '../../../../content/index.js';
 import { baseSpec, presetOf, specName } from '../../../../engine/advisor.js';
 import { variableById } from '../../../store.js';
 import { chooseCandidate, fitCandidates, setModelSpec } from '../../../actions.js';
-import { Button, Card, DataTable, Explain, Notice, Pill, Progress, RichText, Term, Tex, toast } from '../../../components.js';
+import { Button, Card, Explain, Notice, Pill, Progress, RichText, Term, Tex, toast } from '../../../components.js';
 import { int, num } from '../../../fmt.js';
 import { BLOCK_ORDER, ProposalTag, choiceLabel, dynamicsKey, roundSig } from './shared.js';
 
@@ -54,36 +54,40 @@ export function Comparar({ variable, candidates, busy }) {
   };
 
   const working = running || !!busy;
-  const columns = [
-    { key: 'rank', label: '#', num: true, render: (r) => (r.rank ? int(r.rank) : '—') },
-    { key: 'name', label: 'Modelo', render: (r) => html`<div class="mdl-cand">
+  const metric = (label, value, title) => html`<div class="mdl-metric" title=${title}><dt>${label}</dt><dd>${value}</dd></div>`;
+  const row = (r, i) => {
+    const isCurrent = dynamicsKey(r.spec) === currentKey;
+    const s = r.summary;
+    return html`<li class="mdl-cand" key=${`${i}-${r.name}`} data-current=${String(isCurrent)} data-rank=${r.rank || ''}>
+      <span class="mdl-cand-rank" aria-label=${r.rank ? `Puesto ${r.rank}` : 'Sin puesto'}>${r.rank ? int(r.rank) : '—'}</span>
+      <div class="mdl-cand-main">
         <div class="mdl-cand-name"><strong>${r.name}</strong>
           ${r.role === 'propuesta' ? html`<${ProposalTag} />` : null}
-          ${dynamicsKey(r.spec) === currentKey ? html`<${Pill} tone="info" icon="check">el actual<//>` : null}</div>
-        ${r.summary ? html`<${Health} row=${r} />` : null}
-        <div class="small muted">${r.summary ? r.note : `No se ha podido calibrar: ${r.error || 'error desconocido'}`}</div>
-      </div>` },
-    { key: 'k', label: 'Parámetros', num: true, title: 'Número de parámetros estimados', render: (r) => (r.summary ? int(r.summary.nParams) : '—') },
-    { key: 'll', label: 'Log-verosimilitud', num: true, render: (r) => (r.summary ? num(Number.isFinite(r.summary.logLikY) ? r.summary.logLikY : r.summary.logLik, 1) : '—') },
-    { key: 'aic', label: 'AIC', num: true, render: (r) => (r.summary ? num(r.summary.aic, 1) : '—') },
-    { key: 'bic', label: 'BIC', num: true, render: (r) => (r.summary ? num(r.summary.bic, 1) : '—') },
-    { key: 'dbic', label: 'Distancia al mejor (BIC)', num: true, render: (r) => (r.summary && Number.isFinite(r.deltaBic) ? (r.deltaBic === 0 ? '0 · el mejor' : `+${num(r.deltaBic, 1)}`) : '—') },
-    { key: 'pick', label: '', render: (r, i) => {
-      if (!r.summary) return null;
-      if (dynamicsKey(r.spec) === currentKey) return html`<${Pill} tone="good">en uso<//>`;
-      return html`<${Button} id=${`elegir-${i}`} small onClick=${() => choose(r)}>Elegir<//>`;
-    } },
-  ];
+          ${isCurrent ? html`<${Pill} tone="info" icon="check">el actual<//>` : null}</div>
+        ${s ? html`<${Health} row=${r} />` : null}
+        <div class="small muted">${s ? r.note : `No se ha podido calibrar: ${r.error || 'error desconocido'}`}</div>
+        ${s ? html`<dl class="mdl-metrics">
+          ${metric('Parámetros', int(s.nParams), 'Número de parámetros estimados')}
+          ${metric('Log-verosimilitud', num(Number.isFinite(s.logLikY) ? s.logLikY : s.logLik, 1))}
+          ${metric('AIC', num(s.aic, 1))}
+          ${metric('BIC', num(s.bic, 1))}
+          ${metric('Distancia al mejor', Number.isFinite(r.deltaBic) ? (r.deltaBic === 0 ? '0 · el mejor' : `+${num(r.deltaBic, 1)}`) : '—', 'Diferencia de BIC con el mejor modelo de la lista')}
+        </dl>` : null}
+      </div>
+      <div class="mdl-cand-act">
+        ${!s ? null : isCurrent ? html`<${Pill} tone="good">en uso<//>` : html`<${Button} id=${`elegir-${i}`} small onClick=${() => choose(r)}>Elegir<//>`}
+      </div>
+    </li>`;
+  };
 
   return html`<${Card} id="modelo-comparar" kicker="Segunda opinión" title="Comparar con otros modelos"
     sub="Se calibran sobre el mismo histórico la propuesta, sus alternativas y tu modelo, y se ordenan por BIC."
     actions=${html`<${Button} id="comparar-ejecutar" icon="chart" variant=${list ? 'default' : 'primary'} busy=${working} onClick=${run}>${list ? 'Volver a comparar' : 'Comparar con otros modelos'}<//>`}>
     ${busy ? html`<${Progress} value=${busy.progress} label=${busy.label || 'Calibrando los modelos candidatos…'} />` : null}
     ${error ? html`<${Notice} tone="critical">${error}<//>` : null}
-    ${list && list.length ? html`<${DataTable} caption="Modelos candidatos ordenados por BIC" columns=${columns} rows=${list}
-      selected=${(r) => dynamicsKey(r.spec) === currentKey} />` : null}
+    ${list && list.length ? html`<ol class="mdl-cands" id="candidatos" aria-label="Modelos candidatos, del mejor al peor BIC">${list.map(row)}</ol>` : null}
     ${list && !list.length ? html`<${Notice} tone="warn">No ha salido ningún candidato calibrable para esta serie.<//>` : null}
-    ${!list && !working ? html`<p class="prose">Una decisión se defiende mejor cuando has visto las alternativas. Al pulsar el botón, cada candidato se calibra con tus datos (tarda unos segundos por modelo) y la tabla te dice cuál explica mejor el histórico con menos parámetros y cuál deja residuos limpios.</p>` : null}
+    ${!list && !working ? html`<p class="mdl-p">Una decisión se defiende mejor cuando has visto las alternativas. Al pulsar el botón, cada candidato se calibra con tus datos (tarda unos segundos por modelo) y la lista te dice cuál explica mejor el histórico con menos parámetros y cuál deja residuos limpios.</p>` : null}
     <${Explain} title="Cómo leer AIC y BIC">
       <${RichText} text=${[T.h0, T.statistic].join('\n\n')} />
       <${Tex} tex=${T.formula} block />

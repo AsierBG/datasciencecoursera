@@ -183,7 +183,7 @@ export async function copyText(text) {
 // ── Claude ───────────────────────────────────────────────────────────────────
 
 const CLAUDE_ERRORS = {
-  not_granted: 'No has dado permiso a esta página para usar Claude. Puedes seguir trabajando sin el asistente.',
+  not_granted: 'No has dado permiso a esta página para usar Claude. Puedes seguir trabajando sin el asistente; si cambias de idea, recarga la página y acepta el permiso cuando te lo vuelva a pedir.',
   sampling_disabled: 'Claude no está disponible para esta cuenta.',
   not_declared: 'Esta versión de la página no tiene activado el asistente.',
   capability_disabled: 'El asistente no está disponible en esta vista.',

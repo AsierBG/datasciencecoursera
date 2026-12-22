@@ -23,7 +23,8 @@ function scrollTo(id) {
 }
 
 /** Las dos pruebas de un vistazo; cada casilla lleva a su sección. */
-function Scoreboard({ reading, loading, bt, btFresh, busy }) {
+function Scoreboard({ variableId, reading, loading, bt, btFresh }) {
+  const busy = useStore((s) => !!s.runtime.busy[`bt:${variableId}`]);
   const one = reading
     ? { tone: reading.overall.tone, pill: reading.overall.pill, icon: reading.overall.tone === 'neutral' ? 'minus' : undefined }
     : { tone: 'neutral', pill: loading ? 'calculando…' : 'sin calcular', icon: 'minus' };
@@ -49,7 +50,6 @@ export default function Validacion({ variable }) {
   const key = variableKey(variable);
   const fitEntry = useStore((s) => s.runtime.fits[id] || null);
   const btEntry = useStore((s) => s.runtime.backtests[id] || null);
-  const busy = useStore((s) => s.runtime.busy[`bt:${id}`] || null);
   const { nSteps, projectFreq } = useStore((s) => ({
     nSteps: s.project ? s.project.settings.nSteps : null, projectFreq: s.project ? s.project.settings.freq : null,
   }));
@@ -84,7 +84,7 @@ export default function Validacion({ variable }) {
       ? 'La validación compara un modelo dinámico con su histórico. Esta variable no tiene ninguno de los dos, así que no hay nada que contrastar.'
       : `La validación necesita un modelo calibrado: mira lo que el modelo deja sin explicar del histórico y lo pone a prueba con el pasado. Elige y calibra primero el modelo de **${variable.name}**.`;
     return html`<div id="val-vacio"><${Empty} title="Todavía no hay modelo que validar" text=${why}>
-      <${Button} id="val-ir-modelo" variant="primary" icon="chevronRight" onClick=${() => setUi({ variableTab: 'modelo' })}>Ir a la pestaña Modelo<//>
+      <${Button} id="val-vacio-ir-modelo" variant="primary" icon="chevronRight" onClick=${() => setUi({ variableTab: 'modelo' })}>Ir a la pestaña Modelo<//>
     <//></div>`;
   }
 
@@ -93,10 +93,10 @@ export default function Validacion({ variable }) {
   const btFresh = !!btEntry && typeof btEntry.key === 'string' && btEntry.key.startsWith(`${key}|`);
 
   return html`<div class="val">
-    <${Scoreboard} reading=${reading} loading=${loading} bt=${bt} btFresh=${btFresh} busy=${busy} />
+    <${Scoreboard} variableId=${id} reading=${reading} loading=${loading} bt=${bt} btFresh=${btFresh} />
     <${Residuos} variable=${variable} summary=${summary} view=${view} derived=${derived} reading=${reading} freq=${freq} series=${series}
       loading=${loading} error=${viewError} />
-    <${Backtest} variable=${variable} series=${series} freq=${freq} nSteps=${nSteps} entry=${btEntry} fresh=${btFresh} busy=${busy} />
+    <${Backtest} variable=${variable} series=${series} freq=${freq} nSteps=${nSteps} entry=${btEntry} fresh=${btFresh} />
     <${AiBox} id="ia-validacion" title="Pregunta a Claude por la validación"
       hint="Claude ve los contrastes y el resultado del backtest de esta variable."
       extra=${() => validationContext({ variable, summary, reading, derived, bt, btFresh, nSteps })}

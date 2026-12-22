@@ -23,11 +23,11 @@ function HistDetail({ model, fit, facts, freq, unit }) {
   const log = isLog(model);
   if (model.mean === 'ar1') {
     if (!fit || !Number.isFinite(d.longRunLevel)) {
-      return html`<p class="prose">Las trayectorias volverán al nivel de largo plazo que salga de la calibración${model.seasonality ? ', con el patrón estacional encima' : ''}. Lo verás aquí en cuanto calibres.</p>`;
+      return html`<p class="mdl-p">Las trayectorias volverán al nivel de largo plazo que salga de la calibración${model.seasonality ? ', con el patrón estacional encima' : ''}. Lo verás aquí en cuanto calibres.</p>`;
     }
-    return html`<p class="prose">Nivel de largo plazo estimado: <strong class="num">${withUnit(d.longRunLevel, unit)}</strong>${log ? ' (es una mediana)' : ''}${model.seasonality ? ', más el patrón estacional' : ''}.
-      Las trayectorias parten del último dato (${withUnit(facts.lastY, unit)}) y recorren la mitad de la distancia cada ${stepsText(d.halfLife, freq)}${calendarText(d.halfLife, freq) ? ` (${calendarText(d.halfLife, freq)})` : ''}.
-      <${Term} id="nivel_largo_plazo"> ¿Qué es?<//></p>`;
+    return html`<p class="mdl-p">Nivel de largo plazo estimado: <strong class="num">${withUnit(d.longRunLevel, unit)}</strong>${log ? ' (es una mediana)' : ''}${model.seasonality ? ', más el patrón estacional' : ''}.
+      Las trayectorias parten del último dato (${withUnit(facts.lastY, unit)}) y recorren la mitad de la distancia cada ${stepsText(d.halfLife, freq)}${calendarText(d.halfLife, freq) ? ` (${calendarText(d.halfLife, freq)})` : ''}.${' '}
+      <${Term} id="nivel_largo_plazo">¿Qué es el nivel de largo plazo?<//></p>`;
   }
   if (!fit || !Number.isFinite(d.annualDrift)) {
     return html`<${Notice} tone="warn">La senda prolongará la deriva media del histórico, que se conocerá al calibrar. Es la cifra peor estimada de cualquier modelo: unos pocos años no bastan para distinguir una tendencia del azar.<//>`;
@@ -36,11 +36,11 @@ function HistDetail({ model, fit, facts, freq, unit }) {
   const t = Number.isFinite(se) && se > 0 ? Math.abs(d.annualDrift / se) : NaN;
   const years = Number.isFinite(facts.years) ? facts.years : NaN;
   return html`<div class="stack tight">
-    <p class="prose">Deriva histórica: <strong class="num">${size(d.annualDrift, model, unit)} al año</strong> (anualizada: la deriva por ${FREQS[freq]?.unit || 'paso'} multiplicada por ${num(ppy, 0)} pasos por año${model.jumps ? '; incluye el efecto medio de los saltos' : ''}).
+    <p class="mdl-p">Deriva histórica: <strong class="num">${size(d.annualDrift, model, unit)} al año</strong> (anualizada: la deriva por ${FREQS[freq]?.unit || 'paso'} multiplicada por ${num(ppy, 0)} pasos por año${model.jumps ? '; incluye el efecto medio de los saltos' : ''}).
       ${log ? ` La mediana de las trayectorias ${d.annualDrift >= 0 ? 'crecería' : 'bajaría'} un ${pct(Math.abs(Math.expm1(d.annualDrift)), 1)} cada año.` : ''}</p>
     <${Notice} tone="warn">Es la cifra peor estimada del modelo${Number.isFinite(years) ? `: con ${num(years, 1)} años de histórico` : ''}${Number.isFinite(se) ? `, su error estándar es de ±${size(se, model, unit)} al año` : ''}.
-      ${Number.isFinite(t) ? (t < 2 ? ' No se distingue de cero: prolongarla es apostar por el azar del periodo.' : ' Es estadísticamente clara, pero prolongarla todo el horizonte sigue siendo una hipótesis: compruébala.') : ''}
-      <${Term} id="deriva"> ¿Por qué se estima tan mal?<//><//>
+      ${Number.isFinite(t) ? (t < 2 ? ' No se distingue de cero: prolongarla es apostar por el azar del periodo.' : ' Es estadísticamente clara, pero prolongarla todo el horizonte sigue siendo una hipótesis: compruébala.') : ''}${' '}
+      <${Term} id="deriva">¿Por qué se estima tan mal?<//><//>
   </div>`;
 }
 
@@ -53,12 +53,14 @@ function CurveDetail({ variable, model, facts, freq, unit, history, horizonEnd, 
   const A = BLOCKS.anchor;
   const nonPositive = log && points.some((p) => !(p.v > 0));
   const lastPoint = points.length ? points[points.length - 1] : null;
+  const seeded = points.length === 1 && points[0].t === facts.lastT && points[0].v === facts.lastY;
   const atOrigin = points.length ? curveAt(points, interp, facts.lastT) : NaN;
   const gap = Number.isFinite(atOrigin) && Number.isFinite(facts.lastY) && facts.lastY !== 0 ? Math.abs(atOrigin - facts.lastY) / Math.abs(facts.lastY) : 0;
   return html`<div class="stack">
-    <p class="prose">Escribe los puntos de tu curva (precios forward, presupuesto o un escenario). Entre punto y punto se interpola; antes del primero y después del último se mantiene el valor del extremo.</p>
+    <p class="mdl-p">Escribe los puntos de tu curva (precios forward, presupuesto o un escenario). Entre punto y punto se interpola; antes del primero y después del último se mantiene el valor del extremo.</p>
     <${PointsEditor} idPrefix="curva" points=${points} freq=${freq} unit=${unit}
       onChange=${(pts) => save({ curve: { points: pts } })} />
+    ${seeded ? html`<p class="small muted mdl-inline-note">Para empezar se ha puesto como primer punto el último dato del histórico. Añade debajo los puntos de tu curva o pega dos columnas.</p>` : null}
     ${points.length === 0 ? html`<${Notice} tone="warn">La curva no tiene ningún punto completo. Sin curva no se pueden generar las trayectorias: añade al menos una fecha con su valor.<//>` : null}
     ${nonPositive ? html`<${Notice} tone="critical">El modelo trabaja en logaritmos: todos los valores de la curva tienen que ser mayores que cero.<//>` : null}
     <${Seg} id="curva-interp" label="Cómo se unen los puntos" value=${interp}
@@ -132,7 +134,6 @@ export function Senda({ variable, shown, hasModel, rec, facts, freq, history, ho
       if (m === 'manual' && cm.mean === 'rw' && !Number.isFinite(cm.drift.annual)) patch.annual = 0;
       if (m === 'curve' && !(cm.drift.curve?.points || []).length && Number.isFinite(facts.lastT) && Number.isFinite(facts.lastY)) {
         patch.curve = { points: [{ t: facts.lastT, v: facts.lastY }] };
-        out.push('Como primer punto de la curva se ha puesto el último dato del histórico. Añade debajo los demás.');
       }
       const label = choiceLabel({ ...cm, drift: { ...cm.drift, ...patch } }, 'drift', unit);
       const advNow = advisorChoice(rec, 'drift', cm);
@@ -161,7 +162,7 @@ export function Senda({ variable, shown, hasModel, rec, facts, freq, history, ho
     <${Choices} id="drift" ariaLabel=${BLOCKS.drift.question} value=${mode} onChange=${pickMode} options=${options} />
     <div class="mdl-sub">
       ${mode === 'hist' ? html`<${HistDetail} model=${model} fit=${fit} facts=${facts} freq=${freq} unit=${unit} />` : null}
-      ${mode === 'zero' ? html`<p class="prose">El centro de las trayectorias se queda en el último dato: <strong class="num">${withUnit(facts.lastY, unit)}</strong>${Number.isFinite(facts.lastT) ? ` (${dateFor(facts.lastT, freq)})` : ''}.
+      ${mode === 'zero' ? html`<p class="mdl-p">El centro de las trayectorias se queda en el último dato: <strong class="num">${withUnit(facts.lastY, unit)}</strong>${Number.isFinite(facts.lastT) ? ` (${dateFor(facts.lastT, freq)})` : ''}.
         ${log ? ' En logaritmos ese centro es la mediana; la media de las trayectorias queda algo por encima.' : ''}</p>` : null}
       ${mode === 'manual' && !ar ? html`<${NumberInput} id="drift-anual" label="Deriva por año" value=${annualShown} width="9em"
         unit=${log ? '% al año' : `${unit || 'unidades'} al año`} min=${log ? -500 : undefined} max=${log ? 500 : undefined}

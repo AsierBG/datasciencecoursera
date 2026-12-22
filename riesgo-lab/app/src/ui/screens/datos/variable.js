@@ -379,7 +379,8 @@ export function VariableDetail({ variable, series, onClose }) {
   const stats = useMemo(() => (series ? seriesStats(series.t, series.y, series.freq) : null), [series]);
   const gaps = useMemo(() => (series ? gapProfile(series) : null), [series]);
   const facts = useMemo(() => (series && stats ? qualityFacts(variable, series, stats, gaps) : []), [series, stats, gaps]);
-  const chartSeries = useMemo(() => (series ? [{ name: variable.name, t: series.t, y: series.y }] : []), [series, variable.name]);
+  // El nombre de la serie del gráfico es fijo: así escribir en la ficha no vuelve a pintar miles de puntos.
+  const chartSeries = useMemo(() => (series ? [{ name: 'Valor', t: series.t, y: series.y }] : []), [series]);
   const entries = log ? log.split('\u0002').map((x) => x.split('\u0001')) : [];
   const src = series?.source || null;
   const hist = variable.kind === 'historical' && series;

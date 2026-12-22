@@ -1559,7 +1559,8 @@ function validationBlocks(ctx, x) {
     if (isNum(bias.meanError)) extra.push(['Error medio (valor observado menos mediana simulada)', `${withUnit(bias.meanError, x.unit)}${isNum(bias.relative) ? ` (${pct(bias.relative, 1)} del nivel)` : ''}`]);
     out.push(kv(extra));
     const verdict = obj(bt.verdict);
-    if (str(verdict.text)) out.push(note(verdict.level === 'good' ? 'info' : 'warn', `Resultado de la validación: ${lit(verdict.text)}`));
+    const caveats = arr(verdict.caveats).filter((c) => str(c));
+    if (str(verdict.text)) out.push(note(verdict.level === 'good' && !caveats.length ? 'info' : 'warn', `Resultado de la validación: ${lit(verdict.text)}${caveats.length ? ` Con matices: ${caveats.map((c) => lit(c)).join('; ')}.` : ''}`));
     out.push(list(arr(bt.notes).map((s) => lit(dot(s)))));
   } else if (x.hasHistory) {
     out.push(para('No se ha realizado validación fuera de muestra (backtesting) para esta variable.'));

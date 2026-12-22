@@ -69,7 +69,7 @@ async function run(cfg) {
     check(levels.every((l) => ['good', 'minor', 'info'].includes(l)), `con GARCH-t los residuos salen limpios (${levels.join(', ')})`);
     const concl = await page.locator('#val-conclusion').getAttribute('data-level');
     check(concl === 'good' || concl === 'minor', `la conclusión no encuentra nada evidente (${concl})`);
-    check(await page.locator('#val-residuos #val-ir-modelo').count() === 0, 'sin problemas no se manda al usuario a cambiar el modelo');
+    check(await page.locator('#val-ir-modelo').count() === 0, 'sin problemas no se manda al usuario a cambiar el modelo');
     const shape = await page.locator('#val-q-forma').innerText();
     check(/t de Student/.test(shape) && /es lo esperado/.test(shape), 'con colas t se explica que Jarque–Bera rechace la normal');
     for (const [sel, min, what] of [['#val-g-tiempo canvas', 1, 'residuos en el tiempo'], ['#val-g-forma canvas', 2, 'histograma y QQ'],
@@ -133,7 +133,7 @@ async function run(cfg) {
       a.setModelBlock(id, 'dist', 'normal');
     }, info.id);
     await page.waitForSelector('#val-vacio', { timeout: 10000 });
-    check(await page.locator('#val-vacio #val-ir-modelo').count() === 1, 'sin calibrar: estado vacío con botón a la pestaña Modelo');
+    check(await page.locator('#val-vacio-ir-modelo').count() === 1, 'sin calibrar: estado vacío con botón a la pestaña Modelo');
     await state(async (id) => { const a = await import('/src/ui/actions.js'); await a.fitVariable(id); }, info.id);
     await page.waitForSelector('#val-q-rachas[data-level="warn"]', { timeout: 60000 });
     await page.waitForSelector('#val-g-acf canvas', { timeout: 30000 });
@@ -141,13 +141,13 @@ async function run(cfg) {
     const concl2 = await page.locator('#val-conclusion').innerText();
     check(/rachas de volatilidad/.test(concl2), 'la conclusión dice que quedan rachas de volatilidad');
     check(/GARCH/.test(concl2), 'y apunta a GARCH');
-    check(await page.locator('#val-conclusion #val-ir-modelo').count() === 1, 'con botón a la pestaña Modelo');
+    check(await page.locator('#val-ir-modelo').count() === 1, 'con botón a la pestaña Modelo');
     check(await page.locator('#val-g-vol').count() === 0, 'con volatilidad constante no hay gráfico de volatilidad condicional');
     check(await page.locator('#bt-stale').count() === 1, 'el backtest anterior se marca como de otro modelo');
     await shot(page, `validacion-${cfg.tag}-3-sin-garch`);
     over = await overflowing(page);
     check(over.length === 0, `nada se sale de su tarjeta (sin GARCH)${over.length ? `: ${over.join(', ')}` : ''}`);
-    await page.click('#val-conclusion #val-ir-modelo');
+    await page.click('#val-ir-modelo');
     check(await state(() => window.__riesgoLab.getState().ui.variableTab) === 'modelo', 'el botón lleva a la pestaña Modelo');
   } catch (e) {
     fails.push(`excepción: ${e.message}`);

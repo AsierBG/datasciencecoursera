@@ -4,10 +4,12 @@
 //
 //   assumedDist(summary)                    distribución que el modelo supone para las innovaciones
 //   deriveResiduals(view, assumed, freq)    arrays y medidas derivadas de los residuos (pesado: memoizar)
-//   readResiduals({ summary, derived })     las tres respuestas + la conclusión + qué probar
+//   readResiduals({ summary, derived, freq })   las tres respuestas + la conclusión + qué probar
+//   readBacktest(bt, unit)                  lectura del backtest: PIT, independencia, sesgo y matices del veredicto
 //   howToRead(ids, lead)                    texto «Cómo leerlo» a partir de las fichas de TESTS
 //   kupiecRange(n, p)                       nº de fallos con los que Kupiec no rechaza
 //   pitShape(pit), biasReading(origins)     forma del histograma PIT y sesgo de la mediana
+//   testState(t), pText(p)                  estado de un contraste al 5 % y su p-valor escrito
 //   validationContext(…)                    resumen de texto para el cajetín de Claude
 //
 // Niveles de una respuesta: 'good' (no se ve nada), 'minor' (un contraste rechaza, pero la
@@ -255,8 +257,15 @@ function readClusters(rd, derived) {
     return { level: 'minor', tone: PILL.minor, pill: 'muy pocas', meta, top,
       answer: `${who}, pero lo que queda es mínimo: la mayor autocorrelación de los cuadrados es ${num(top.value, 3)}. Con ${int(derived.n)} residuos se detectan desviaciones sin importancia práctica.` };
   }
-  return { level: 'warn', tone: PILL.warn, pill: 'quedan rachas', meta, top, mixed: rejects === 1,
-    answer: `Quedan rachas de volatilidad: ${who.toLowerCase()} que el tamaño de los residuos sea imprevisible${rejects === 1 ? ' (el otro no; la evidencia es más débil)' : ''}. A un residuo grande le siguen otros grandes más a menudo de lo que el modelo espera.` };
+  // Un contraste rechaza por poco y el otro no: indicio, no evidencia.
+  const pRej = sa === 'reject' ? a.pValue : b.pValue;
+  if (rejects === 1 && pRej >= 0.01) {
+    return { level: 'minor', tone: PILL.minor, pill: 'indicios débiles', meta, top,
+      answer: `${who} por poco (${pText(pRej)}) y ${sa === 'reject' ? 'ARCH-LM' : 'Ljung–Box sobre los cuadrados'} no rechaza. Puede quedar alguna racha, pero la evidencia es débil: míralo en el gráfico de autocorrelación de los cuadrados antes de cambiar nada.` };
+  }
+  const lead = rejects === 2 ? 'los dos contrastes rechazan' : who;
+  return { level: 'warn', tone: PILL.warn, pill: 'quedan rachas', meta, top,
+    answer: `Quedan rachas de volatilidad: ${lead} que el tamaño de los residuos sea imprevisible${rejects === 1 ? ' (el otro no)' : ''}. A un residuo grande le siguen otros grandes más a menudo de lo que el modelo espera.` };
 }
 
 function tailsLine(tails, assumedName) {
@@ -335,7 +344,7 @@ function readShape(rd, derived, assumed) {
   const d = describeTails(tails);
   if (!d) {
     return { level: 'good', tone: PILL.good, pill: 'compatible', meta,
-      answer: `Las colas de los residuos siguen a la ${assumed.name}: sus percentiles extremos coinciden con los supuestos dentro del margen de error. ${jbNote}`.trim() };
+      answer: `Compatibles con la ${assumed.name}: los percentiles extremos de los residuos coinciden con los supuestos dentro del margen de error. Es una comprobación orientativa: míralo también en el gráfico QQ. ${jbNote}`.trim() };
   }
   return { level: 'warn', tone: PILL.warn, pill: 'se aparta', meta, issue: d.allLighter ? 'thin' : d.oneSide ? 'skew' : 'fat',
     answer: `Se apartan de la ${assumed.name}: ${d.text}. Míralo en el gráfico QQ. ${jbNote}`.trim() };
@@ -440,7 +449,7 @@ export function readResiduals({ summary, derived, freq }) {
   } else if (minors) {
     overall = { level: 'minor', tone: 'good', pill: 'muy poco por explicar',
       title: 'El modelo deja muy poco sin explicar',
-      text: `${minors === 1 ? 'Un contraste rechaza' : 'Algunos contrastes rechazan'}, pero por desviaciones pequeñas que no cambian una simulación. No merece complicar el modelo: añadir bloques hasta que todo pase es otra forma de sobreajustar. Falta la segunda prueba, fuera de la muestra.`,
+      text: `${minors === 1 ? 'Hay un rechazo' : 'Hay algún rechazo'}, pero por poco o por desviaciones pequeñas que no cambian una simulación. Con cuatro contrastes al 5 %, que alguno rechace por azar tampoco es raro. No merece complicar el modelo: añadir bloques hasta que todo pase es otra forma de sobreajustar. Falta la segunda prueba, fuera de la muestra.`,
       advice: [] };
   } else {
     overall = { level: 'good', tone: 'good', pill: 'nada evidente',
@@ -604,11 +613,12 @@ export function readBacktest(bt, unit = '') {
   if (level === 'good') {
     for (const c of bt.coverage || []) {
       if (testState(c.kupiec) !== 'reject') continue;
-      caveats.push(`Kupiec rechaza el intervalo del ${pct(c.nominal, 0)}: ${c.misses} ${c.misses === 1 ? 'fallo' : 'fallos'} de ${c.n}, ${c.empirical < c.nominal ? 'demasiados (banda estrecha)' : 'demasiado pocos (banda ancha)'}`);
+      caveats.push(`Kupiec rechaza el intervalo del ${pct(c.nominal, 0)}: ${c.misses} ${c.misses === 1 ? 'fallo' : 'fallos'} de ${c.n}, ${c.empirical < c.nominal ? 'demasiados (banda estrecha)' : 'demasiado pocos (banda ancha)'}${bt.overlapping ? '. Con ventanas solapadas el contraste exagera: cuenta como independientes pruebas que no lo son' : ''}`);
     }
   }
   if (pit.level === 'warn') caveats.push('la distribución simulada entera no cuadra con lo ocurrido (histograma PIT)');
-  if (independence.level === 'warn') caveats.push('los fallos del intervalo del 90 % llegan en racha');
+  // Con ventanas solapadas los fallos salen agrupados por construcción: no cuenta como matiz.
+  if (independence.level === 'warn' && !bt.overlapping) caveats.push('los fallos del intervalo del 90 % llegan en racha');
   if (bias.level === 'warn') caveats.push(`lo ocurrido quedó de media ${bias.above ? 'por encima' : 'por debajo'} de la mediana simulada`);
   const mixed = level === 'good' && caveats.length > 0;
   return {
@@ -643,7 +653,7 @@ export function validationContext({ variable, summary, reading, derived, bt, btF
     if (bits.length) L.push(`- ${bits.join(', ')} (en el espacio del modelo).`);
   }
   if (bt) {
-    L.push(`Backtest (fuera de la muestra)${btFresh ? '' : ' — OJO: hecho con una versión anterior del modelo'}: ${bt.nOrigins} orígenes, horizonte ${bt.horizon} pasos, ${bt.nPaths} trayectorias por origen, recalibrando cada ${bt.refitEvery}${bt.overlapping ? '; ventanas solapadas' : ''}.`);
+    L.push(`Backtest (fuera de la muestra)${btFresh ? '' : ' — OJO: hecho con una versión anterior del modelo'}: ${bt.nOrigins} orígenes, horizonte ${bt.horizon} pasos, ${bt.nPaths} trayectorias por origen, recalibrando cada ${bt.refitEvery}${bt.overlapping ? `; ventanas solapadas${fin(bt.effectiveOrigins) ? ` (equivalen a unas ${num(bt.effectiveOrigins, 0)} pruebas independientes)` : ''}` : ''}.`);
     for (const c of bt.coverage || []) {
       L.push(`- Intervalo ${pct(c.nominal, 0)}: dentro ${pct(c.empirical, 1)}, ${c.misses} fallos de ${c.n}; Kupiec ${c.kupiec ? pText(c.kupiec.pValue) : 'p n/d'}.`);
     }

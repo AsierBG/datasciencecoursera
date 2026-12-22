@@ -238,7 +238,7 @@ export function NivelBody({ ctx }) {
       <//>
     </div>
 
-    <${Step} kicker="Los dos, cruzados">Cuatro combinaciones posibles. La de esta serie${inLog}, marcada.<//>
+    <${Step} kicker="Los dos, cruzados">Cuatro combinaciones posibles. ${lr.usable && !lr.tiny ? `La de esta serie${inLog}, marcada.` : 'Ninguna queda marcada: con estos datos no hay cruce que leer.'}<//>
     <${CrossTable} cross=${lr.tiny ? null : lr.cross} />
     <div class="prose dg-reading"><p><strong>Lectura conjunta.</strong> ${levelSentence(lr, freq)}</p></div>
     <${Explain} title="Cómo leer el cruce" text=${howToRead('adf_kpss_juntos', lr.usable ? lr.adfRejects : null)} />
@@ -335,7 +335,7 @@ export function VariacionesBody({ ctx, findings }) {
   if (fin(tf.nu)) {
     const nu = tf.nu;
     if (tf.atBound === 'upper' || nu > 30) tv = { tone: 'neutral', pill: 'prácticamente normal', rejected: false, answer: tf.atBound === 'upper' ? 'La t que mejor se ajusta no se distingue de una normal: los datos no piden colas más gruesas.' : `La t que mejor se ajusta tiene ν = ${num(nu, 1)} grados de libertad: a efectos prácticos, una normal.` };
-    else if (nu < TH.fatTailNu) tv = { tone: 'info', pill: 'colas gruesas', rejected: true, answer: `La t que mejor se ajusta tiene ν = ${num(nu, 1)} grados de libertad. Por debajo de ${TH.fatTailNu}, las colas son claramente más gruesas que las de una normal${nu <= 2.6 ? '; tan cerca de 2, la varianza está al borde de no existir' : nu < 6 ? '; entre 3 y 6, mucho más' : ''}.` };
+    else if (nu < TH.fatTailNu) tv = { tone: 'info', pill: 'colas gruesas', rejected: true, answer: `La t que mejor se ajusta tiene ν = ${num(nu, 1)} grados de libertad. Por debajo de ${TH.fatTailNu}, las colas son claramente más gruesas que las de una normal${nu <= 2 ? '; con ν ≤ 2, la varianza teórica ni siquiera existe' : nu <= 2.6 ? '; tan cerca de 2, la varianza está al borde de no existir' : nu < 6 ? '; entre 3 y 6, mucho más' : ''}.` };
     else tv = { tone: 'neutral', pill: 'colas algo más gruesas', rejected: null, answer: `La t que mejor se ajusta tiene ν = ${num(nu, 1)} grados de libertad: colas algo más gruesas que las de una normal, sin ser extremas.` };
   }
   const gain = tf.logLik - tf.logLikNormal;
@@ -366,7 +366,7 @@ export function VariacionesBody({ ctx, findings }) {
         sub=${!fin(skew) ? null : skew < -0.5 ? 'cola más larga hacia abajo' : skew > 0.5 ? 'cola más larga hacia arriba' : 'casi simétrica'} />
       <${Stat} label="Exceso de curtosis" value=${num(kurt, 2)} term="curtosis" sub="0 en una normal" />
       <${Stat} label="Grados de libertad de la t" value=${fin(tf.nu) ? (tf.atBound === 'upper' ? `≥ ${num(tf.nu, 0)}` : num(tf.nu, 1)) : '—'} term="t_student" sub="cuanto más bajo, más colas" />
-      <${Stat} label="Extremos" value=${isLog ? `${pct(rs.min, 1)} / ${fmtVar(rs.max, true).replace(/,(\d)\d %$/, ',$1 %')}` : `${signed(rs.min, 1)} / ${signed(rs.max, 1)}`}
+      <${Stat} label="Extremos" value=${isLog ? `${pct(rs.min, 1)} / ${rs.max > 0 ? '+' : ''}${pct(rs.max, 1)}` : `${signed(rs.min, 1)} / ${signed(rs.max, 1)}`}
         unit=${isLog ? '' : unit} sub="mayor caída y mayor subida" />
     <//>
 
@@ -534,7 +534,7 @@ export function SaltosBody({ ctx, findings }) {
     <div class="dg-verdicts">
       ${usable
         ? html`<${PlainVerdict} id="jumps" term="salto" tone=${fs.tone} pill=${fs.pill} answer=${answer} rejected=${!!f.jumps}
-            meta=${`detectados ${int(count)} · esperados ${num(j.expected, 2)} · umbral ±${fmtVar(j.threshold)} · probabilidad de ver tantos por azar ${pval(j.pValue)} · ${plural(j.iterations ?? 0, 'pasada', 'pasadas')} del filtro`} />`
+            meta=${`detectados ${int(count)} · esperados ${num(j.expected, 2)} · umbral ±${fmtVar(j.threshold)} · probabilidad de ver tantos si fueran normales ${pval(j.pValue)} · ${plural(j.iterations ?? 0, 'pasada', 'pasadas')} del filtro`} />`
         : html`<${Missing} question=${TESTS?.jumps?.question} term="salto" why="No se ha podido aplicar el filtro: hacen falta al menos 10 variaciones con algo de dispersión." />`}
     </div>
     ${f.jumps && (f.archEffects || f.fatTails) ? html`<${Notice} tone="info">Este filtro no distingue saltos de colas gruesas ni de rachas de volatilidad: son tres formas de explicar el mismo exceso de extremos, y el modelo debe elegir una.<//>` : null}
@@ -570,7 +570,7 @@ function seasonCategories(comp, n) {
   return Array.from({ length: n }, (_, i) => String(i));
 }
 
-function SeasonBlock({ comp, c, ctx }) {
+function SeasonBlock({ comp, c, ctx, wide }) {
   const { unit, isLog } = ctx;
   const S = SEASON[comp];
   const onLevel = c.basis === 'level';
@@ -600,7 +600,7 @@ function SeasonBlock({ comp, c, ctx }) {
     fin(c.consistency) ? `consistencia entre mitades ${num(c.consistency, 2)}` : null, `${int(c.nObs)} ${res}`].filter(Boolean).join(' · ');
   const rule = `**Qué exige la app para darlo por bueno.** Un p-valor menor que ${num(TH.seasonPValue, 2)}, que explique al menos el ${pct(TH.seasonMinStrength, 0)} de la variabilidad y que el perfil de la primera mitad del histórico se parezca al de la segunda (correlación de al menos ${num(TH.seasonMinConsistency, 1)}).`;
   const percent = !onLevel && isLog;
-  return html`<div class=${`dg-season${comp === 'hod' ? ' wide' : ''}`} data-comp=${comp}>
+  return html`<div class=${`dg-season${wide ? ' wide' : ''}`} data-comp=${comp}>
     <${Deferred} height=${310}>
       <${BarChart} title=${S.title} subtitle=${onLevel ? `Media del nivel en cada ${S.what}` : `Variación media en cada ${S.what}`}
         categories=${data.categories} values=${data.values} unit=${percent ? '' : unit} percent=${percent} name=${onLevel ? 'Media' : 'Variación media'}
@@ -630,7 +630,8 @@ export function CalendarioBody({ ctx }) {
     </p></div>` : null}
     ${!applicable.length ? html`<p class="muted">Con datos ${FREQS[freq]?.label?.toLowerCase() || 'de esta frecuencia'} no hay ningún patrón de calendario que medir.</p>` : null}
     ${evaluated.length ? html`<${Step} kicker="Lo que se ve">Un perfil por cada ciclo que cabe en esta frecuencia, con su contraste debajo. Importa cuánto explica, no solo que salga significativo.<//>
-      <div class="dg-seasons">${evaluated.map((c) => html`<${SeasonBlock} key=${c} comp=${c} c=${s[c]} ctx=${ctx} />`)}</div>` : null}
+      <div class="dg-seasons">${evaluated.map((c) => html`<${SeasonBlock} key=${c} comp=${c} c=${s[c]} ctx=${ctx}
+        wide=${c === 'hod' || evaluated.filter((x) => x !== 'hod').length === 1} />`)}</div>` : null}
     ${missing.map((c) => html`<p class="muted small dg-missing" key=${c}><strong>${SEASON[c].title}:</strong> no se ha podido evaluar. Hacen falta al menos ${TH.seasonMinCycles} ciclos completos${c === 'moy' ? ' (dos años de datos)' : ''} y variación suficiente.</p>`)}
     <${Implies} sectionId="calendario" block="seasonality" step=${ctx.stepOf('seasonality')} text=${text} />
   `;

@@ -180,10 +180,11 @@ export default function Aprender() {
               aria-label="Borrar la búsqueda" onClick=${() => { clearSearch(); if (inputRef.current) inputRef.current.focus(); }}><${Icon} name="x" /></button>` : null}
           </div>
           <div class="apr-search-hint">
-            <span>No distingue tildes ni mayúsculas. Prueba con</span>
+            <span>Prueba con</span>
             ${SEARCH_EXAMPLES.map((ex, i) => html`<button type="button" class="chip" key=${ex} id=${`apr-ejemplo-${i + 1}`}
               onClick=${() => { setText(ex); setQuery(ex); }}>${ex}</button>`)}
           </div>
+          <p class="apr-search-scope">Busca a la vez en el glosario, las decisiones y sus opciones, los modelos clásicos, los contrastes, la dependencia, las trayectorias, los entregables y las preguntas frecuentes. No distingue tildes ni mayúsculas.</p>
         </form>
         <div class="apr-ia" data-open=${String(aiOpen)}>
           ${claude === false ? null : html`<button type="button" class="btn apr-ia-toggle" id="apr-ia-abrir" aria-expanded=${String(aiOpen)}

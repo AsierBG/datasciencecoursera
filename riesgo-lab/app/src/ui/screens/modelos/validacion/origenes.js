@@ -112,10 +112,10 @@ export function OriginsChart({ origins, level = 0.9, freq = 'D', unit = '', titl
 
   const legend = model ? [
     { label: 'Valor real, dentro de la banda', color: 'var(--chart-history)', key: 'dot' },
-    { label: 'Valor real, fuera de la banda', detail: '(rombo)', color: 'var(--series-2)', key: 'dot' },
+    model.misses ? { label: 'Valor real, fuera de la banda', detail: '(rombo)', color: 'var(--series-2)', key: 'dot' } : null,
     { label: 'Mediana simulada', color: 'var(--seq-5)', key: 'line' },
     { label: `Banda simulada del ${pctLabel}`, color: 'var(--seq-2)', key: 'rect' },
-  ] : null;
+  ].filter(Boolean) : null;
 
   const table = useMemo(() => {
     if (!model) return null;

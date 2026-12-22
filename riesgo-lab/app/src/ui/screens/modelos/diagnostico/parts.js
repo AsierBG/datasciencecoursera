@@ -52,7 +52,7 @@ export function Section({ id, n, title, block, finding, open, onToggle, render }
   return html`<section class=${`card dg-sec${open ? ' open' : ''}`} id=${`diag-${id}`} data-open=${String(!!open)}>
     <h3 class="dg-sec-h">
       <button type="button" class="dg-sec-head" id=${`diag-toggle-${id}`} aria-expanded=${String(!!open)}
-        aria-controls=${`diag-body-${id}`} onClick=${onToggle}>
+        aria-controls=${open ? `diag-body-${id}` : null} onClick=${onToggle}>
         <span class="dg-sec-num" aria-hidden="true">${n}</span>
         <span class="dg-sec-titles">
           <span class="dg-sec-title">${title}</span>

@@ -267,6 +267,7 @@ mark, .mark { background: var(--mark); color: var(--mark-ink); padding: 0.05em 0
 .segmented { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--surface-1); }
 .segmented button { border: 0; background: none; padding: 7px 12px; cursor: pointer; color: var(--ink-2); border-right: 1px solid var(--line); min-height: 34px; }
 .segmented button:last-child { border-right: 0; }
+.segmented button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .segmented button:hover { background: var(--surface-2); color: var(--ink); }
 .segmented button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 500; }
 

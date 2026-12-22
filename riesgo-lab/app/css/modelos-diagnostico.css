@@ -65,7 +65,7 @@ button.dg-finding-row:hover .dg-finding-go { color: var(--accent); }
 .dg-charts > * { min-width: 0; }
 .dg-seasons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); align-items: start; }
 .dg-season { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.dg-season.wide, .dg-season:only-child { grid-column: 1 / -1; }
+.dg-season.wide { grid-column: 1 / -1; }
 .dg-season .verdict { border-top: 1px solid var(--line); }
 
 .dg-skel {

@@ -110,8 +110,12 @@ function curveSeries(points, interp, until) {
     t.push(points[i].t);
     y.push(points[i].v);
   }
+  // El último valor se mantiene: se prolonga hasta `until` o, si no se indica, un tramo más.
   const last = points[points.length - 1];
-  if (last && Number.isFinite(until) && until > last.t) { t.push(until); y.push(last.v); }
+  const span = last.t - points[0].t;
+  const end = Number.isFinite(until) && until > last.t ? until : last.t + Math.max(span * 0.15, 30 * 86_400_000);
+  t.push(end);
+  y.push(last.v);
   return { t: Float64Array.from(t), y: Float64Array.from(y) };
 }
 
@@ -205,6 +209,7 @@ export function PointsEditor({ idPrefix, points, onChange, freq, unit, valueLabe
       text: `${res.points.length} ${res.points.length === 1 ? 'punto leído' : 'puntos leídos'}${span}.${res.bad.length ? ` ${res.bad.length} ${res.bad.length === 1 ? 'línea no se ha entendido' : 'líneas no se han entendido'} (la primera: «${res.bad[0].slice(0, 40)}»).` : ''}`,
     });
     setPaste('');
+    setPasteOpen(false);
   };
 
   const nValid = validPoints(rows).length;

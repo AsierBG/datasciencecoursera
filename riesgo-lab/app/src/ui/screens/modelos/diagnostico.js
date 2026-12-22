@@ -14,7 +14,7 @@
 import { html, useEffect, useMemo, useState } from '../../../../vendor/htm-preact.js';
 import { specName } from '../../../engine/advisor.js';
 import { FREQS } from '../../../engine/core/time.js';
-import { dataKey, getSeries, useStore } from '../../store.js';
+import { dataKey, getSeries, getState, useStore } from '../../store.js';
 import { ensureDiagnostics } from '../../actions.js';
 import { AiBox } from '../../assistant.js';
 import { Button, Card, Explain, Icon, Notice, Pill, Recommend, Spinner, Stat, Stats } from '../../components.js';
@@ -135,16 +135,33 @@ export default function Diagnostico({ variable }) {
   const hasHistory = !!variable && variable.kind === 'historical' && !!variable.seriesId;
   const key = variable ? `${dataKey(variable)}|${variable.nature?.category}|${variable.nature?.canBeNegative}` : '';
   const busy = useStore((s) => !!s.runtime.busy[`diag:${id}`]);
-  const [state, setState] = useState({ status: 'loading', out: null, error: null });
+  // Si el diagnóstico de estos mismos datos ya está calculado, se pinta sin pasar por «Analizando…».
+  const cached = () => {
+    if (!hasHistory) return null;
+    const rt = getState().runtime;
+    const dg = rt.diagnostics[id];
+    const rc = rt.recommendations[id];
+    return dg && rc && dg.key === key && rc.key === key && dg.value ? { diagnostics: dg.value, recommendation: rc.value } : null;
+  };
+  const [state, setState] = useState(() => {
+    const out = cached();
+    return out ? { status: 'ready', out, error: null } : { status: 'loading', out: null, error: null };
+  });
   const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState(() => ({ ...remembered }));
 
   useEffect(() => {
     let alive = true;
     if (!hasHistory) { setState({ status: 'none', out: null, error: null }); return undefined; }
-    setState({ status: 'loading', out: null, error: null });
+    const have = attempt === 0 ? cached() : null;
+    setState((cur) => (have && cur.status === 'ready' && cur.out.diagnostics === have.diagnostics ? cur
+      : have ? { status: 'ready', out: have, error: null } : { status: 'loading', out: null, error: null }));
     ensureDiagnostics(id, { force: attempt > 0 })
-      .then((out) => { if (alive) setState(out && out.diagnostics ? { status: 'ready', out, error: null } : { status: 'none', out: null, error: null }); })
+      .then((out) => {
+        if (!alive) return;
+        if (!out || !out.diagnostics) { setState({ status: 'none', out: null, error: null }); return; }
+        setState((cur) => (cur.status === 'ready' && cur.out.diagnostics === out.diagnostics && cur.out.recommendation === out.recommendation ? cur : { status: 'ready', out, error: null }));
+      })
       .catch((e) => { if (alive) setState({ status: 'error', out: null, error: (e && e.message) || 'El motor no ha devuelto el diagnóstico.' }); });
     return () => { alive = false; };
   }, [id, key, attempt, hasHistory]);

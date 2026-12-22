@@ -221,6 +221,12 @@ const CANON = {
   weibull: { k: 'shape', lambda: 'scale' },
 };
 const canonKey = (dist, key) => (CANON[dist] && CANON[dist][key]) || key;
+// El soporte del catálogo, dicho en palabras.
+const SUPPORT = {
+  '(−∞, +∞)': 'cualquier número, positivo o negativo', '(0, +∞)': 'solo números mayores que cero', '[0, +∞)': 'cero o cualquier número positivo',
+  '[a, b]': 'entre el mínimo y el máximo', '[lo, hi]': 'entre el mínimo y el máximo', '{0, 1, 2, …}': 'números enteros: 0, 1, 2…', '{0, 1}': 'solo 0 o 1',
+};
+const sameText = (a, b) => String(a || '').toLowerCase().replace(/[.\s]+$/, '') === String(b || '').toLowerCase().replace(/[.\s]+$/, '');
 const entryOf = (dist) => DIST_CATALOG.find((e) => e.id === dist) || null;
 
 function valuesFrom(entry, stored) {
@@ -325,9 +331,9 @@ function IidForm({ variable }) {
       <div class="stack">
         <${Select} id="iid-dist" label="Distribución" term="distribucion" value=${dist} onChange=${changeDist}
           options=${DIST_CATALOG.map((e) => ({ value: e.id, label: (IID_DISTS[e.id] && IID_DISTS[e.id].name) || e.name }))} />
-        <p class="prose">${text.oneLiner || entry.description} <span class="muted">Valores posibles: <span class="num">${entry.support}</span>.</span></p>
+        <p class="mdl-p">${text.oneLiner || entry.description} <span class="muted">Valores posibles: ${SUPPORT[entry.support] || entry.support}.</span></p>
         ${entry.params.map((p) => html`<${NumberInput} key=${`${dist}-${p.key}`} id=${`iid-${p.key}`} label=${p.label} value=${values[p.key]}
-          hint=${(text.params && text.params[canonKey(dist, p.key)]) || null}
+          hint=${text.params && !sameText(text.params[canonKey(dist, p.key)], p.label) ? text.params[canonKey(dist, p.key)] : null}
           onChange=${(x) => setValues((v) => ({ ...v, [p.key]: x }))} />`)}
       </div>
       <div class="stack">
@@ -434,7 +440,7 @@ export function Determinista({ variable }) {
         options=${[{ value: 'const', label: 'Un valor constante' }, { value: 'curve', label: 'Una curva de puntos' }]} />
       ${draft.mode === 'const' ? html`<${NumberInput} id="det-valor" label="Valor" value=${draft.value} unit=${unit || null} width="12em"
         hint="El mismo en todos los pasos de todas las trayectorias." onChange=${(x) => set({ value: x })} />` : html`<div class="stack">
-        <p class="prose">Escribe los puntos de la curva. Entre punto y punto se interpola; antes del primero y después del último se mantiene el valor del extremo.</p>
+        <p class="mdl-p">Escribe los puntos de la curva. Entre punto y punto se interpola; antes del primero y después del último se mantiene el valor del extremo.</p>
         <${PointsEditor} idPrefix="det-curva" points=${draft.points} freq=${freq} unit=${unit} onChange=${(pts) => set({ points: pts })} />
         <${Seg} id="det-interp" label="Cómo se unen los puntos" value=${draft.interp} onChange=${(v) => set({ interp: v })}
           options=${[{ value: 'step', label: 'Escalón' }, { value: 'linear', label: 'Lineal' }]}

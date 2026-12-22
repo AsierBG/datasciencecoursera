@@ -102,6 +102,12 @@ function headline(model, fit, unit, freq) {
     }
   }
   if (model.mean === 'ar1') {
+    // Con reversión, la volatilidad anualizada es solo una unidad de medida: lo que se
+    // dispersa de verdad la variable a largo plazo es la desviación estacionaria.
+    if (out[0]) out[0].sub = `${out[0].sub ? `${out[0].sub}; ` : ''}es una unidad de medida, no lo que se dispersa en un año`;
+    if (Number.isFinite(d.stationarySd)) {
+      out.push({ key: 'stationarySd', label: 'Dispersión de largo plazo', ...big(d.stationarySd), sub: 'desviación típica alrededor del nivel al que vuelve' });
+    }
     if (Number.isFinite(d.halfLife)) {
       const cal = calendarText(d.halfLife, freq);
       out.push({ key: 'halfLife', label: 'Semivida', ...steps(d.halfLife), term: 'semivida',
@@ -284,10 +290,10 @@ export function Calibrado({ variable, freq, busy, onValidate, onRefit }) {
   const readKeys = [...new Set(heads.map((h) => h.key))].filter((k) => PARAMS[k]);
 
   return html`<${Card} id="modelo-calibrado" kicker="El modelo calibrado" title=${specName(model)}
-    sub=${`Estimado por ${ESTIMATORS[fit.estimator] || 'máxima verosimilitud'} con ${int(fit.nObs)} observaciones.`}
-    actions=${html`${warn ? html`<${Pill} tone="warn">con incidencias<//>` : html`<${Pill} tone="good">estimación correcta<//>`}
-      <${Button} id="modelo-recalibrar" small variant="ghost" icon="refresh" busy=${busy} onClick=${onRefit}>Volver a calibrar<//>`}
-    foot=${html`<span class="grow small muted">Un modelo calibrado no es todavía un modelo que funcione: falta mirar sus residuos y probarlo fuera de muestra.</span>
+    sub=${html`<span class="mdl-fit-line">${warn ? html`<${Pill} tone="warn">con incidencias<//>` : html`<${Pill} tone="good">estimación correcta<//>`}
+      <span>Estimado por ${ESTIMATORS[fit.estimator] || 'máxima verosimilitud'} con ${int(fit.nObs)} observaciones.</span></span>`}
+    actions=${html`<${Button} id="modelo-recalibrar" small variant="ghost" icon="refresh" busy=${busy} onClick=${onRefit}>Volver a calibrar<//>`}
+    foot=${html`<span class="mdl-foot-text small muted">Un modelo calibrado no es todavía un modelo que funcione: falta mirar sus residuos y probarlo fuera de muestra.</span>
       <${Button} id="modelo-validar" variant="primary" icon="chevronRight" onClick=${onValidate}>Ver si el modelo funciona<//>`}>
 
     <div class="stack tight">
@@ -310,13 +316,13 @@ export function Calibrado({ variable, freq, busy, onValidate, onRefit }) {
 
     <div class="stack tight">
       <h4>Todos los parámetros</h4>
-      <${DataTable} caption="Parámetros calibrados" columns=${[
+      <div class="mdl-params"><${DataTable} caption="Parámetros calibrados" columns=${[
         { key: 'symbol', label: 'Símbolo', render: (r) => html`<${Tex} tex=${r.symbol} />` },
-        { key: 'name', label: 'Parámetro' },
-        { key: 'value', label: 'Estimación', num: true },
-        { key: 'se', label: 'Error estándar', num: true, title: 'Cuánto podría cambiar la estimación con otra muestra parecida' },
-        { key: 'read', label: 'Lectura', render: (r) => html`<span class="mdl-read">${r.read}</span>` },
-      ]} rows=${rows} />
+        { key: 'name', label: 'Parámetro y lectura', render: (r) => html`<span class="mdl-pname">${r.name}</span>${r.read ? html`<span class="mdl-read">${r.read}</span>` : null}` },
+        { key: 'value', label: 'Estimación', num: true, render: (r) => html`<span class="mdl-cell-label">Estimación</span>${r.value}` },
+        { key: 'se', label: 'Error estándar', num: true, title: 'Cuánto podría cambiar la estimación con otra muestra parecida',
+          render: (r) => html`<span class="mdl-cell-label">Error estándar</span>${r.se}` },
+      ]} rows=${rows} /></div>
       <p class="small muted">Por ${stepUnit(freq)} y en la escala del modelo (${log ? 'logaritmos' : 'las unidades de la variable'}). El <${Term} id="error_estandar">error estándar<//> mide la precisión de cada estimación: si es del tamaño del propio parámetro, el dato dice poco.</p>
     </div>
 

@@ -58,7 +58,7 @@ function Avisos({ warnings }) {
 function Propuesta({ variable, rec, busy, onAdopt, onReview }) {
   const preset = rec.primary.presetId ? PRESETS[rec.primary.presetId] : null;
   return html`<${Recommend} tag="Propuesta del consejero" title=${rec.primary.name}>
-    <p class="prose">${preset ? preset.oneLiner : 'Una combinación de bloques a la medida de lo que el diagnóstico ha visto en esta serie.'}
+    <p class="mdl-p">${preset ? preset.oneLiner : 'Una combinación de bloques a la medida de lo que el diagnóstico ha visto en esta serie.'}${' '}
       Sale de aplicar reglas fijas al diagnóstico de <strong>${variable.name}</strong>: cada decisión cita los números que la sostienen.</p>
     <ul class="mdl-steps" aria-label="Lo que propone en cada decisión">
       ${BLOCK_ORDER.map((b) => html`<li key=${b}><span class="muted">${BLOCKS[b].title}</span><strong>${choiceLabel(rec.primary.spec, b, variable.unit)}</strong></li>`)}
@@ -190,13 +190,13 @@ function Historico({ variable }) {
 
   return html`
     ${!rec && !diagError ? html`<${Card} sunken><${Spinner} label=${rt.busyDiag ? 'Analizando el histórico para proponerte un modelo…' : 'Preparando la propuesta…'} /><//>` : null}
-    ${diagError ? html`<${Notice} tone="critical">No se ha podido analizar el histórico: ${diagError} Puedes decidir el modelo a mano aquí abajo o
+    ${diagError ? html`<${Notice} tone="critical">No se ha podido analizar el histórico: ${diagError} Puedes decidir el modelo a mano aquí abajo o${' '}
       <${Button} id="modelo-reintentar" small variant="ghost" icon="refresh" onClick=${loadDiagnostics}>reintentar<//><//>` : null}
 
     ${rec && !model ? html`<${Propuesta} variable=${variable} rec=${rec} busy=${busy} onAdopt=${adopt} onReview=${review} />` : null}
     ${model ? html`<${Estado} variable=${variable} model=${model} rec=${rec} calibrated=${calibrated} fallback=${fallback} busy=${busy}
       onCalibrate=${calibrate} onValidate=${validate} onBack=${adopt} />` : null}
-    ${model && fallback ? html`<${Notice} tone="info"><strong>Por qué no se quedó la propuesta inicial.</strong> ${fallback.reason}
+    ${model && fallback ? html`<${Notice} tone="info"><strong>Por qué no se quedó la propuesta inicial.</strong> ${fallback.reason}${' '}
       Las decisiones que cambian respecto a la propuesta aparecen marcadas como «ajuste del consejero».<//>` : null}
     ${model && rec && rec.warnings && rec.warnings.length ? html`<${Explain} plain title=${`Avisos del consejero sobre esta serie (${rec.warnings.length})`}>
       <${RichText} text=${rec.warnings.map((w) => `- ${w.text}`).join('\n')} />

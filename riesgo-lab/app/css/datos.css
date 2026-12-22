@@ -50,6 +50,7 @@
 .imp-file:first-child { border-top: 0; padding-top: 0; }
 .imp-file-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; }
 .imp-file-icon { width: 32px; height: 32px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); border-radius: var(--radius); }
+.imp-file-icon.is-bad { background: var(--critical-soft); color: var(--critical-ink); }
 .imp-file-titles { display: flex; flex-direction: column; min-width: 0; }
 .imp-file-titles strong { font-size: var(--fs-3); }
 
@@ -191,6 +192,8 @@
 .cov-ticks { height: 22px; background: none; }
 .cov-tick { position: absolute; top: 0; height: 5px; border-left: 1px solid var(--chart-axis); }
 .cov-tick > span { position: absolute; top: 7px; left: 0; transform: translateX(-50%); font-family: var(--font-num); font-size: 0.6875rem; color: var(--chart-text-2); white-space: nowrap; }
+.cov-tick.is-start > span { transform: none; }
+.cov-tick.is-end > span { transform: translateX(-100%); }
 .cov-legend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
 .cov-key { display: inline-block; width: 18px; vertical-align: middle; margin-right: 6px; border-radius: 1px; }
 .cov-key.seg { height: 8px; background: var(--chart-history); }
@@ -201,6 +204,9 @@
 /* ── Variables sin histórico ────────────────────────────────────── */
 
 .dnew-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--sp-3) var(--sp-4); align-items: start; }
+
+.datos-next { margin-left: auto; justify-content: flex-end; }
+.datos-next-warn { color: var(--warn-ink); }
 
 /* ── Pantallas estrechas ────────────────────────────────────────── */
 

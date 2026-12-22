@@ -176,8 +176,8 @@ export function Select({ id, value, onChange, options, label, hint, term, disabl
 }
 
 /** Selector de pocas opciones en línea. options: [{ value, label, title? }] */
-export function Segmented({ value, onChange, options, label, ariaLabel }) {
-  const group = html`<div class="segmented" role="group" aria-label=${ariaLabel || label}>
+export function Segmented({ value, onChange, options, label, ariaLabel, id }) {
+  const group = html`<div class="segmented" id=${id} role="group" aria-label=${ariaLabel || label}>
     ${options.map((o) => html`<button type="button" aria-pressed=${String(o.value === value)} title=${o.title}
       disabled=${o.disabled} onClick=${() => onChange && onChange(o.value)}>${o.label}</button>`)}
   </div>`;

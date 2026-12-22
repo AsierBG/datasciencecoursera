@@ -48,6 +48,8 @@
 .val-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--sp-4); align-items: start; }
 .val-wide { grid-column: 1 / -1; }
 .val-wide .segmented, .val .field > .segmented { align-self: flex-start; }
+/* El contenedor de un selector segmentado recorta el anillo de foco: aquí va por dentro. */
+.val .segmented button:focus-visible { box-shadow: inset 0 0 0 2px var(--surface-1), inset 0 0 0 4px var(--accent); border-radius: 0; }
 .val-pending { padding: var(--sp-3) var(--sp-4); background: var(--surface-2); border-radius: var(--radius); }
 
 /* Resultado del backtest */

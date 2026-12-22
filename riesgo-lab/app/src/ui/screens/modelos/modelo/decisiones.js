@@ -11,7 +11,7 @@ import { defaultDynamicSpec, setBlockNote, setDrift, setModelBlock, setModelSpec
 import { Button, Evidence, Explain, Icon, Notice, RichText, TextArea, Tex, Toggle, toast } from '../../../components.js';
 import { auto, int, pct, pval } from '../../../fmt.js';
 import {
-  BLOCK_ORDER, COMPONENTS, Choices, ProposalTag, advisorChoice, choiceLabel, choiceOf, joinEs, roundSig, sameAsAdvisor, seasonParts, stepOf, useDebounced,
+  BLOCK_ORDER, COMPONENTS, Choices, ProposalTag, advisorChoice, choiceLabel, choiceOf, dynamicsKey, joinEs, roundSig, sameAsAdvisor, seasonParts, stepOf, useDebounced,
 } from './shared.js';
 import { Senda } from './senda.js';
 
@@ -36,7 +36,7 @@ function Reasoning({ rec, block, shown }) {
   const moved = block === 'drift' && shown && recMean && shown.mean !== recMean;
   return html`<div class="mdl-advisor">
     <div class="mdl-advisor-head"><${ProposalTag}>El consejero propone<//><strong>${step.label}</strong></div>
-    <p class="prose">${step.why}</p>
+    <p class="mdl-p">${step.why}</p>
     <${Evidence} items=${step.evidence} />
     ${moved ? html`<p class="small muted">El consejero razonó esta decisión para ${recMean === 'ar1' ? 'reversión a la media' : 'paseo aleatorio'}. Con ${shown.mean === 'ar1' ? 'reversión a la media' : 'paseo aleatorio'}, la opción equivalente es la que aparece marcada como propuesta.</p>` : null}
   </div>`;
@@ -61,13 +61,13 @@ function NoteField({ variable, block, needed }) {
   const save = useDebounced((value) => setBlockNote(variable.id, block, value), 500);
   return html`<div class=${`mdl-note${needed ? ' is-needed' : ''}`}>
     <${TextArea} id=${`nota-${block}`} label="Tu justificación (irá al informe)" rows=${2} value=${text}
-      placeholder=${needed ? 'Por qué te apartas de la propuesta: qué sabes del mercado que los datos no dicen…' : 'Opcional: por qué te parece bien esta decisión.'}
+      placeholder=${needed ? 'Qué sabes del mercado que los datos no dicen…' : 'Opcional: por qué te parece bien esta decisión.'}
       hint=${needed ? 'Te has apartado de la propuesta del consejero. El informe citará lo que escribas aquí; si lo dejas vacío, dirá que no hay justificación registrada.' : 'Se guarda sola. El informe la cita tal cual junto a esta decisión.'}
       onInput=${(v) => { setText(v); save(v); }} />
   </div>`;
 }
 
-function DecisionCard({ n, block, shown, status, unit, open, onToggle, noteMissing, children }) {
+function DecisionCard({ n, block, shown, status, forced, unit, open, onToggle, noteMissing, children }) {
   const info = BLOCKS[block];
   return html`<section class="decision mdl-decision" data-open=${String(open)} data-block=${block} data-status=${status || 'none'}>
     <button type="button" class="decision-head" id=${`decision-${block}`} aria-expanded=${String(open)}
@@ -81,6 +81,7 @@ function DecisionCard({ n, block, shown, status, unit, open, onToggle, noteMissi
           ${status === 'preview' ? html`<${ProposalTag}>propuesta<//>` : null}
           ${status === 'fallback' ? html`<${ProposalTag}>ajuste del consejero<//>` : null}
           ${status === 'own' ? html`<span class="mdl-own-tag"><${Icon} name="edit" size=${11} />decisión tuya</span>` : null}
+          ${status === 'forced' ? html`<span class="mdl-own-tag"><${Icon} name="link" size=${11} />${forced}</span>` : null}
           ${noteMissing ? html`<span class="tiny faint">sin justificar</span>` : null}
         </span>
       </span>
@@ -209,6 +210,12 @@ export function Decisiones({ variable, rec, diagnostics, facts, freq, history, h
     return out;
   };
 
+  // Los avisos de ajuste valen mientras el modelo siga como quedó tras ese cambio.
+  const remember = (block, notes) => {
+    const m = variableById(variable.id).model;
+    setAdjust((a) => ({ ...a, [block]: { key: `${dynamicsKey(m)}|${m.drift.mode}`, notes } }));
+  };
+
   const reasonFor = (block, same, before) => {
     const step = stepOf(rec, block);
     if (!step) return '';
@@ -226,7 +233,7 @@ export function Decisiones({ variable, rec, diagnostics, facts, freq, history, h
       const label = BLOCKS[block].options[value].label;
       const same = value === advisorChoice(rec, block, before);
       const notes = setModelBlock(variable.id, block, block === 'jumps' ? value === 'on' : value, { reason: reasonFor(block, same, before), label });
-      setAdjust((a) => ({ ...a, [block]: settle(before, [...notes]) }));
+      remember(block, settle(before, [...notes]));
     } catch (e) {
       toast(e.message || 'No se ha podido aplicar el cambio.', 'critical');
     }
@@ -247,7 +254,7 @@ export function Decisiones({ variable, rec, diagnostics, facts, freq, history, h
       const same = value ? (!!recSeason && seasonKey(value) === seasonKey(recSeason)) : advisorChoice(rec, 'seasonality', before) === 'off';
       const label = value ? `con ${joinEs(seasonParts(value))}` : 'sin estacionalidad';
       out.push(...setModelBlock(variable.id, 'seasonality', value, { reason: reasonFor('seasonality', same, before), label }));
-      setAdjust((a) => ({ ...a, seasonality: settle(before, out) }));
+      remember('seasonality', settle(before, out));
     } catch (e) {
       toast(e.message || 'No se ha podido cambiar la estacionalidad.', 'critical');
     }
@@ -279,38 +286,46 @@ export function Decisiones({ variable, rec, diagnostics, facts, freq, history, h
     });
   };
 
+  // Un bloque que se aparta de la propuesta solo porque otra decisión lo exige no es una
+  // decisión aparte: se etiqueta como consecuencia y no pide justificación propia.
+  const forcedBy = (block) => {
+    if ((block === 'vol' || block === 'dist') && model.jumps && sameAsAdvisor(model, rec, 'jumps') === false) return 'lo exigen los saltos';
+    if (block === 'mean' && model.seasonality && sameAsAdvisor(model, rec, 'seasonality') === false) return 'lo exige la estacionalidad';
+    if (block === 'seasonality' && !model.seasonality && model.mean === 'rw' && sameAsAdvisor(model, rec, 'mean') === false) return 'lo exige el paseo aleatorio';
+    return null;
+  };
   const statusOf = (block) => {
     if (!rec) return 'none';
     if (!model) return 'preview';
     const same = sameAsAdvisor(model, rec, block);
     if (same === null) return 'none';
     if (same) return 'advisor';
-    return fallbackOn ? 'fallback' : 'own';
+    if (fallbackOn) return 'fallback';
+    return forcedBy(block) ? 'forced' : 'own';
   };
+  const stateKey = model ? `${dynamicsKey(model)}|${model.drift.mode}` : '';
 
   return html`<section class="mdl-section" aria-labelledby="mdl-decisiones-titulo">
     <header class="mdl-section-head">
-      <div class="grow">
-        <h2 id="mdl-decisiones-titulo">Las decisiones</h2>
-        <p class="muted small">Siete preguntas, en orden. Cada una lleva la propuesta del consejero, su evidencia, las alternativas y tu elección.</p>
-      </div>
+      <h2 id="mdl-decisiones-titulo">Las decisiones</h2>
       <${Button} id="decisiones-abrir" small variant="ghost" icon=${allOpen ? 'minus' : 'plus'}
         onClick=${() => setOpen(allOpen ? {} : Object.fromEntries(BLOCK_ORDER.map((b) => [b, true])))}>${allOpen ? 'Cerrar todas' : 'Abrir todas'}<//>
+      <p class="muted small">Siete preguntas, en orden. Cada una lleva la propuesta del consejero, su evidencia, las alternativas y tu elección.</p>
     </header>
     <div class="mdl-decisions">
       ${BLOCK_ORDER.map((block, i) => {
         const status = statusOf(block);
         const isOpen = !!open[block];
         const noteMissing = status === 'own' && !String(variable.notes?.[block] || '').trim();
-        const notes = adjust[block] || [];
-        return html`<${DecisionCard} key=${block} n=${i + 1} block=${block} shown=${shown} status=${status} unit=${unit} open=${isOpen}
+        const notes = adjust[block] && adjust[block].key === stateKey ? adjust[block].notes : [];
+        return html`<${DecisionCard} key=${block} n=${i + 1} block=${block} shown=${shown} status=${status} forced=${status === 'forced' ? forcedBy(block) : null} unit=${unit} open=${isOpen}
           noteMissing=${noteMissing} onToggle=${() => setOpen((o) => ({ ...o, [block]: !o[block] }))}>
           ${isOpen ? html`
             <${RichText} text=${BLOCKS[block].intro} />
             <${Reasoning} rec=${rec} block=${block} shown=${shown} />
             ${block === 'drift'
               ? html`<${Senda} variable=${variable} shown=${shown} hasModel=${!!model} rec=${rec} facts=${facts} freq=${freq} history=${history}
-                  horizonEnd=${horizonEnd} ensureModel=${ensureModel} onAdjust=${(out) => setAdjust((a) => ({ ...a, drift: out }))} />`
+                  horizonEnd=${horizonEnd} ensureModel=${ensureModel} onAdjust=${(out) => remember('drift', out)} />`
               : html`<${Choices} id=${`opt-${block}`} ariaLabel=${BLOCKS[block].question} value=${choiceOf(shown, block)}
                   onChange=${(v) => (block === 'seasonality' ? pickSeason(v) : pick(block, v))} options=${optionsFor(block)} />`}
             ${block === 'seasonality' && shown.seasonality ? html`<${SeasonControls} season=${shown.seasonality} info=${info} onChange=${setSeason} />` : null}

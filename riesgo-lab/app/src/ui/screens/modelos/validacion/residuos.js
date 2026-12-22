@@ -17,6 +17,7 @@ const INTRO = 'Un modelo parte cada movimiento de la serie en dos: lo que cabía
 
 const BANDS = [{ from: -3, to: 3, label: '±3' }, { from: -2, to: 2, label: '±2' }];
 
+// «Cómo leerlo»: la ficha de cada contraste (content/tests.js) con una frase que la sitúa en los residuos.
 const SHAPE_NOTE = 'Jarque-Bera compara con la normal, así que solo es exigible si el modelo usa innovaciones normales. Con innovaciones t o empíricas, que rechace la normalidad es lo esperado: la forma se juzga con el gráfico QQ frente a la distribución supuesta.';
 const READ_MEMORY = howToRead(['ljungbox'], 'Aquí el contraste se aplica a los residuos estandarizados, no a los rendimientos, y lo bueno es **no** rechazar. No rechazar tampoco demuestra que no haya memoria: dice que el contraste no la encuentra.');
 const READ_CLUSTERS = howToRead(['ljungbox_sq', 'archlm'], 'Dos contrastes para la misma pregunta, aplicados a los residuos estandarizados. Lo bueno es que **ninguno** rechace: significa que el bloque de volatilidad ha absorbido las rachas que estos contrastes saben ver.');
@@ -144,14 +145,20 @@ function Charts({ variable, summary, view, derived, reading, freq, series }) {
   const curves = useMemo(() => [{ name: assumed.curve, x: derived.curve.x, y: derived.curve.y }], [derived, assumed.curve]);
 
   const sh = derived.shares;
-  const ref = assumed.kind === 'empirical' ? 'una normal daría' : `la ${assumed.name} espera`;
+  const ref = assumed.kind === 'empirical' || assumed.broken ? 'una normal daría' : `la ${assumed.name} espera`;
   const lagUnit = FREQS[freq] ? FREQS[freq].units : undefined;
   const byChance = Math.max(1, Math.round(0.05 * derived.lags));
-  const histCaption = assumed.kind === 'empirical'
-    ? 'El modelo no supone ninguna curva: sortea entre estas mismas barras. La normal se dibuja solo como referencia, para ver cuánto se apartan de ella.'
+  // Sin distribución supuesta que dibujar (innovaciones empíricas, o una t sin sus grados de libertad), la normal es solo una referencia.
+  const refOnly = assumed.kind === 'empirical' || (assumed.kind === 't' && !derived.theoretical);
+  const histCaption = refOnly
+    ? (assumed.kind === 'empirical'
+      ? 'El modelo no supone ninguna curva: sortea entre estas mismas barras. La normal se dibuja solo como referencia, para ver cuánto se apartan de ella.'
+      : 'No se ha podido reconstruir la t de Student del modelo: la normal se dibuja solo como referencia.')
     : `Las barras son los residuos; la curva, la ${assumed.name} que el modelo supone${assumed.kind === 't' ? ' (cuanto menor es ν, más gruesas son las colas)' : ''}. Mira el centro —¿más picudo que la curva?— y los extremos: barras donde la curva ya es casi cero son movimientos que el modelo cree casi imposibles.`;
-  const qqCaption = assumed.kind === 'empirical'
-    ? 'Comparación con la normal, solo descriptiva. El modelo reutiliza estos mismos residuos, así que reproduce sus colas tal cual, también donde se despegan de la recta. A cambio, nunca simulará un shock mayor que el mayor de esta muestra.'
+  const qqCaption = refOnly
+    ? (assumed.kind === 'empirical'
+      ? 'Comparación con la normal, solo descriptiva. El modelo reutiliza estos mismos residuos, así que reproduce sus colas tal cual, también donde se despegan de la recta. A cambio, nunca simulará un shock mayor que el mayor de esta muestra.'
+      : 'Comparación con la normal, solo descriptiva: no se ha podido reconstruir la t de Student del modelo.')
     : `Cada punto enfrenta un residuo con el valor que le correspondería bajo la ${assumed.name}. Sobre la recta, coinciden. Lo que importa son los extremos: si se despegan los dos en forma de S, las colas reales son más gruesas que las del modelo; si se despega uno solo, hay asimetría.`;
 
   return html`
@@ -171,7 +178,7 @@ function Charts({ variable, summary, view, derived, reading, freq, series }) {
     </div>
     <div class="val-pair" id="val-g-forma">
       <${Histogram} title="Su forma frente a la supuesta" values=${view.z} name="Residuos" xLabel="residuo estandarizado" curves=${curves} height=${290} caption=${histCaption} />
-      <${QQPlot} title=${assumed.kind === 't' && derived.theoretical ? 'Gráfico QQ frente a la t de Student supuesta' : assumed.kind === 'empirical' ? 'Gráfico QQ frente a la normal (referencia)' : 'Gráfico QQ frente a la normal supuesta'}
+      <${QQPlot} title=${derived.theoretical ? 'Gráfico QQ frente a la t de Student supuesta' : refOnly ? 'Gráfico QQ frente a la normal (referencia)' : 'Gráfico QQ frente a la normal supuesta'}
         sample=${view.z} theoretical=${derived.theoretical || undefined} distName=${derived.theoretical ? assumed.name : undefined} height=${300} caption=${qqCaption} />
     </div>
     <div class="grid cols-2" id="val-g-acf">
@@ -190,7 +197,7 @@ export default function Residuos({ variable, summary, view, derived, reading, fr
   return html`<${Card} id="val-residuos" kicker="Prueba 1 · dentro de la muestra" title="¿Qué deja el modelo sin explicar?"
     sub=${`Los residuos de ${specName(spec)}`}>
     <${RichText} text=${INTRO} />
-    ${reading ? html`
+    ${reading && (view || !loading) ? html`
       <div class="val-panel" id="val-veredictos">
         <${Question} id="val-q-memoria" question="¿Queda memoria en los residuos?" r=${reading.memory} more=${READ_MEMORY} term="ljung_box" />
         <${Question} id="val-q-rachas" question="¿Quedan rachas de volatilidad?" r=${reading.clusters} more=${READ_CLUSTERS} term="arch_lm" />

@@ -12,7 +12,7 @@
 // Exporta: readSources, pastedSource, emptyReview, appendFiles, stashReview, stashedReview,
 //          reviewCounts, sourceOf, listDetected, ImportReview.
 
-import { html, useMemo, useState } from '../../../../vendor/htm-preact.js';
+import { html, useEffect, useMemo, useState } from '../../../../vendor/htm-preact.js';
 import { FREQS, FREQ_ORDER } from '../../../engine/core/time.js';
 import { readFiles, parsePasted } from '../../../io/parse.js';
 import { analyzeTable, cellToString, DATE_FORMATS } from '../../../io/table.js';
@@ -333,6 +333,9 @@ function commitReview(review, projectFreq) {
       let resampled = null;
       if (to && to !== src.freq) {
         s = resample(src, to, r.agg);
+        if (s.y.length < 3) {
+          throw new Error(`«${r.name.trim()}» se quedaría con ${s.y.length === 1 ? '1 dato' : `${s.y.length} datos`} al agregarla a frecuencia ${freqLow(to)}. Desmárcala o elige añadirla como está.`);
+        }
         resampled = { from: src.freq || null, to, agg: r.agg, before: src.y.length, after: s.y.length };
         notes.push({ index: items.length, name: r.name.trim(), ...resampled });
       }
@@ -439,6 +442,8 @@ function Preview({ table, sheet }) {
 
 function Corrections({ idp, file, table, onRebuild, open }) {
   const { analysis: a, mapping: m, opts } = table;
+  const [isOpen, setIsOpen] = useState(!!open);
+  useEffect(() => { if (open) setIsOpen(true); }, [open]);
   const colOpts = a.columns.filter((c) => c.type !== 'empty').map((c) => ({
     value: String(c.index), label: `«${c.name.length > 36 ? `${c.name.slice(0, 35)}…` : c.name}»${c.sample?.[0] ? ` · p. ej. ${String(c.sample[0]).slice(0, 18)}` : ''}`,
   }));
@@ -486,7 +491,7 @@ function Corrections({ idp, file, table, onRebuild, open }) {
   };
   const valueCandidates = a.columns.filter((c) => c.type !== 'empty' && !usedTime.has(c.index));
 
-  return html`<details class="explain imp-fix" open=${open}>
+  return html`<details class="explain imp-fix" open=${isOpen} onToggle=${(e) => setIsOpen(e.currentTarget.open)}>
     <summary>¿No es así? Corrige cómo se lee esta tabla</summary>
     <div class="imp-fix-body">
       <p class="small muted">Cada cambio vuelve a leer la tabla y actualiza las series de abajo. Lo que ya hayas escrito en ellas se conserva.</p>
@@ -570,7 +575,9 @@ function SeriesItem({ idp, row, error, plan, unify, onPatch }) {
       <span class="num"><strong>${int(s.stats.n)}</strong> datos</span>
       <span class="num">${periodText(s.stats.start, s.stats.end, s.freq)}</span>
       <${Pill} tone=${s.freq ? (off ? 'warn' : 'neutral') : 'warn'} icon=${s.freq && !off ? false : 'warn'}>${freqName(s.freq)}<//>
-      ${willResample ? html`<${Pill} tone="info" icon="refresh">se agregará a ${freqLow(to)}${after !== null ? `: ${int(after)} datos` : ''}<//>` : null}
+      ${willResample ? html`<${Pill} tone=${after !== null && after < 3 ? 'critical' : 'info'} icon=${after !== null && after < 3 ? 'alert' : 'refresh'}>${after !== null && after < 3
+        ? `agregada a ${freqLow(to)} se quedaría con ${after === 1 ? '1 dato' : `${int(after)} datos`}`
+        : `se agregará a ${freqLow(to)}${after !== null ? `: ${int(after)} datos` : ''}`}<//>` : null}
       ${row.byClaude ? html`<${Pill} tone="info" icon="spark">propuesto por Claude<//>` : null}
       ${tooShort ? html`<${Pill} tone="critical">menos de 3 datos: no se puede usar<//>` : null}
     </div>
@@ -630,7 +637,7 @@ function TableBlock({ file, fi, si, table, busy, plan, unify, errors, claude, on
         if (!o || typeof o !== 'object') return null;
         const p = { byClaude: true };
         if (typeof o.name === 'string' && o.name.trim()) p.name = o.name.trim().slice(0, 60);
-        if (typeof o.symbol === 'string' && o.symbol.trim()) { p.symbolBase = o.symbol.trim(); p.symbolTouched = false; }
+        if (typeof o.symbol === 'string' && o.symbol.trim()) p.symbolProposed = o.symbol.trim();
         if (typeof o.unit === 'string') p.unit = o.unit.trim().slice(0, 16) || r.unit;
         if (cats.has(o.category)) p.category = o.category;
         if (typeof o.canBeNegative === 'boolean') p.canBeNegative = o.canBeNegative || r.series.stats.negatives > 0;
@@ -657,7 +664,7 @@ function TableBlock({ file, fi, si, table, busy, plan, unify, errors, claude, on
     <${Preview} table=${table} sheet=${sheet} />
     <${Corrections} idp=${idp} file=${file} table=${table} onRebuild=${onRebuild} open=${!!table.error || table.series.length === 0} />
     ${busy ? html`<${Spinner} label="Leyendo la tabla otra vez…" />` : null}
-    ${table.series.length ? html`<p class="small muted imp-series-note">${table.series.length === 1 ? 'Una serie detectada' : `${table.series.length} series detectadas`}. Desmarca las que no quieras.
+    ${table.series.length ? html`<p class="small muted imp-series-note">${table.series.length === 1 ? '1 serie detectada' : `${table.series.length} series detectadas`}. Desmarca lo que no quieras añadir.
       El <strong>símbolo</strong> será el nombre de su columna en los datos, el código Python y el informe: letras, números y guion bajo.</p>` : null}
     ${table.series.length ? html`<ul class="imp-series" aria-label="Series detectadas">
       ${table.series.map((r, ri) => html`<${SeriesItem} key=${r.key} idp=${`${idp}-s${ri}`} row=${r} error=${errors.get(r)} plan=${plan} unify=${unify}
@@ -676,7 +683,7 @@ function FileBlock({ file, fi, busyKey, plan, unify, errors, claude, onRemove, o
   const sheetList = file.ok ? file.sheets.map((sh, i) => ({ sh, i })).filter(({ sh, i }) => sh.rows.length > 0 && i < 40) : [];
   return html`<section class="imp-file" aria-label=${`Archivo ${file.name}`}>
     <header class="imp-file-head">
-      <span class="imp-file-icon"><${Icon} name=${file.ok ? 'doc' : 'alert'} /></span>
+      <span class=${`imp-file-icon${file.ok ? '' : ' is-bad'}`}><${Icon} name=${file.ok ? 'doc' : 'alert'} /></span>
       <div class="imp-file-titles"><strong>${file.name}</strong>
         ${file.ok ? html`<span class="small muted">${int(nRows)} filas de datos</span>` : null}</div>
       <${Button} small variant="ghost" icon="x" title=${`Quitar ${file.name} de la revisión`} onClick=${onRemove} />
@@ -753,9 +760,32 @@ export function ImportReview({ review, onChange, onClose, onDone, onAddFiles, re
     }) } } }));
     return 'name' in patch || 'symbol' in patch || 'include' in patch ? finalizeSymbols(next) : next;
   });
-  const patchRows = (fileKey, si, patches) => onChange((prev) => finalizeSymbols(replaceFile(prev, fileKey, (f) => ({
-    ...f, tables: { ...f.tables, [si]: { ...f.tables[si], series: f.tables[si].series.map((r, i) => (patches[i] ? { ...r, ...patches[i] } : r)) } },
-  }))));
+  // Propuestas de Claude para una tabla. Un símbolo propuesto se queda fijo (como si lo hubiera
+  // escrito el usuario), pero antes se hace válido y único frente al resto de la revisión.
+  const patchRows = (fileKey, si, patches) => onChange((prev) => {
+    const taken = new Set();
+    for (const { file, si: sj, table } of activeTables(prev)) {
+      table.series.forEach((r, i) => {
+        const replaced = file.key === fileKey && sj === si && patches[i] && patches[i].symbolProposed;
+        if (r.symbolTouched && r.include && !replaced) taken.add(r.symbol.toLowerCase());
+      });
+    }
+    return finalizeSymbols(replaceFile(prev, fileKey, (f) => ({
+      ...f,
+      tables: { ...f.tables, [si]: { ...f.tables[si], series: f.tables[si].series.map((r, i) => {
+        const patch = patches[i];
+        if (!patch) return r;
+        const { symbolProposed, ...rest } = patch;
+        const n = { ...r, ...rest };
+        if (symbolProposed) {
+          n.symbol = freeSymbol(symbolProposed, taken);
+          n.symbolTouched = true;
+          taken.add(n.symbol.toLowerCase());
+        } else if (rest.name && !n.symbolTouched) n.symbolBase = rest.name;
+        return n;
+      }) } },
+    })));
+  });
 
   const rebuild = async (file, si, change) => {
     const key = `${file.key}:${si}`;

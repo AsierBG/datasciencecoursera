@@ -330,10 +330,10 @@ export default function Datos() {
     };
   }, []);
 
-  // Lista estable para el gráfico de cobertura: solo cambia si cambian las series o sus nombres.
-  const histKey = project ? project.variables.filter((v) => v.kind === 'historical' && seriesMap[v.seriesId]).map((v) => `${v.id}:${v.seriesId}:${v.symbol}:${v.name}`).join('|') : '';
-  const coverageItems = useMemo(() => (project ? project.variables.filter((v) => v.kind === 'historical' && seriesMap[v.seriesId])
-    .map((v) => ({ id: v.id, name: v.name, symbol: v.symbol, series: seriesMap[v.seriesId] })) : []), [histKey]);
+  // Lista estable para el gráfico de cobertura: solo cambia si cambian las series (renombrar no la toca).
+  const histVars = project ? project.variables.filter((v) => v.kind === 'historical' && seriesMap[v.seriesId]) : [];
+  const histKey = histVars.map((v) => `${v.id}:${v.seriesId}`).join('|');
+  const coverageItems = useMemo(() => histVars.map((v) => ({ id: v.id, series: seriesMap[v.seriesId] })), [histKey]);
 
   if (!project) return null;
   const vars = project.variables;
@@ -346,6 +346,8 @@ export default function Datos() {
     const fresh = items.filter((it) => !have.has(`${it.series.source?.fileName}|${it.series.source?.column}`));
     if (!fresh.length) { toast('Ese ejemplo ya está cargado en el proyecto.'); return false; }
     for (const it of fresh) {
+      // Un ejemplo de una sola columna («Precio») se nombra por lo que es: «Precio spot horario».
+      if (items.length === 1 && dataset.title) it.name = dataset.title.split(/ de la | \(/)[0].slice(0, 60);
       let neg = false;
       for (let i = 0; i < it.series.y.length; i++) if (it.series.y[i] < 0) { neg = true; break; }
       it.canBeNegative = neg;
@@ -383,15 +385,15 @@ export default function Datos() {
     <//>` : null}
     ${vars.length > 0 ? html`<${VariableList} project=${project} seriesMap=${seriesMap} openId=${openId} onOpen=${openVariable} mixed=${fs.mixed} />` : null}
     ${vars.length > 0 ? html`<${FrequencyCard} project=${project} seriesMap=${seriesMap} />` : null}
-    ${coverageItems.length >= 2 ? html`<${CoverageCard} items=${coverageItems} />` : null}
+    ${coverageItems.length >= 2 ? html`<${CoverageCard} items=${coverageItems} labels=${histVars.map((v) => ({ name: v.name, symbol: v.symbol }))} />` : null}
     <${AddNoHistory} project=${project} />
     <${AiBox} id="ia-datos" title="Pregunta a Claude sobre tus datos"
       hint="Conoce las variables que has cargado y lo que has decidido hasta ahora."
       presets=${['¿Cómo me conviene cargar estos datos?', `¿Cuánto histórico necesito para simular ${horizon}?`, '¿Qué hago con los huecos y los precios negativos?']} />
     ${vars.length > 0 ? html`<div class="row between">
       <span class="small muted"><${Icon} name="info" size=${13} /> Los cambios se guardan solos y quedan anotados para el informe metodológico.</span>
-      <div class="row tight">
-        ${!fs.aligned && fs.hist.length > 0 ? html`<span class="small" style="color:var(--warn-ink)">Antes, deja todas las variables en la misma frecuencia.</span>` : null}
+      <div class="row tight datos-next">
+        ${!fs.aligned && fs.hist.length > 0 ? html`<span class="small datos-next-warn">Antes, deja todas las variables en la misma frecuencia.</span>` : null}
         <${Button} id="datos-siguiente" variant="primary" icon="chevronRight" disabled=${!fs.aligned && fs.hist.length > 0}
           onClick=${() => navigate('modelos')}>Siguiente: Modelos<//>
       </div>

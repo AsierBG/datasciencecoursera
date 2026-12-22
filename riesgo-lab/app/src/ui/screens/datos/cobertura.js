@@ -1,7 +1,7 @@
 // «Cómo encajan en el tiempo»: qué fechas cubre cada serie, cuál es el periodo común y cuánto
 // pierde cada una al quedarse con él. Las correlaciones solo se estiman con fechas comunes.
 
-import { html, useEffect, useMemo, useState } from '../../../../vendor/htm-preact.js';
+import { html, useEffect, useMemo, useRef, useState } from '../../../../vendor/htm-preact.js';
 import { FREQS, nextTime } from '../../../engine/core/time.js';
 import { alignmentReport } from '../../../io/series.js';
 import { Card, DataTable, Notice, Spinner, Stat, Stats, Term } from '../../components.js';
@@ -73,39 +73,60 @@ function buildCoverage(items) {
   if (!(t1 > t0)) return null;
   const span = t1 - t0;
   const rows = items.map((it) => ({
-    id: it.id, name: it.name, symbol: it.symbol,
+    id: it.id,
     segs: segmentsOf(it.series, span / 500).map(([a, b]) => ({ left: ((a - t0) / span) * 100, width: Math.max(((b - a) / span) * 100, 0.4) })),
   }));
   return { t0, t1, span, rows, ticks: timeTicks(t0, t1) };
 }
 
-/** props: items = [{ id, name, symbol, series }] (lista estable: solo cambia si cambian las series) */
-export function CoverageCard({ items }) {
+const RE_LOSS = /^(«.+») pierde el (\d+) % de sus datos al quedarse con el periodo común \((.+)\)\.$/;
+
+/** Varios avisos «X pierde el N % …» se funden en una sola frase (la tabla ya da el detalle). */
+function mergeLossWarnings(list) {
+  const losses = list.map((w) => RE_LOSS.exec(w)).filter(Boolean);
+  if (losses.length < 2) return list;
+  const names = losses.map((m) => `${m[1]} (${m[2]} %)`);
+  const joined = `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`;
+  const merged = `Al quedarse con el periodo común (${losses[0][3]}) pierden parte de sus datos: ${joined}. Solo afecta a la estimación de las correlaciones.`;
+  return [merged, ...list.filter((w) => !RE_LOSS.test(w))];
+}
+
+/**
+ * props:
+ *   items  = [{ id, series }]       lista estable: solo cambia si cambian las series (lo costoso depende de ella)
+ *   labels = [{ name, symbol }]     nombres actuales, en el mismo orden (baratos: pueden cambiar en cada pintado)
+ */
+export function CoverageCard({ items, labels }) {
   const model = useMemo(() => buildCoverage(items), [items]);
-  const [report, setReport] = useState(null);
+  const [result, setResult] = useState(null);     // { items, report, names }
+  const labelsRef = useRef(labels);
+  labelsRef.current = labels;
   useEffect(() => {
     let on = true;
-    setReport(null);
     // El informe recorre todas las series: se calcula fuera del pintado para no frenar la pantalla.
     const id = setTimeout(() => {
-      const r = alignmentReport(items.map((it) => ({ name: it.name, t: it.series.t, y: it.series.y, freq: it.series.freq })));
-      if (on) setReport(r);
+      const names = labelsRef.current.map((l) => l.name);
+      const report = alignmentReport(items.map((it, i) => ({ name: names[i] ?? '', t: it.series.t, y: it.series.y, freq: it.series.freq })));
+      if (on) setResult({ items, report, names });
     }, 40);
     return () => { on = false; clearTimeout(id); };
   }, [items]);
   if (!model) return null;
+  const report = result && result.items === items ? result.report : null;
   const pos = (ms) => Math.max(0, Math.min(100, ((ms - model.t0) / model.span) * 100));
   const hasCommon = report && report.commonStart !== null && report.commonEnd !== null;
   const band = hasCommon ? { left: pos(report.commonStart), width: Math.max(pos(report.commonEnd) - pos(report.commonStart), 0.6) } : null;
-  const freqOf = new Map(items.map((it) => [it.name, it.series.freq]));
-  const rows = report ? report.perSeries.map((p, i) => ({ ...p, symbol: items[i].symbol, freq: freqOf.get(p.name) })) : [];
+  const label = (i) => labels[i] || { name: '', symbol: '' };
+  const rows = report ? report.perSeries.map((p, i) => ({ ...p, name: label(i).name, symbol: label(i).symbol })) : [];
+  // Los avisos citan las series por el nombre que tenían al calcular: se ponen al día si se renombran.
+  const warnings = report ? mergeLossWarnings(report.warnings.map((w) => result.names.reduce((txt, old, i) => (old && old !== label(i).name ? txt.split(`«${old}»`).join(`«${label(i).name}»`) : txt), w))) : [];
 
   return html`<${Card} id="datos-cobertura" kicker="Alineación" title="Cómo encajan en el tiempo"
     sub="Para medir cómo se mueven juntas dos variables hacen falta fechas en las que las dos tengan dato.">
     <figure class="cov" aria-label="Cobertura temporal de cada serie">
       <div class="cov-rows">
-        ${model.rows.map((r) => html`<div class="cov-row" key=${r.id}>
-          <span class="cov-label" title=${r.name}><code>${r.symbol}</code></span>
+        ${model.rows.map((r, i) => html`<div class="cov-row" key=${r.id}>
+          <span class="cov-label" title=${label(i).name}><code>${label(i).symbol}</code></span>
           <span class="cov-track">
             ${band ? html`<span class="cov-band" style=${`left:${band.left}%;width:${band.width}%`}></span>` : null}
             ${r.segs.map((sg) => html`<span class="cov-seg" style=${`left:${sg.left}%;width:${sg.width}%`}></span>`)}
@@ -113,7 +134,7 @@ export function CoverageCard({ items }) {
         </div>`)}
         <div class="cov-row cov-axis" aria-hidden="true">
           <span class="cov-label"></span>
-          <span class="cov-track cov-ticks">${model.ticks.map((k) => html`<span class="cov-tick" style=${`left:${pos(k.t)}%`}><span>${k.label}</span></span>`)}</span>
+          <span class="cov-track cov-ticks">${model.ticks.map((k) => html`<span class=${`cov-tick${pos(k.t) < 6 ? ' is-start' : pos(k.t) > 94 ? ' is-end' : ''}`} style=${`left:${pos(k.t)}%`}><span>${k.label}</span></span>`)}</span>
         </div>
       </div>
       <figcaption class="cov-legend small muted">
@@ -125,16 +146,17 @@ export function CoverageCard({ items }) {
       <${Stats} ruled>
         <${Stat} label="Periodo común" value=${hasCommon ? html`<span class="cov-period">${periodText(report.commonStart, report.commonEnd, 'D')}</span>` : 'No hay'}
           sub=${hasCommon ? spanText(report.commonStart, report.commonEnd) : 'las series no coinciden en el tiempo'} />
-        <${Stat} label="Fechas comunes" value=${int(report.commonCount)} sub="instantes en los que todas tienen dato" term="alineacion_temporal" />
+        <${Stat} label="Fechas comunes" value=${report.sameFreq ? int(report.commonCount) : '—'}
+          sub=${report.sameFreq ? 'instantes en los que todas tienen dato' : 'se cuentan cuando todas compartan frecuencia'} term="alineacion_temporal" />
         <${Stat} label="Series" value=${int(items.length)} sub=${report.sameFreq ? 'todas con la misma frecuencia' : 'con frecuencias distintas'} />
       <//>
-      ${report.warnings.length === 1 ? html`<${Notice} tone="warn">${report.warnings[0]}<//>` : null}
-      ${report.warnings.length > 1 ? html`<${Notice} tone="warn"><ul class="cov-warnings">${report.warnings.slice(0, 6).map((w) => html`<li>${w}</li>`)}</ul><//>` : null}
+      ${warnings.length === 1 ? html`<${Notice} tone="warn">${warnings[0]}<//>` : null}
+      ${warnings.length > 1 ? html`<${Notice} tone="warn"><ul class="cov-warnings">${warnings.slice(0, 6).map((w) => html`<li>${w}</li>`)}</ul><//>` : null}
       <${DataTable} dense caption="Qué aporta y qué pierde cada serie" columns=${[
         { key: 'symbol', label: 'Serie', render: (r) => html`<span class="cov-name"><strong>${r.name}</strong><code class="muted">${r.symbol}</code></span>` },
         { key: 'period', label: 'Su periodo', render: (r) => html`<span class="nowrap">${r.n ? periodText(r.start, r.end, 'D') : '—'}</span>` },
         { key: 'n', label: 'Datos', num: true, render: (r) => int(r.n) },
-        { key: 'lost', label: 'Fuera de las fechas comunes', num: true, render: (r) => (report.commonCount > 0 && r.n ? `${int(r.n - report.commonCount)} (${pct(r.lostShare, 0)})` : '—') },
+        { key: 'lost', label: 'Fuera de las fechas comunes', num: true, render: (r) => (report.sameFreq && report.commonCount > 0 && r.n ? `${int(r.n - report.commonCount)} (${pct(r.lostShare, 0)})` : '—') },
       ]} rows=${rows} />
       <p class="small muted">La <${Term} id="correlacion_vs_dependencia">correlación<//> entre variables se estima solo con las fechas comunes. Si una serie corta recorta mucho a las demás, valora si compensa incluirla o si puedes conseguir más historia. Cada variable se calibra, eso sí, con todo su histórico.</p>
     `}

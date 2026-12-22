@@ -3,9 +3,10 @@
 
 import { html, useEffect, useMemo, useRef, useState } from '../../../../../vendor/htm-preact.js';
 import { FREQS, stepsLabel, stepsToDays } from '../../../../engine/core/time.js';
+import { useStore } from '../../../store.js';
 import { runBacktest } from '../../../actions.js';
 import {
-  Button, Card, Explain, Notice, NumberInput, Pill, Progress, RichText, Verdict,
+  Button, Card, Explain, Notice, NumberInput, Pill, Progress, RichText, Term, Verdict,
 } from '../../../components.js';
 import { Histogram } from '../../../charts.js';
 import { int, num, pct } from '../../../fmt.js';
@@ -112,7 +113,7 @@ function honestText(bt, nSteps, freq) {
     [
       '- **No garantiza el futuro.** El backtest solo conoce los regímenes que hay en tu histórico.',
       `- **Vale para el horizonte probado.** Un buen resultado a 10 pasos dice poco de 250: cuanto más lejos, más pesan la senda central y la [[incertidumbre_parametros|incertidumbre de los parámetros]], y menos pruebas independientes caben en el histórico.${Number.isFinite(nSteps) && nSteps > bt.horizon ? ` Vas a simular ${stepsLabel(nSteps, freq)} y has validado a ${h}: lo que pase más allá queda sin comprobar.` : ''}`,
-      `- **Con pocas pruebas pasa casi cualquiera.** Aquí hay ${int(bt.nOrigins)} orígenes${bt.overlapping ? ', y sus ventanas se solapan' : ''}: mira en la tabla qué recuentos de fallos caben en el azar.`,
+      `- **Con pocas pruebas pasa casi cualquiera.** Aquí hay ${int(bt.nOrigins)} orígenes${bt.overlapping ? `, y sus ventanas se solapan${Number.isFinite(bt.effectiveOrigins) ? `: valen por unas ${num(bt.effectiveOrigins, 0)} pruebas independientes` : ''}. Mira` : ': mira'} en la tabla qué recuentos de fallos caben en el azar.`,
       '- **Valida la dinámica, no tu visión.** Si la senda central está anclada a una curva, que habla del futuro, aquí se sustituye por la opción por defecto.',
     ].join('\n'),
   ];
@@ -142,7 +143,7 @@ function Results({ variable, bt, fresh, freq, nSteps }) {
     <div class="val-headline" data-tone=${r.tone}>
       <div class="val-headline-top">
         <${Pill} tone=${r.tone}>${r.pill}<//>
-        <span class="small muted">${int(bt.nOrigins)} orígenes · horizonte de ${stepsLabel(bt.horizon, freq)} · ${int(bt.nPaths)} trayectorias por origen · ${bt.refitEvery === 1 ? 'recalibrando en cada origen' : `recalibrando cada ${bt.refitEvery} orígenes`}</span>
+        <span class="small muted">${int(bt.nOrigins)} orígenes${bt.overlapping && Number.isFinite(bt.effectiveOrigins) ? ` solapados (valen por unas ${num(bt.effectiveOrigins, 0)} pruebas independientes)` : ''} · horizonte de ${stepsLabel(bt.horizon, freq)} · ${int(bt.nPaths)} trayectorias por origen · ${bt.refitEvery === 1 ? 'recalibrando en cada origen' : `recalibrando cada ${bt.refitEvery} orígenes`}</span>
       </div>
       <p class="val-headline-text" id="bt-veredicto">${(bt.verdict && bt.verdict.text) || 'No se ha podido resumir el resultado.'}</p>
       ${r.caveats.length ? html`<div class="val-caveats" id="bt-matices">
@@ -152,7 +153,10 @@ function Results({ variable, bt, fresh, freq, nSteps }) {
     </div>
 
     <div class="stack" id="bt-cobertura">
-      <h4>¿Cuántas veces cayó el dato real dentro de cada intervalo?</h4>
+      <div class="stack tight">
+        <h4>¿Cuántas veces cayó el dato real dentro de cada intervalo?</h4>
+        <p class="small muted">Cada <${Term} id="intervalo_prediccion">intervalo<//> (u horquilla) promete contener el dato real un porcentaje de las veces. La <${Term} id="cobertura">cobertura<//> es lo que de verdad contuvo; la marca vertical señala lo prometido.</p>
+      </div>
       <${CoverageTable} coverage=${bt.coverage} />
       <${Explain} title="Cómo leerlo" text=${READ_COVERAGE} />
     </div>
@@ -176,7 +180,9 @@ function Results({ variable, bt, fresh, freq, nSteps }) {
   </div>`;
 }
 
-export default function Backtest({ variable, series, freq, nSteps, entry, fresh, busy }) {
+export default function Backtest({ variable, series, freq, nSteps, entry, fresh }) {
+  // El avance se lee aquí, y no en la pestaña, para que cada tic no repinte los gráficos de residuos.
+  const busy = useStore((s) => s.runtime.busy[`bt:${variable.id}`] || null);
   const bt = entry ? entry.value : null;
   const nHist = series ? series.y.length : 0;
   const defH = Math.max(1, Math.min(Number.isFinite(nSteps) ? nSteps : 10, Math.floor(nHist / 10)));

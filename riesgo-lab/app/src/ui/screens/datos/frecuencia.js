@@ -76,10 +76,14 @@ export function FrequencyCard({ project, seriesMap }) {
     await nextPaint();
     try {
       let moved = 0;
-      for (const x of hist) {
-        if (x.s.freq === to) continue;
+      // Primero se calcula todo: si alguna serie se quedara sin datos, no se toca ninguna.
+      const plan = hist.filter((x) => x.s.freq !== to).map((x) => {
         const agg = aggs[x.v.id] || defaultAgg(x.v.nature?.category);
-        const out = resample(x.s, to, agg);
+        return { x, agg, out: resample(x.s, to, agg) };
+      });
+      const short = plan.find((q) => q.out.y.length < 3);
+      if (short) throw new Error(`«${short.x.v.name}» se quedaría con ${short.out.y.length === 1 ? '1 dato' : `${short.out.y.length} datos`} a frecuencia ${freqLow(to)}: no se puede modelizar. Elige una frecuencia más fina o quita esa variable.`);
+      for (const { x, agg, out } of plan) {
         replaceVariableSeries(x.v.id, { t: out.t, y: out.y, freq: to },
           `Se agrega de frecuencia ${freqLow(x.s.freq)} a ${freqLow(to)} tomando ${AGG_TEXT[agg]} de cada intervalo: de ${int(x.s.y.length)} a ${int(out.y.length)} datos. ${why}`);
         moved++;

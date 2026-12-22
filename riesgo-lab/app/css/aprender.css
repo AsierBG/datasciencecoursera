@@ -2,14 +2,18 @@
    los 65 caracteres y la estructura (pregunta → opciones; contraste → hipótesis nula →
    lectura) se ve en la composición. Todas las clases llevan el prefijo apr-. */
 
-.apr { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
+/* position: relative hace de bloque contenedor de lo que KaTeX y .sr-only colocan en
+   absoluto (el MathML oculto de cada fórmula); sin él escapan del scroll de .main y
+   alargan el documento entero. */
+.apr { position: relative; display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
 .apr [id] { scroll-margin-top: 60px; }
 .apr h5, .apr h6 { margin: 0; font-size: var(--fs-2); font-weight: 600; line-height: 1.2; text-wrap: balance; }
 
 /* ── Dos maneras de entrar: buscar o preguntar ─────────────────────────────── */
 
 .apr-ask { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: stretch; }
-.apr-ask:has(.aibox-answer) { align-items: start; }
+/* Con una respuesta a la vista, el cajetín ocupa todo el ancho, debajo del buscador */
+.apr-ask:has(.aibox-answer) { grid-template-columns: minmax(0, 1fr); }
 .apr-sin-ia .apr-ask { grid-template-columns: minmax(0, 1fr); }
 
 .apr-search { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
@@ -20,6 +24,7 @@
 .apr-search-box .input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
 .apr-search-box .btn { position: absolute; right: 9px; }
 .apr-search-hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-1); color: var(--ink-2); }
+.apr-search-scope { margin-top: auto; font-size: var(--fs-1); color: var(--ink-3); max-width: 78ch; }
 
 .apr-ia { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .apr-ia-body { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -101,7 +106,7 @@
 /* Hojas y listas */
 .apr-sheet { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
 .apr-sheet > .apr-options { padding: var(--sp-4) var(--sp-5) 0; }
-.apr-list > * { padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); }
+.apr-list > * { padding: 10px var(--sp-4); border-bottom: 1px solid var(--line); }
 .apr-list > *:last-child { border-bottom: 0; }
 .apr-list > .apr-fold[data-open="true"] { padding-bottom: var(--sp-4); }
 .apr-cards { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
@@ -278,6 +283,8 @@ h5.apr-option-title, h6.apr-option-title { font-size: var(--fs-2); }
   .apr-search { padding: var(--sp-3); }
   .apr-ia-toggle { display: inline-flex; }
   .apr-ia[data-open="false"] .apr-ia-toggle + .apr-ia-body { display: none; }
+  .apr-ia-toggle + .apr-ia-body .aibox-head { display: none; }
+  .apr-search-scope { display: none; }
 
   /* La barra de pestañas se desplaza en horizontal y se desvanece en el borde */
   .apr-tabs { margin: 0 calc(-1 * var(--sp-4)); }

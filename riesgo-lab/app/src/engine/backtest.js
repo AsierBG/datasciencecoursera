@@ -15,6 +15,7 @@
 //   medias se reutilizan los últimos parámetros (siempre estimados con datos anteriores al origen).
 //
 // BacktestResult = {
+//   (verdict.caveats: matices que la cobertura no ve; bias.tStat y bias.significant)
 //   horizon, nPaths, refitEvery, nOrigins, effectiveOrigins, spacing, overlapping,
 //   origins: [{ i, t0, tH, last, realized, median, mean, pit, bands: { '0.5': [lo, hi], … }, inside: { '0.5': bool, … } }],
 //   coverage: [{ nominal, empirical, n, misses, kupiec: { stat, pValue, reject } }],
@@ -163,7 +164,7 @@ export async function backtest(series, spec, opts = {}, hooks = {}) {
   let err = 0;
   let lvl = 0;
   for (const o of origins) { err += o.realized - o.median; lvl += Math.abs(o.realized); }
-  const bias = { meanError: err / m, relative: lvl > 0 ? err / lvl : NaN };
+  const bias = { meanError: err / m, relative: lvl > 0 ? err / lvl : NaN, tStat: NaN, significant: false };
 
   // Veredicto: margen de error binomial de cada cobertura. Si las ventanas se solapan, los
   // aciertos consecutivos no son independientes: se usa un número efectivo de pruebas menor.
@@ -183,6 +184,25 @@ export async function backtest(series, spec, opts = {}, hooks = {}) {
   if (Math.abs(worst) <= 2) verdict = { level: 'good', text: `Los intervalos simulados aciertan con la frecuencia esperada (${worstTxt}). El modelo habría descrito bien la incertidumbre a ${horizon} pasos en el pasado.` };
   else if (worst < 0) verdict = { level: Math.abs(worst) > 3 ? 'bad' : 'warn', text: `El modelo se queda corto: ${worstTxt}. Sus abanicos habrían sido demasiado estrechos; revisa la volatilidad, las colas o los saltos.` };
   else verdict = { level: Math.abs(worst) > 3 ? 'bad' : 'warn', text: `El modelo exagera la incertidumbre: ${worstTxt}. Sus abanicos habrían sido demasiado anchos; puede sobrar volatilidad o faltar reversión a la media.` };
+
+  // Sesgo: ¿el error medio (observado − mediana simulada) se distingue de cero?
+  if (m >= 5) {
+    let ss = 0;
+    for (const o of origins) { const e = o.realized - o.median - bias.meanError; ss += e * e; }
+    const sd = Math.sqrt(ss / (m - 1));
+    if (sd > 0) {
+      bias.tStat = bias.meanError / (sd / Math.sqrt(nEff));
+      bias.significant = Math.abs(bias.tStat) > 2.2;
+    }
+  }
+
+  // Matices: cosas que la cobertura sola no ve. No cambian el nivel del veredicto, pero
+  // acompañan a su texto en la aplicación y en el informe.
+  const caveats = [];
+  if (pitTest && pitTest.reject && !overlapping) caveats.push('los valores observados no se reparten de manera uniforme dentro de la distribución simulada, así que su forma no encaja del todo');
+  if (independence && independence.reject) caveats.push('los fallos del intervalo no llegan salteados sino agrupados en el tiempo, señal de que la volatilidad simulada reacciona tarde');
+  if (bias.significant) caveats.push(`hay un sesgo sistemático: los valores observados quedaron por ${bias.meanError > 0 ? 'encima' : 'debajo'} de la mediana simulada`);
+  verdict.caveats = caveats;
 
   return { horizon, nPaths, refitEvery, nOrigins: m, effectiveOrigins: nEff, spacing, overlapping, origins, coverage, independence, pit, pitTest, bias, verdict, notes };
 }
