@@ -355,7 +355,7 @@ test('spot con estacionalidad y saltos: ecuaciones, parámetros de saltos y perf
   assert.match(md, /Saltos por año:\*\* 36/);
   assert.match(md, /Nivel de largo plazo:\*\* 64,23 €\/MWh/);
   assert.match(md, /Efecto del día de la semana en SPOT/);
-  assert.match(md, /\| \+2,1 \| \+2,4 \| \+2,2 \| \+1,9 \| \+1,2 \| −3,8 \| −6 \|/);
+  assert.match(md, /\| \+2,1 \| \+2,4 \| \+2,2 \| \+1,9 \| \+1,2 \| −3,8 \| −6,0 \|/);
   assert.match(md, /Perfil horario \(todos los días, 24 franjas\)/);
   assert.match(md, /> \*\*Aviso\.\*\* Mensaje de la estimación: σ\\_J ha quedado en su cota inferior/);
   assert.match(md, /Queda autocorrelación en los residuos/);

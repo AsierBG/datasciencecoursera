@@ -210,7 +210,8 @@ export function setModelSpec(variableId, spec, { decision } = {}) {
 
 /**
  * Cambia un bloque del modelo dinámico respetando las restricciones de la aplicación:
- * la estacionalidad exige reversión a la media y los saltos exigen volatilidad constante.
+ * la estacionalidad exige reversión a la media, y los saltos exigen volatilidad constante e
+ * innovaciones normales.
  * Devuelve la lista de ajustes automáticos hechos (frases para mostrar al usuario).
  */
 export function setModelBlock(variableId, block, value, { source = 'usuario', reason = '', label } = {}) {
@@ -238,8 +239,12 @@ export function setModelBlock(variableId, block, value, { source = 'usuario', re
     } else if (block === 'jumps') {
       m.jumps = !!value;
       if (m.jumps && m.vol !== 'const') { m.vol = 'const'; notes.push('Los saltos solo se combinan con volatilidad constante: la volatilidad pasa a constante.'); }
-    } else if (block === 'dist' || block === 'transform') {
-      m[block] = value;
+      if (m.jumps && m.dist !== 'normal') { m.dist = 'normal'; notes.push('Con saltos, las colas gruesas las aportan los propios saltos: las innovaciones pasan a normales.'); }
+    } else if (block === 'dist') {
+      m.dist = value;
+      if (value !== 'normal' && m.jumps) { m.jumps = false; notes.push('Los saltos solo se combinan con innovaciones normales: se desactivan.'); }
+    } else if (block === 'transform') {
+      m.transform = value;
     }
     m.paramsSource = x.kind === 'historical' ? 'fit' : m.paramsSource;
     clearFit(x);

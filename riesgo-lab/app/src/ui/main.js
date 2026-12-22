@@ -138,7 +138,13 @@ function App() {
   </div>`;
 }
 
-async function boot() {
+/** Lo que conviene recordar si la página se recarga por una versión nueva. */
+function hotSnapshot() {
+  const s = getState();
+  return { route: s.ui.route, variableId: s.ui.variableId, variableTab: s.ui.variableTab, projectId: s.project ? s.project.id : null };
+}
+
+async function boot(saved = {}) {
   applyTheme(readTheme());
   const initial = (location.hash || '').replace(/^#/, '');
   if (ROUTES.includes(initial)) setUi({ route: initial });
@@ -148,9 +154,13 @@ async function boot() {
   render(html`<${App} />`, root);
   try {
     await initStorage();
-    const last = lastProjectId();
+    const last = (saved && saved.projectId) || lastProjectId();
     if (last && getState().projects.some((p) => p.id === last)) {
       await openProject(last).catch((e) => console.warn('No se pudo reabrir el último proyecto', e));
+    }
+    if (saved && saved.route && ROUTES.includes(saved.route) && getState().project) {
+      const hasVar = getState().project.variables.some((v) => v.id === saved.variableId);
+      navigate(saved.route, hasVar ? { variableId: saved.variableId, variableTab: saved.variableTab || 'diagnostico' } : {});
     }
   } catch (e) {
     console.error(e);
@@ -159,5 +169,9 @@ async function boot() {
   if (typeof window !== 'undefined') window.__riesgoLab = { getState, navigate, insideClaude };
 }
 
-boot();
-
+// Si la plataforma recarga la página al publicarse una versión nueva, se vuelve a la misma
+// pantalla, proyecto y variable (los datos del proyecto ya se guardan solos).
+const hot = typeof window !== 'undefined' && window.claude ? window.claude.hot : null;
+if (hot && typeof hot.snapshot === 'function') hot.snapshot(hotSnapshot);
+if (hot && typeof hot.ready === 'function') hot.ready((data) => boot(data || {}));
+else boot((hot && hot.data) || {});

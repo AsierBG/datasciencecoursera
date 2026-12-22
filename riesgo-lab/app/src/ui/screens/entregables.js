@@ -4,8 +4,8 @@
 import { html, useEffect, useMemo, useRef, useState } from '../../../vendor/htm-preact.js';
 import { DELIVERABLES, PYTHON_GUIDE, plainText } from '../../content/index.js';
 import { FREQS, stepsLabel } from '../../engine/core/time.js';
-import { generationKey, navigate, setUi, useStore } from '../store.js';
-import { exportData, exportPackage, exportPython, exportReport, getPythonScript, getReport, pathsSource } from '../actions.js';
+import { generationKey, isModelled, navigate, setUi, useStore } from '../store.js';
+import { exportData, exportPackage, exportPython, exportReport, generate, getPythonScript, getReport, pathsSource } from '../actions.js';
 import { AiBox, writeExecutiveSummary } from '../assistant.js';
 import { claudeErrorMessage, copyText } from '../platform.js';
 import {
@@ -290,13 +290,20 @@ function PackageTab({ gen, busy }) {
 export default function Entregables() {
   const { project, generation, busy } = useStore((s) => ({ project: s.project, generation: s.runtime.generation, busy: s.runtime.busy.export || null }));
   const [tab, setTab] = useState('datos');
+  const [generating, setGenerating] = useState(false);
   if (!project) return null;
   const fresh = !!generation && generation.key === generationKey(project);
   if (!fresh) {
+    const ready = project.variables.length > 0 && project.variables.every(isModelled) && !!project.settings.freq;
+    const run = async () => {
+      setGenerating(true);
+      try { await generate(); } catch (e) { if (!e.cancelled) toast(e.message || 'No se han podido generar las trayectorias.', 'critical'); } finally { setGenerating(false); }
+    };
     return html`<${Screen} stepId="entregables" step=${5}>
       <${Empty} title=${generation ? 'Las trayectorias ya no corresponden a la configuración actual' : 'Todavía no hay trayectorias generadas'}
-        text=${generation ? 'Has cambiado algo desde la última generación. Vuelve a generar para que los datos, el código y el informe digan lo mismo.' : 'Los entregables se preparan a partir de una generación: primero pide y genera las trayectorias.'}>
-        <${Button} variant="primary" icon="play" onClick=${() => navigate('trayectorias')}>Ir a Trayectorias<//>
+        text=${generation ? 'Has cambiado algo desde la última generación. Vuelve a generar para que los datos, el código y el informe digan lo mismo.' : 'Los entregables se preparan a partir de una generación. Las trayectorias no se guardan entre sesiones (se regeneran en segundos y, con la misma semilla, salen idénticas).'}>
+        ${ready ? html`<${Button} variant="primary" icon="play" busy=${generating} onClick=${run}>Generar ahora (${int(project.settings.nPaths)} × ${stepsLabel(project.settings.nSteps, project.settings.freq)})<//>` : null}
+        <${Button} variant=${ready ? 'default' : 'primary'} icon="chevronRight" onClick=${() => navigate('trayectorias')}>Ir a Trayectorias<//>
       <//>
     <//>`;
   }

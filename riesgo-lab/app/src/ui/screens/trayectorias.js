@@ -215,12 +215,16 @@ function Checks({ checks }) {
     ${TRAJ?.comprobaciones ? html`<${Explain} title="Cómo leer estas comprobaciones" text=${[TRAJ.comprobaciones.definition, TRAJ.comprobaciones.read, TRAJ.comprobaciones.caveat].filter(Boolean).join('\n\n')} />` : null}
     ${groups.map(({ g, items }) => html`<div class="stack tight">
       <h4>${GROUP_TITLES[g] || g}</h4>
-      <${DataTable} dense columns=${[
-        { key: 'label', label: 'Qué se compara', render: (c) => html`<div>${c.label}</div><div class="muted small">${c.detail}</div>` },
-        { key: 'target', label: 'Histórico', num: true, render: (c) => fmt(c, c.target) },
-        { key: 'simulated', label: 'Simulado', num: true, render: (c) => fmt(c, c.simulated) },
-        { key: 'ok', label: '', render: (c) => (c.ok === true ? html`<${Pill} tone="good">cuadra<//>` : c.ok === false ? html`<${Pill} tone="warn">revisar<//>` : html`<${Pill} tone="info">esperable<//>`) },
-      ]} rows=${items} />
+      <div class="checks">
+        ${items.map((c) => html`<div class="check" key=${c.id}>
+          <div class="check-main"><strong>${c.label}</strong><span class="muted small">${c.detail}</span></div>
+          <div class="check-nums num">
+            <span><span class="faint">histórico</span> ${fmt(c, c.target)}</span>
+            <span><span class="faint">simulado</span> ${fmt(c, c.simulated)}</span>
+          </div>
+          <div class="check-pill">${c.ok === true ? html`<${Pill} tone="good">cuadra<//>` : c.ok === false ? html`<${Pill} tone="warn">revisar<//>` : html`<${Pill} tone="info">esperable<//>`}</div>
+        </div>`)}
+      </div>
     </div>`)}
     <${AiBox} id="ia-comprobaciones" title="Pregunta a Claude por las comprobaciones"
       presets=${['¿Qué significan las comprobaciones que no cuadran y qué cambiarías?', '¿Me puedo fiar de estas trayectorias para mi uso?']} />

@@ -51,8 +51,51 @@ export function initPlatform() {
     if (!d) { setCaps({ desktop: false }); return; }
     let st = null;
     try { st = d.install && d.install.state ? await d.install.state() : null; } catch { st = null; }
-    setCaps({ desktop: { installState: st, native: !!d.fs } });
+    setCaps({ desktop: { installState: st, native: !!d.window } });
+    // Dentro de la ventana de la app instalada: icono propio y tamaño de ventana.
+    // Las opciones son siempre las mismas (cambiarlas recarga la página).
+    try { if (d.app && d.app.dock) await d.app.dock.setIcon(drawAppIcon()); } catch { /* sin icono propio */ }
+    try { if (d.window) await d.window.setOptions({ width: 1320, height: 880, minWidth: 380, minHeight: 560 }); } catch { /* tamaño por defecto */ }
   });
+}
+
+/** Icono de la aplicación de escritorio: un abanico de trayectorias sobre fondo petróleo. */
+function drawAppIcon() {
+  const n = 256;
+  const c = document.createElement('canvas');
+  c.width = n;
+  c.height = n;
+  const g = c.getContext('2d');
+  g.fillStyle = '#0d4f4d';
+  g.fillRect(0, 0, n, n);
+  const x0 = 46;
+  const y0 = 138;
+  const x1 = 214;
+  const fan = (up, down, color) => {
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.quadraticCurveTo((x0 + x1) / 2, y0 - up * 0.35, x1, y0 - up);
+    g.lineTo(x1, y0 + down);
+    g.quadraticCurveTo((x0 + x1) / 2, y0 + down * 0.35, x0, y0);
+    g.closePath();
+    g.fillStyle = color;
+    g.fill();
+  };
+  fan(92, 70, '#2f7f8a');
+  fan(56, 44, '#62b3bd');
+  fan(26, 20, '#b9e3e6');
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 7;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(x0, y0);
+  g.quadraticCurveTo((x0 + x1) / 2, y0 - 2, x1, y0 - 6);
+  g.stroke();
+  g.fillStyle = '#ffffff';
+  g.beginPath();
+  g.arc(x0, y0, 9, 0, Math.PI * 2);
+  g.fill();
+  return c.toDataURL('image/png');
 }
 
 export function getDb() { return dbPromise || Promise.resolve(null); }

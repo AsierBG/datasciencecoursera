@@ -90,7 +90,7 @@ export async function shot(page, name, { whole = true } = {}) {
   const file = join(tmp, `${name}.png`);
   let tag = null;
   if (whole) {
-    tag = await page.addStyleTag({ content: 'html, body, #app, .shell { height: auto !important; } .shell { grid-template-rows: auto auto !important; } .main { overflow: visible !important; } .notebook { position: static !important; max-height: none !important; } .rail { overflow: visible !important; }' });
+    tag = await page.addStyleTag({ content: 'html, body, #app, .shell { height: auto !important; } .shell { grid-template-rows: auto auto !important; } .main { overflow: visible !important; } .notebook { position: static !important; max-height: none !important; } @media (min-width: 861px) { .rail { overflow: visible !important; } }' });
     await page.waitForTimeout(250);
   }
   await page.screenshot({ path: file, fullPage: true });

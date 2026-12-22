@@ -4,7 +4,7 @@
 // seleccionable (para enseñar al lado la distribución en ese punto del horizonte).
 
 import {
-  html, useState, useMemo, EChart, tipEl, overlaySeries, hiddenAxis, zoomX, ZOOM_SLIDER_SPACE, gridRect,
+  html, useState, useMemo, useRef, EChart, tipEl, overlaySeries, hiddenAxis, zoomX, ZOOM_SLIDER_SPACE, gridRect,
   axisTickFormatter, timeTickFormatter, timeSplits, estimateYLabelWidth, valueFormat, extent, lowerBound, nearestIndex, lastFinite, spreadIndices, tableNote, len,
   alpha, textWidth, uiFont, textEl, unitGraphic, dateFor, int, auto,
 } from './core.js';
@@ -115,6 +115,10 @@ export function FanChart(props) {
   const hasPaths = Array.isArray(samplePaths) && samplePaths.length > 0;
   const sel = model && Number.isInteger(selectedStep) && selectedStep >= 0 && selectedStep < model.n ? selectedStep : null;
   const selectable = typeof onStepSelect === 'function';
+  // El paso seleccionado se lee en vivo al pintar: moverlo no reconstruye el gráfico.
+  const selRef = useRef(sel);
+  selRef.current = sel;
+  const hasSel = sel !== null;
 
   const option = useMemo(() => {
     if (!model) return null;
@@ -166,10 +170,11 @@ export function FanChart(props) {
       const medianLabel = compact ? 'P50' : 'mediana';
       const labelFont = uiFont(pal, 11, 500);
       const rightPad = Math.ceil(textWidth(median ? medianLabel : 'P99', labelFont)) + 12;
-      const topBand = origin || selectable || sel !== null ? 16 : 0;
+      const topBand = origin || selectable || hasSel ? 16 : 0;
 
       const noteLayer = overlaySeries('rotulos', chart, ({ rect, proj }) => {
         const out = [];
+        const sel = selRef.current;
         const right = rect.x + rect.width;
         const txt = { fontSize: 11, fontFamily: pal.fontUi, verticalAlign: 'bottom' };
         // «hoy»: dónde irá su rótulo (a la izquierda de la frontera si cabe)
@@ -285,7 +290,7 @@ export function FanChart(props) {
         series: [bandLayer, ...series, noteLayer],
       };
     };
-  }, [model, times, mean, central, samplePaths, paths, hasPaths, vf, freq, zoom, percent, maxPaths, sel, selectable]);
+  }, [model, times, mean, central, samplePaths, paths, hasPaths, vf, freq, zoom, percent, maxPaths, hasSel, selectable]);
 
   const legend = useMemo(() => {
     if (!model) return null;
@@ -356,7 +361,7 @@ export function FanChart(props) {
 
   return html`<${EChart} option=${option} empty=${!model} title=${title} subtitle=${subtitle} caption=${caption}
     ariaLabel=${aria} legend=${legend} table=${table} tools=${tools} events=${events}
-    keyNav=${{ yFrac: 0.5, onEnter: pick }}
+    keyNav=${{ yFrac: 0.5, onEnter: pick }} refreshKey=${sel}
     height=${height || 380} compactHeight=${compactHeight || Math.min(height || 300, 300)} pan=${zoom}
     zoomKey=${model ? `${model.t0}|${model.t1}|${model.n}` : ''} />`;
 }

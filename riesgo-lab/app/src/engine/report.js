@@ -102,6 +102,12 @@ const noDot = (s) => str(s).replace(/[.\s]+$/, '');
 const dot = (s) => { const t = str(s); return t && !/[.!?…:]$/.test(t) ? `${t}.` : t; };
 
 const fx = (x, sig = 4) => auto(x, sig);
+/** Decimales con los que una columna de cifras del orden de `ref` enseña `sig` cifras significativas. */
+function decimalsFor(ref, sig = 4) {
+  if (!isNum(ref) || ref === 0) return 2;
+  return Math.max(0, Math.min(8, sig - 1 - Math.floor(Math.log10(Math.abs(ref)))));
+}
+const maxAbs = (xs) => Array.from(xs).filter(isNum).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
 const withUnit = (x, unit, sig = 4) => (isNum(x) ? `${auto(x, sig)}${unit ? ` ${lit(unit)}` : ''}` : '—');
 /** p-valor de KPSS: está acotado a [0,01, 0,10] por la tabla de valores críticos. */
 function pvalBounded(test) {
@@ -964,8 +970,11 @@ function secDatos(ctx) {
   if (withStats.length) {
     out.push(table('Históricos: cobertura y estadísticos básicos (cada variable en su unidad)',
       ['Símbolo', R('Obs.'), 'Desde', 'Hasta', 'Frecuencia', R('Mínimo'), R('Media'), R('Máximo'), R('Último')],
-      withStats.map((x) => [lit(x.symbol), int(x.stats.n), dateFor(x.stats.start, x.freq), dateFor(x.stats.end, x.freq), cap(freqLabel(x.freq)),
-        fx(x.stats.min), fx(x.stats.mean), fx(x.stats.max), fx(x.stats.last)])));
+      withStats.map((x) => {
+        const dec = decimalsFor(maxAbs([x.stats.mean, x.stats.max]));
+        return [lit(x.symbol), int(x.stats.n), dateFor(x.stats.start, x.freq), dateFor(x.stats.end, x.freq), cap(freqLabel(x.freq)),
+          num(x.stats.min, dec), num(x.stats.mean, dec), num(x.stats.max, dec), num(x.stats.last, dec)];
+      })));
   }
   const noStats = hist.filter((x) => !x.stats);
   if (noStats.length) out.push(note('warn', `No se dispone de los datos de ${joinEs(noStats.map((x) => x.label))} en el momento de componer el informe, por lo que no se muestran sus estadísticos.`));
@@ -1236,7 +1245,8 @@ function seasonalBlocks(x) {
   const out = [];
   const S = obj(x.params.seasonal);
   if (!x.spec.seasonality || !Object.keys(S).length) return out;
-  const eff = (e) => (x.isLog ? `${e >= 0 ? '+' : ''}${pct(Math.exp(e) - 1, 1)}` : `${e >= 0 ? '+' : ''}${fx(e, 3)}`);
+  const effDec = decimalsFor(maxAbs([...arr(S.dow), ...arr(S.moy), ...arr(S.hod), ...arr(S.hodWorkday), ...arr(S.hodWeekend)]), 3);
+  const eff = (e) => (x.isLog ? `${e >= 0 ? '+' : ''}${pct(Math.exp(e) - 1, 1)}` : `${e >= 0 ? '+' : ''}${num(e, effDec)}`);
   const facts = [];
   if (isNum(S.level)) facts.push(['Nivel medio de la componente estacional', x.isLog ? `${fx(S.level)} en logaritmos (${withUnit(Math.exp(S.level), x.unit)})` : withUnit(S.level, x.unit)]);
   if (isNum(S.r2)) facts.push(['Variación explicada por la estacionalidad (R²)', pct(S.r2, 1)]);
@@ -1439,7 +1449,8 @@ function pointsTable(caption, points, x, freq, valueLabel) {
   if (!pts.length) return null;
   const MAX = 24;
   const shown = pts.length > MAX ? [...pts.slice(0, MAX - 1), pts[pts.length - 1]] : pts;
-  const rows = shown.map((p) => [isNum(p.t) ? dateFor(p.t, freq) : '—', fx(p.v)]);
+  const dec = decimalsFor(maxAbs(pts.map((p) => p.v)));
+  const rows = shown.map((p) => [isNum(p.t) ? dateFor(p.t, freq) : '—', num(p.v, dec)]);
   if (pts.length > MAX) rows.splice(MAX - 1, 0, [`… (${int(pts.length - MAX)} puntos intermedios omitidos)`, '']);
   return table(caption, ['Fecha', R(`${valueLabel}${x.unit ? ` (${x.unit})` : ''}`)], rows);
 }
@@ -1564,9 +1575,10 @@ function centralBlocks(ctx, x) {
   const H = sv ? seq(obj(sv.bands).values).length && seq(sv.bands.values[0]).length : 0;
   if (sv && H > 0) {
     const ks = [...new Set([0, Math.round((H - 1) / 4), Math.round((H - 1) / 2), Math.round((3 * (H - 1)) / 4), H - 1])].filter((k) => k >= 0 && k < H);
+    const dec = decimalsFor(maxAbs(ks.map((k) => bandAt(sv, 95, k))));
     const rows = ks.map((k) => [int(k + 1), isNum(times[k]) ? dateFor(times[k], ctx.freq) : '—',
-      fx(bandAt(sv, 5, k)), fx(bandAt(sv, 25, k)), fx(bandAt(sv, 50, k)), fx(bandAt(sv, 75, k)), fx(bandAt(sv, 95, k)),
-      fx(isNum(seq(sv.mean)[k]) ? sv.mean[k] : NaN), fx(isNum(seq(sv.center)[k]) ? sv.center[k] : NaN)]);
+      num(bandAt(sv, 5, k), dec), num(bandAt(sv, 25, k), dec), num(bandAt(sv, 50, k), dec), num(bandAt(sv, 75, k), dec), num(bandAt(sv, 95, k), dec),
+      num(seq(sv.mean)[k], dec), num(seq(sv.center)[k], dec)]);
     out.push(table(`Distribución simulada de ${x.label} en fechas seleccionadas${x.unit ? ` (${lit(x.unit)})` : ''}`,
       [R('Paso'), 'Fecha', R('P5'), R('P25'), R('Mediana'), R('P75'), R('P95'), R('Media'), R('Senda central')], rows));
   }
@@ -1800,11 +1812,14 @@ function secDependencia(ctx) {
 // Sección 6 · Generación de trayectorias
 // ═════════════════════════════════════════════════════════════════════════════════════
 
+/** Valor de una comprobación; histórico y simulado se escriben con los mismos decimales. */
 function checkValue(c, x) {
   if (!isNum(x)) return '—';
   if (c.format === 'pct') return pct(x, 1);
   if (c.format === 'share') return pct(x, 2);
-  return fx(x, 3);
+  // La volatilidad por paso va en las unidades del modelo (cifras pequeñas); el resto son estadísticos de orden 1.
+  const small = str(c.id).startsWith('vol:') || maxAbs([c.target, c.simulated]) >= 100;
+  return num(x, small ? decimalsFor(maxAbs([c.target, c.simulated]), 3) : 2);
 }
 const checkVerdict = (c) => (c.ok === true ? 'Cuadra' : c.ok === false ? 'Revisar' : 'Esperable');
 
@@ -2222,7 +2237,8 @@ h1 { font-family: var(--serif); font-weight: 600; font-size: 24pt; line-height: 
 .toc { margin: 0 0 10mm; padding-bottom: 6mm; border-bottom: .5pt solid var(--rule-soft); break-inside: avoid; }
 .toc h2 { font-family: var(--sans); font-size: 8.5pt; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 3mm; border: 0; padding: 0; }
 .toc ol { list-style: none; margin: 0; padding: 0; }
-.toc > ol > li { margin: 0 0 1.2mm; font-size: 10.5pt; }
+.toc > ol { columns: 2; column-gap: 12mm; }
+.toc > ol > li { margin: 0 0 1.6mm; font-size: 10.5pt; break-inside: avoid; page-break-inside: avoid; }
 .toc ol ol { margin: .8mm 0 1.5mm 9mm; font-size: 9.5pt; color: var(--ink-2); }
 .toc ol ol li { margin-bottom: .5mm; }
 .toc a { color: inherit; text-decoration: none; }
@@ -2233,7 +2249,7 @@ h2 { font-family: var(--serif); font-weight: 600; font-size: 15.5pt; line-height
 h2 .n { font-family: var(--sans); font-weight: 500; font-size: 12pt; color: var(--accent); margin-right: 3mm; font-variant-numeric: tabular-nums; }
 h3 { font-family: var(--serif); font-weight: 600; font-size: 12.5pt; line-height: 1.25; margin: 7mm 0 2.5mm; break-after: avoid; page-break-after: avoid; }
 h4 { font-family: var(--sans); font-weight: 600; font-size: 8.5pt; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); margin: 6mm 0 2mm; break-after: avoid; page-break-after: avoid; }
-p { margin: 0 0 2.6mm; text-align: left; hyphens: auto; orphans: 3; widows: 3; }
+p { margin: 0 0 2.6mm; text-align: left; hyphens: manual; orphans: 3; widows: 3; }
 ul { margin: 0 0 3mm; padding-left: 5.5mm; }
 li { margin-bottom: 1mm; }
 strong { font-weight: 600; }
@@ -2254,8 +2270,11 @@ th:last-child, td:last-child { padding-right: 0; }
 th.r, td.r { text-align: right; white-space: nowrap; }
 tr { break-inside: avoid; page-break-inside: avoid; }
 .math-block { margin: 3mm 0 3.5mm 8mm; overflow-x: auto; overflow-y: hidden; break-inside: avoid; }
-math { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", "Libertinus Math", math; font-size: 1.06em; }
+math { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", "Libertinus Math", "DejaVu Math TeX Gyre", "Noto Sans Math", "Times New Roman", "DejaVu Serif", serif; font-size: 1.06em; }
 .math-block math { font-size: 1.12em; }
+/* Sistemas de ecuaciones alineados en el signo igual (los navegadores no siempre aplican columnalign). */
+.math-block mtd { text-align: left; padding: .38em 0; }
+.math-block mtr > mtd:first-child { text-align: right; }
 code.tex { font-family: var(--mono); font-size: .86em; background: #f3f3f1; padding: .05em .3em; border-radius: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .math-block code.tex { display: block; padding: 2mm 3mm; }
 .note { margin: 3mm 0 4.5mm; padding: 2.4mm 4mm; border-left: 2.2pt solid var(--accent); background: var(--note-bg); font-size: 10pt; break-inside: avoid; }
@@ -2268,7 +2287,7 @@ figure img { display: block; max-width: 100%; height: auto; border: .4pt solid v
 figcaption { font-family: var(--sans); font-size: 8.6pt; color: var(--ink-2); margin-top: 1.8mm; }
 figcaption strong { color: var(--ink); }
 .colophon { margin-top: 12mm; padding-top: 3mm; border-top: .6pt solid var(--rule); font-family: var(--sans); font-size: 8pt; color: var(--ink-3); }
-@media screen and (max-width: 800px) { .report { margin: 0; padding: 8mm 5mm; box-shadow: none; } .kv { grid-template-columns: 1fr; } .kv dt { border-bottom: 0; padding-bottom: 0; } }
+@media screen and (max-width: 800px) { .report { margin: 0; padding: 8mm 5mm; box-shadow: none; } .kv { grid-template-columns: 1fr; } .kv dt { border-bottom: 0; padding-bottom: 0; } .toc > ol { columns: 1; } }
 @media print { body { background: #fff; } .report { margin: 0; padding: 0; max-width: none; box-shadow: none; } .toc a:hover { text-decoration: none; } .table-wrap, .math-block { overflow: visible; } }
 `.trim();
 

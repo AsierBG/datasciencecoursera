@@ -643,30 +643,41 @@ function presetIdOf(s) {
   return s.transform === 'log' ? 'schwartz1' : 'ou';
 }
 
+/** "a", "a y b", "a, b y c" (con «e» delante de i-/hi-). */
+function joinEs(items) {
+  if (items.length <= 1) return items.join('');
+  const last = items[items.length - 1];
+  const conj = /^h?i/i.test(last) ? 'e' : 'y';
+  return `${items.slice(0, -1).join(', ')} ${conj} ${last}`;
+}
+
 function nameOf(s) {
   const VOL = { ewma: 'EWMA (RiskMetrics)', garch: 'GARCH(1,1)', gjr: 'GJR-GARCH', egarch: 'EGARCH' };
   const log = s.transform === 'log';
-  let name;
   const extras = [];
-  if (s.jumps) {
-    name = s.mean === 'ar1' ? `Reversión a la media con saltos${log ? ' (en logaritmos)' : ''}`
-      : (log ? 'Difusión con saltos (Merton)' : 'Paseo aleatorio con saltos');
+  let name;
+  if (s.mean === 'ar1') {
+    const plain = s.vol === 'const' && !s.jumps && s.dist === 'normal';
+    if (plain) name = log ? 'Reversión a la media en logaritmos (Schwartz, 1 factor)' : 'Reversión a la media (Ornstein-Uhlenbeck)';
+    else name = log ? 'Reversión a la media en logaritmos' : 'Reversión a la media';
+    if (s.jumps) extras.push('saltos');
+    if (s.vol !== 'const') extras.push(`volatilidad ${VOL[s.vol]}`);
+  } else if (s.jumps) {
+    name = log ? 'Difusión con saltos (Merton)' : 'Paseo aleatorio con saltos';
+  } else if (s.dist === 'empirical' && s.vol === 'const') {
+    name = 'Simulación histórica';
+  } else if (s.dist === 'empirical' && s.vol === 'garch') {
+    name = 'Simulación histórica filtrada (GARCH con residuos empíricos)';
   } else if (s.vol !== 'const') {
     name = VOL[s.vol];
-    if (s.mean === 'ar1') name = `Reversión a la media${log ? ' en logaritmos' : ''} con volatilidad ${VOL[s.vol]}`;
-  } else if (s.dist === 'empirical' && s.mean === 'rw') {
-    name = 'Simulación histórica';
-  } else if (s.mean === 'ar1') {
-    name = log ? 'Reversión a la media en logaritmos (Schwartz, 1 factor)' : 'Reversión a la media (Ornstein-Uhlenbeck)';
   } else {
     name = log ? 'Browniano geométrico (GBM)' : 'Paseo aleatorio aritmético';
   }
   if (s.dist === 't') extras.push('colas t de Student');
-  if (s.dist === 'empirical' && !(s.vol === 'const' && s.mean === 'rw')) extras.push('innovaciones empíricas');
+  if (s.dist === 'empirical' && !name.startsWith('Simulación histórica')) extras.push('innovaciones empíricas');
   if (s.seasonality) extras.push('estacionalidad');
   if (!extras.length) return name;
-  const joined = extras.join(' y ');
-  return name.includes(' con ') ? `${name} y ${joined}` : `${name} con ${joined}`;
+  return name.includes(' con ') ? `${name}, ${joinEs(extras)}` : `${name} con ${joinEs(extras)}`;
 }
 
 /**

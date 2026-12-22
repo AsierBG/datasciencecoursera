@@ -315,7 +315,7 @@ export function recommend(meta, d) {
     const s = baseSpec({ ...spec, ...changes, drift: { ...spec.drift, ...(changes.drift || {}) } });
     if (s.mean === 'rw') { s.seasonality = null; if (s.drift.mode === 'hist' && spec.mean === 'ar1') s.drift.mode = 'zero'; }
     if (s.mean === 'ar1' && spec.mean === 'rw') s.drift.mode = 'hist';
-    if (s.jumps) s.vol = 'const';
+    if (s.jumps) { s.vol = 'const'; s.dist = 'normal'; }
     const key = JSON.stringify([s.transform, s.seasonality, s.mean, s.vol, s.dist, s.jumps]);
     if (key === JSON.stringify([spec.transform, spec.seasonality, spec.mean, spec.vol, spec.dist, spec.jumps])) return;
     if (alternatives.some((a) => a.key === key)) return;

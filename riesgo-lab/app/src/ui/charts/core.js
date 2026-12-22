@@ -938,7 +938,7 @@ export function gridRect(chart) {
 }
 
 /** Lienzo de ECharts: tamaño, tema, zoom persistente, teclado y limpieza. Uso interno. */
-function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, keyNav, pan, minWidth, chartRef, header }) {
+function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, keyNav, pan, minWidth, chartRef, header, refreshKey }) {
   const env = useContext(ChartEnv);
   const pal = useChartTheme();
   const elRef = useRef(null);
@@ -1035,6 +1035,15 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
     if (chart && w >= 24 && h >= 24 && (chart.getWidth() !== w || chart.getHeight() !== h)) chart.resize({ width: w, height: h });
   }, [w, h]);
 
+  // Repintado ligero: mismas series y mismo zoom, y el tooltip abierto se conserva. Lo usan las
+  // capas que leen un valor vivo (p. ej. el paso seleccionado del abanico).
+  const lastRefresh = useRef(refreshKey);
+  useEffect(() => {
+    if (lastRefresh.current === refreshKey) return;
+    lastRefresh.current = refreshKey;
+    if (inst.current && !env) inst.current.setOption({}, { lazyUpdate: false });
+  }, [refreshKey]);
+
   useEffect(() => () => {
     if (inst.current) { inst.current.dispose(); inst.current = null; }
     if (chartRef) chartRef.current = null;
@@ -1098,12 +1107,13 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
  * `option` puede ser un objeto o una función de ctx = { pal, compact, width, height, chart(), static }.
  * El tema (ejes, rejilla, tipografía, tooltip, paleta categórica) ya viene aplicado.
  * `height` admite un número o una función del ancho disponible.
+ * `refreshKey`: al cambiar, repinta sin reconstruir la opción (para capas que leen un valor vivo).
  */
 export function EChart(props) {
   const {
     option, height, compactHeight, title, subtitle, caption, ariaLabel, legend, tools, table, note,
     events, responsive = 'compact', zoomKey = 'z', keyNav = { yFrac: 0.5 }, pan = false, minWidth, empty = false, emptyText,
-    onChart, class: cls,
+    onChart, refreshKey, class: cls,
   } = props;
   const env = useContext(ChartEnv);
   const chartRef = useRef(null);
@@ -1144,7 +1154,7 @@ export function EChart(props) {
       ${empty
         ? html`<${EmptyState} height=${Math.min(hgt, 160)} text=${emptyText} />`
         : html`<${Plot} build=${build} height=${hgt} ariaLabel=${label} responsive=${responsive} events=${events}
-            zoomKey=${zoomKey} onZoom=${setZoomed} keyNav=${keyNav} pan=${pan} minWidth=${minWidth} chartRef=${chartRef} />`}
+            zoomKey=${zoomKey} onZoom=${setZoomed} keyNav=${keyNav} pan=${pan} minWidth=${minWidth} chartRef=${chartRef} refreshKey=${refreshKey} />`}
     </div>
   <//>`;
 }

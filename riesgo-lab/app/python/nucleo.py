@@ -278,16 +278,17 @@ def cuantil_tipo7(muestra_ordenada, u):
 def t_cola(x, nu):
     """Probabilidad de la cola izquierda de una t de Student: P(T ≤ −|x|), con nu grados de libertad.
 
-    Se obtiene de la función beta incompleta I (scipy.special.betainc), eligiendo en cada
-    zona la forma que no pierde precisión:
-        x² ≤ ν:   2·cola = 1 − I(½, ν/2; x²/(ν + x²))
-        x² > ν:   2·cola = I(ν/2, ½; ν/(ν + x²))
+    Se obtiene de la función beta incompleta I (scipy.special.betainc). Primero la
+    probabilidad central, P(|T| ≤ |x|) = I(½, ν/2; x²/(ν + x²)); la cola es la mitad de su
+    complemento. Cuando ese complemento es pequeño (menos del 1 %) se calcula
+    directamente, P(|T| > |x|) = I(ν/2, ½; ν/(ν + x²)), para no perder precisión al
+    restar de 1.
     """
     x2 = np.asarray(x, dtype=np.float64) ** 2
-    centro = x2 <= nu
-    doble = np.empty_like(x2)
-    doble[centro] = 1.0 - sc.betainc(0.5, 0.5 * nu, x2[centro] / (nu + x2[centro]))
-    doble[~centro] = sc.betainc(0.5 * nu, 0.5, nu / (nu + x2[~centro]))
+    central = sc.betainc(0.5, 0.5 * nu, x2 / (nu + x2))
+    doble = 1.0 - central                                  # P(|T| > |x|)
+    lejos = central > 0.99
+    doble[lejos] = sc.betainc(0.5 * nu, 0.5, nu / (nu + x2[lejos]))
     return 0.5 * doble
 
 
@@ -295,18 +296,30 @@ def t_cuantil_cola(pt, nu):
     """Valor t ≥ 0 tal que P(T ≤ −t) = pt (con pt ≤ 0,5), para una t de Student con nu grados de libertad.
 
     Es la inversa de `t_cola`, con la inversa de la beta incompleta
-    (scipy.special.betaincinv) en la forma bien condicionada de cada zona. No se usa
-    scipy.stats.t.ppf (scipy.special.stdtrit) porque con algunos grados de libertad —por
-    ejemplo ν = 4— pierde precisión (errores de hasta 2e-8) y dejaría de coincidir con la
-    aplicación.
+    (scipy.special.betaincinv) en la forma bien condicionada de cada zona:
+        cerca del centro:   y = I⁻¹(½, ν/2; 1 − 2·pt),   t = √(ν·y/(1 − y))     (y = t²/(ν + t²))
+        en la cola:         z = I⁻¹(ν/2, ½; 2·pt),       t = √(ν·(1 − z)/z)     (z = ν/(ν + t²))
+        cola remota:        t = √ν·(2·pt·a·B(a, ½))^(−1/ν), a = ν/2             (límite cuando z → 0)
+    No se usa scipy.stats.t.ppf (scipy.special.stdtrit) porque con algunos grados de
+    libertad —por ejemplo ν = 4— pierde precisión (errores relativos de hasta 1e-5 en
+    algunos puntos) y dejaría de coincidir con la aplicación.
     """
     doble = 2.0 * np.asarray(pt, dtype=np.float64)        # P(|T| > t)
-    centro = doble > 0.5
+    a = 0.5 * nu
     t = np.empty_like(doble)
-    y = sc.betaincinv(0.5, 0.5 * nu, 1.0 - doble[centro])          # y = t²/(ν + t²)
+    # «Centro»: mientras t² ≤ ν (y ≤ ½) y la cola no sea menor del 1 %.
+    umbral = max(0.01, float(sc.betainc(a, 0.5, 0.5)))    # betainc(a, ½, ½) = P(|T| > √ν)
+    centro = doble >= umbral
+    y = sc.betaincinv(0.5, a, 1.0 - doble[centro])
     t[centro] = np.sqrt(nu * y / (1.0 - y))
-    z = sc.betaincinv(0.5 * nu, 0.5, doble[~centro])               # z = ν/(ν + t²)
-    t[~centro] = np.sqrt(nu * (1.0 - z) / z)
+    # Cola remota: z es diminuta (menor que e^−40) y se usa su valor límite.
+    log_base = np.log(doble) + math.log(a) + sc.betaln(a, 0.5)
+    remota = (doble < 1e-8) & (log_base / a < -40.0) & (a < 400.0)
+    with np.errstate(over="ignore"):                               # fuera de rango → infinito
+        t[remota] = math.sqrt(nu) * np.exp(-log_base[remota] / nu)
+    cola = ~centro & ~remota
+    z = sc.betaincinv(a, 0.5, doble[cola])
+    t[cola] = np.sqrt(nu * (1.0 - z) / z)
     return t
 
 
