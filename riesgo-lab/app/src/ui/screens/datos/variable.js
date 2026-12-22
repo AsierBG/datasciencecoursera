@@ -98,8 +98,8 @@ function qualityFacts(variable, series, stats, gaps) {
   const unitWord = FREQS[series.freq] || { unit: 'paso', units: 'pasos' };
   const imp = series.source?.imported || null;
   items.push({
-    label: `${int(stats.n)} datos en ${spanText(stats.start, stats.end)} de historia.${stats.n < 100 ? ' Son pocos: los parámetros se estimarán con mucha incertidumbre.' : ''}`,
-    value: freqName(series.freq), verdict: stats.n < 100 ? 'warn' : 'good',
+    label: `${int(stats.n)} datos de frecuencia ${freqLow(series.freq)}: ${spanText(stats.start, stats.end)} de historia.${stats.n < 100 ? ' Son pocos: los parámetros se estimarán con mucha incertidumbre.' : ''}`,
+    value: int(stats.n), verdict: stats.n < 100 ? 'warn' : 'good',
   });
   if (gaps.gaps === 0) items.push({ label: 'Sin huecos: no falta ningún paso entre el primer dato y el último.', value: '0', verdict: 'good' });
   else {
@@ -152,7 +152,7 @@ function TrimTool({ variable, series, onMarks }) {
     toast(`Histórico recortado: quedan ${int(out.t.length)} datos. Su modelo habrá que volver a calibrarlo.`);
   };
   return html`<div class="dtool" id="var-recorte">
-    <p class="prose">Un tramo antiguo con otro régimen (otra regulación, la crisis de precios de 2022) entra en la volatilidad y en el nivel que se calibran. Si ese pasado ya no representa lo que quieres simular, déjalo fuera. A cambio, con menos datos los parámetros salen menos precisos.</p>
+    <p class="dprose">Un tramo antiguo con otro régimen (otra regulación, la crisis de precios de 2022) entra en la volatilidad y en el nivel que se calibran. Si ese pasado ya no representa lo que quieres simular, déjalo fuera. A cambio, con menos datos los parámetros salen menos precisos.</p>
     <div class="dtool-grid">
       <div class="field"><label for="var-recorte-desde">Desde</label>
         <input id="var-recorte-desde" class="input" type="date" value=${from} min=${toDateInput(first)} max=${toDateInput(last)}
@@ -193,7 +193,7 @@ function FillTool({ variable, series, gaps }) {
     }
   };
   return html`<div class="dtool" id="var-huecos">
-    <p class="prose">Rellenar es inventar datos. Hazlo solo con huecos cortos, como la hora que no existe en el cambio de hora de marzo o un festivo suelto. Repetir el último valor fabrica pasos de variación cero y rebaja la volatilidad; interpolar la suaviza.</p>
+    <p class="dprose">Rellenar es inventar datos. Hazlo solo con huecos cortos, como la hora que no existe en el cambio de hora de marzo o un festivo suelto. Repetir el último valor fabrica pasos de variación cero y rebaja la volatilidad; interpolar la suaviza.</p>
     <p class="small">La serie tiene <strong>${plural(gaps.gaps, 'hueco', 'huecos')}</strong> (${plural(gaps.steps, `${unitWord.unit} sin dato`, `${unitWord.units} sin dato`)}).
       El más largo es de ${plural(gaps.longest, unitWord.unit, unitWord.units)}, entre el ${dateFor(gaps.longestFrom, series.freq)} y el ${dateFor(gaps.longestTo, series.freq)}.</p>
     ${gaps.longest > 5 ? html`<${Notice} tone="warn">Un hueco de ${plural(gaps.longest, unitWord.unit, unitWord.units)} es largo. Antes de rellenarlo, valora recortar el periodo para dejarlo fuera.<//>` : null}
@@ -221,7 +221,7 @@ function FreqTool({ variable, series, projectFreq, others }) {
     toast(`«${variable.name}» pasa a frecuencia ${freqLow(to)}: ${int(after.y.length)} datos.`);
   };
   return html`<div class="dtool" id="var-frecuencia">
-    <p class="prose">Solo se puede ir hacia una frecuencia más gruesa: cada intervalo se resume en un dato. No se puede afinar una serie, porque habría que inventar lo que pasó dentro de cada intervalo. Una frecuencia más gruesa de la necesaria tira información; una más fina multiplica los puntos y obliga a modelizar el perfil intradiario.</p>
+    <p class="dprose">Solo se puede ir hacia una frecuencia más gruesa: cada intervalo se resume en un dato. No se puede afinar una serie, porque habría que inventar lo que pasó dentro de cada intervalo. Una frecuencia más gruesa de la necesaria tira información; una más fina multiplica los puntos y obliga a modelizar el perfil intradiario.</p>
     <div class="dtool-grid">
       <${Select} id="var-frecuencia-destino" label=${`De ${freqLow(series.freq)} a`} value=${to} onChange=${setTo}
         options=${options.map((f) => ({ value: f, label: FREQS[f].label }))} />
@@ -264,7 +264,7 @@ function ReplaceTool({ variable, series }) {
     setState({ busy: false, error: null, found: null, pick: 0, fileName: '' });
   };
   return html`<div class="dtool" id="var-sustituir">
-    <p class="prose">Carga un archivo más reciente o corregido. La variable conserva su nombre, su símbolo y el modelo elegido; solo cambia el histórico, y el modelo se vuelve a calibrar.</p>
+    <p class="dprose">Carga un archivo más reciente o corregido. La variable conserva su nombre, su símbolo y el modelo elegido; solo cambia el histórico, y el modelo se vuelve a calibrar.</p>
     <input ref=${inputRef} id="var-sustituir-archivo" class="sr-only" type="file" accept=".csv,.txt,.tsv,.xlsx,.zip" onChange=${onFile} />
     <div class="row"><${Button} icon="upload" busy=${state.busy} onClick=${() => inputRef.current && inputRef.current.click()}>Elegir el archivo nuevo<//>
       ${state.fileName ? html`<span class="small muted">${state.fileName}</span>` : null}</div>
@@ -394,7 +394,7 @@ export function VariableDetail({ variable, series, onClose }) {
       <div class="stack">
         ${hist ? html`<${LineChart} title="Histórico" subtitle=${`${int(series.y.length)} datos · ${periodText(series.t[0], series.t[series.t.length - 1], series.freq)}`}
           series=${chartSeries} freq=${series.freq} unit=${variable.unit || ''} marks=${marks} height=${300}
-          caption="Arrastra el control de abajo para acercarte a un tramo. Busca cambios de nivel, picos y huecos antes de modelizar." />`
+          caption="Para acercarte a un tramo, arrastra el control de abajo o, en el móvil, pellizca sobre el gráfico. Busca cambios de nivel, picos y huecos antes de modelizar." />`
           : html`<${NoHistory} variable=${variable} />`}
       </div>
     </div>
@@ -402,8 +402,7 @@ export function VariableDetail({ variable, series, onClose }) {
       <${Stats} ruled>
         <${Stat} label="Último valor" value=${auto(series.y[series.y.length - 1])} unit=${variable.unit} sub=${dateFor(series.t[series.t.length - 1], series.freq)} />
         <${Stat} label="Rango" value=${`${auto(stats.min)} – ${auto(stats.max)}`} unit=${variable.unit} sub="mínimo y máximo" />
-        <${Stat} label="Media" value=${auto(stats.mean)} unit=${variable.unit} />
-        <${Stat} label="Frecuencia" value=${html`<span class="dvar-freq">${freqName(series.freq)}</span>`} sub=${`un dato por ${FREQS[series.freq]?.unit || 'paso'}`} />
+        <${Stat} label="Media" value=${auto(stats.mean)} unit=${variable.unit} sub=${`${freqName(series.freq)}: un dato por ${FREQS[series.freq]?.unit || 'paso'}`} />
       <//>
       <div class="stack tight">
         <h4>Lo que dicen los datos</h4>

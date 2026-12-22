@@ -104,7 +104,7 @@ export function SerieBody({ ctx, findings }) {
       <${Stat} label="Media" value=${auto(ds.mean)} unit=${unit} />
       <${Stat} label="Máximo" value=${auto(ds.max)} unit=${unit} />
       <${Stat} label="Desviación típica" value=${auto(ds.std)} unit=${unit} term="desviacion_tipica" />
-      <${Stat} label="Entre P5 y P95" value=${`${auto(ds.p5, 3)} – ${auto(ds.p95, 3)}`} unit=${unit} sub="el 90 % central de los datos" term="percentil" />
+      <${Stat} label="De P5 a P95" value=${`${auto(ds.p5, 3)} a ${auto(ds.p95, 3)}`} unit=${unit} sub="el 90 % central de los datos" term="percentil" />
     <//>
 
     <${Step} kicker="Lo que dicen las cifras" />
@@ -366,7 +366,8 @@ export function VariacionesBody({ ctx, findings }) {
         sub=${!fin(skew) ? null : skew < -0.5 ? 'cola más larga hacia abajo' : skew > 0.5 ? 'cola más larga hacia arriba' : 'casi simétrica'} />
       <${Stat} label="Exceso de curtosis" value=${num(kurt, 2)} term="curtosis" sub="0 en una normal" />
       <${Stat} label="Grados de libertad de la t" value=${fin(tf.nu) ? (tf.atBound === 'upper' ? `≥ ${num(tf.nu, 0)}` : num(tf.nu, 1)) : '—'} term="t_student" sub="cuanto más bajo, más colas" />
-      <${Stat} label="Extremos" value=${`${fmtVar(rs.min)} / ${fmtVar(rs.max, true)}`} sub="mayor caída y mayor subida" />
+      <${Stat} label="Extremos" value=${isLog ? `${pct(rs.min, 1)} / ${fmtVar(rs.max, true).replace(/,(\d)\d %$/, ',$1 %')}` : `${signed(rs.min, 1)} / ${signed(rs.max, 1)}`}
+        unit=${isLog ? '' : unit} sub="mayor caída y mayor subida" />
     <//>
 
     <${Step} kicker="Lo que dicen los contrastes" />
@@ -580,6 +581,7 @@ function SeasonBlock({ comp, c, ctx }) {
     while (n > 0 && !(counts[n - 1] > 0) && !Number.isFinite(prof[n - 1])) n--;
     return { categories: seasonCategories(comp, prof.length).slice(0, n), values: prof.slice(0, n) };
   }, [c]);
+  const res = c.resolution === 'day' ? (onLevel ? 'medias diarias' : 'variaciones diarias') : c.resolution === 'month' ? (onLevel ? 'medias mensuales' : 'variaciones mensuales') : 'observaciones';
   const sigP = c.pValue < TH.seasonPValue;
   const weak = !(c.strength >= TH.seasonMinStrength);
   const unstable = c.consistency < TH.seasonMinConsistency;
@@ -592,9 +594,8 @@ function SeasonBlock({ comp, c, ctx }) {
       unstable ? `no se repite: el perfil de la primera mitad no se parece al de la segunda (correlación ${num(c.consistency, 2)})` : null].filter(Boolean);
     v = { tone: 'warn', pill: 'diferencias no fiables', answer: `Hay diferencias entre ${S.groups}, pero ${reasons.join(' y ') || 'no cumplen todo lo que se exige'}. No se toma como patrón.` };
   } else {
-    v = { tone: 'neutral', pill: 'no se aprecia', answer: `No se aprecia: las diferencias entre ${S.groups} son compatibles con el azar.` };
+    v = { tone: 'neutral', pill: 'no se aprecia', answer: `No se aprecia: con ${int(c.nObs)} ${res}, las diferencias entre ${S.groups} son compatibles con el azar${comp === 'moy' && c.nObs < 60 ? '. Cada mes se ha visto muy pocas veces: lo que parece un ciclo puede ser, simplemente, lo que pasó esos años' : ''}.` };
   }
-  const res = c.resolution === 'day' ? (onLevel ? 'medias diarias' : 'variaciones diarias') : c.resolution === 'month' ? (onLevel ? 'medias mensuales' : 'variaciones mensuales') : 'observaciones';
   const meta = [`explica el ${pct(c.strength, 1)}`, `Kruskal-Wallis H = ${auto(c.stat, 4)}`, `p-valor ${pval(c.pValue)}`,
     fin(c.consistency) ? `consistencia entre mitades ${num(c.consistency, 2)}` : null, `${int(c.nObs)} ${res}`].filter(Boolean).join(' · ');
   const rule = `**Qué exige la app para darlo por bueno.** Un p-valor menor que ${num(TH.seasonPValue, 2)}, que explique al menos el ${pct(TH.seasonMinStrength, 0)} de la variabilidad y que el perfil de la primera mitad del histórico se parezca al de la segunda (correlación de al menos ${num(TH.seasonMinConsistency, 1)}).`;

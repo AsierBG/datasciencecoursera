@@ -83,13 +83,13 @@
   .val-cov thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .val-cov, .val-cov tbody { display: block; }
   .val-cov tr {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3);
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--sp-2) var(--sp-3); padding: var(--sp-3);
     grid-template-areas: "int kup" "in in" "miss range"; border-bottom: 1px solid var(--line);
   }
   .val-cov tbody tr:last-child { border-bottom: 0; }
   .table.val-cov td { display: block; padding: 0; border: 0; }
   .val-cov-int { grid-area: int; }
-  .val-cov-kup { grid-area: kup; text-align: right; }
+  .val-cov-kup { grid-area: kup; }
   .val-cov-in { grid-area: in; }
   .val-cov-miss { grid-area: miss; }
   .val-cov-range { grid-area: range; }

@@ -56,7 +56,7 @@ function windowOptions(freq, n) {
     opts.push({ value: 8 * week, label: 'Ocho semanas' }, { value: 2 * year, label: 'Dos años' });
   }
   const list = opts.filter((o) => o.value < n);
-  list.push({ value: n, label: 'Todo el histórico' });
+  list.push({ value: n, label: list.length ? 'Todo' : 'Todo el histórico' });
   return list;
 }
 
@@ -100,7 +100,7 @@ function VolChart({ variable, summary, view, freq, volName }) {
   const halfLife = Number.isFinite(d.volHalfLife) ? Math.max(1, Math.round(d.volHalfLife)) : null;
   return html`<div class="stack" id="val-g-vol">
     <${LineChart} title=${`Volatilidad condicional (${volName}), ${log ? 'anualizada' : `por ${stepWord}`}`} series=${series} freq=${freq} percent=${log} unit=${unit} endLabels=${false} height=${300}
-      caption=${`La línea de color es la volatilidad que el modelo cree que hay en cada momento; el gris, el tamaño real de cada movimiento (su valor absoluto${log ? ', llevado a la misma escala anual' : ''}). Un buen modelo de volatilidad sube cuando los movimientos crecen y se calma cuando se calman. Esa línea es la que divide cada movimiento para obtener los residuos de arriba.${log ? '' : ' Como el modelo no trabaja en logaritmos, la volatilidad va en las unidades de la variable y sin anualizar.'}`} />
+      caption=${`La línea de color es la volatilidad que el modelo cree que hay en cada momento; el gris, el tamaño real de cada movimiento (su valor absoluto${log ? ', llevado a la misma escala anual' : ''}). Un buen modelo de volatilidad sube cuando los movimientos crecen y se calma cuando se calman; si la línea se dispara donde el gris no lo hace, el modelo exagera. Esa línea es la que divide cada movimiento para obtener los residuos de arriba.${log ? '' : ' Como el modelo no trabaja en logaritmos, la volatilidad va en las unidades de la variable y sin anualizar.'}`} />
     ${options.length > 1 ? html`<${Segmented} label="Tramo que se dibuja" value=${span} onChange=${setWin} options=${options} />` : null}
     <${Stats} ruled>
       <${Stat} label="Volatilidad ahora" value=${fmt(d.annualVolNow)} unit=${unit} sub="con la que arranca la simulación" term=${log ? 'volatilidad_anualizada' : 'volatilidad'} />

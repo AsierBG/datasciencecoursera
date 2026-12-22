@@ -128,9 +128,10 @@ export function CoverageCard({ items }) {
         <${Stat} label="Fechas comunes" value=${int(report.commonCount)} sub="instantes en los que todas tienen dato" term="alineacion_temporal" />
         <${Stat} label="Series" value=${int(items.length)} sub=${report.sameFreq ? 'todas con la misma frecuencia' : 'con frecuencias distintas'} />
       <//>
-      ${report.warnings.slice(0, 4).map((w) => html`<${Notice} tone="warn">${w}<//>`)}
+      ${report.warnings.length === 1 ? html`<${Notice} tone="warn">${report.warnings[0]}<//>` : null}
+      ${report.warnings.length > 1 ? html`<${Notice} tone="warn"><ul class="cov-warnings">${report.warnings.slice(0, 6).map((w) => html`<li>${w}</li>`)}</ul><//>` : null}
       <${DataTable} dense caption="Qué aporta y qué pierde cada serie" columns=${[
-        { key: 'symbol', label: 'Serie', render: (r) => html`<code>${r.symbol}</code> <span class="muted">${r.name}</span>` },
+        { key: 'symbol', label: 'Serie', render: (r) => html`<span class="cov-name"><strong>${r.name}</strong><code class="muted">${r.symbol}</code></span>` },
         { key: 'period', label: 'Su periodo', render: (r) => html`<span class="nowrap">${r.n ? periodText(r.start, r.end, 'D') : '—'}</span>` },
         { key: 'n', label: 'Datos', num: true, render: (r) => int(r.n) },
         { key: 'lost', label: 'Fuera de las fechas comunes', num: true, render: (r) => (report.commonCount > 0 && r.n ? `${int(r.n - report.commonCount)} (${pct(r.lostShare, 0)})` : '—') },

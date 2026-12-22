@@ -8,6 +8,7 @@ import { generationKey, isModelled, navigate, setUi, useStore } from '../store.j
 import { exportData, exportPackage, exportPython, exportReport, generate, getPythonScript, getReport, pathsSource } from '../actions.js';
 import { AiBox, writeExecutiveSummary } from '../assistant.js';
 import { claudeErrorMessage, copyText } from '../platform.js';
+import { inlineTokens } from '../../engine/report.js';
 import {
   Button, Card, DataTable, Empty, Explain, Icon, KV, Notice, Pill, Progress, RichText, Screen, Segmented, Spinner, Tabs, Tex, Toggle, toast,
 } from '../components.js';
@@ -184,16 +185,28 @@ function PythonTab({ gen }) {
 
 // ── Informe ──────────────────────────────────────────────────────────────────
 
+/**
+ * Texto del informe con su marcado en línea (negrita, cursiva y fórmulas), leído con el mismo
+ * analizador que usan las descargas: lo que el usuario haya escrito (nombres, notas) nunca se
+ * interpreta como marcado.
+ */
+function Inline({ text }) {
+  const render = (toks) => toks.map((t, i) => (t.t === 'text' ? t.v
+    : t.t === 'math' ? html`<${Tex} key=${i} tex=${t.v} />`
+      : t.t === 'b' ? html`<strong key=${i}>${render(t.c)}</strong>` : html`<em key=${i}>${render(t.c)}</em>`));
+  return render(inlineTokens(String(text ?? '')));
+}
+
 function ReportBlock({ b }) {
   switch (b.type) {
     case 'heading': return b.level === 3 ? html`<h3>${b.text}</h3>` : html`<h4>${b.text}</h4>`;
-    case 'p': return html`<${RichText} text=${b.text} />`;
-    case 'list': return html`<${RichText} text=${b.items.map((x) => `- ${x}`).join('\n')} />`;
+    case 'p': return html`<p class="prose"><${Inline} text=${b.text} /></p>`;
+    case 'list': return html`<div class="prose"><ul>${b.items.map((x, i) => html`<li key=${i}><${Inline} text=${x} /></li>`)}</ul></div>`;
     case 'kv': return html`<${KV} items=${b.items} />`;
     case 'table': return html`<div class="stack tight">${b.caption ? html`<div class="small muted">${b.caption}</div>` : null}
       <${DataTable} dense columns=${b.columns.map((c, i) => ({ key: String(i), label: c.label, num: c.align === 'right', render: (r) => r[i] }))} rows=${b.rows} /></div>`;
     case 'math': return html`<div class="prose"><${Tex} tex=${b.tex} block /></div>`;
-    case 'note': return html`<${Notice} tone=${b.tone === 'warn' ? 'warn' : 'info'}><${RichText} text=${b.text} /><//>`;
+    case 'note': return html`<${Notice} tone=${b.tone === 'warn' ? 'warn' : 'info'}><${Inline} text=${b.text} /><//>`;
     case 'figure': return html`<p class="small muted"><${Icon} name="chart" size=${13} /> Figura: ${b.caption} (se incluye en el HTML descargado).</p>`;
     default: return null;
   }

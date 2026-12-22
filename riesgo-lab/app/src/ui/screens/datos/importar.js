@@ -578,7 +578,6 @@ function SeriesItem({ idp, row, error, plan, unify, onPatch }) {
       <${TextInput} id=${`${idp}-name`} label="Nombre" value=${row.name} maxLength=${60} error=${error?.name}
         onInput=${(v) => onPatch({ name: v })} />
       <${TextInput} id=${`${idp}-symbol`} label="Símbolo" mono value=${row.symbol} maxLength=${28} error=${error?.symbol}
-        hint=${error?.symbol ? null : 'Nombre de su columna en las salidas.'}
         onInput=${(v) => onPatch({ symbol: v.trim(), symbolTouched: true })} />
       <${TextInput} id=${`${idp}-unit`} label="Unidad" value=${row.unit} maxLength=${16} placeholder="€/MWh"
         onInput=${(v) => onPatch({ unit: v })} />
@@ -653,11 +652,13 @@ function TableBlock({ file, fi, si, table, busy, plan, unify, errors, claude, on
     ${table.error ? html`<${Notice} tone=${table.needsAxis ? 'warn' : 'critical'}>${table.error}<//>` : null}
     ${warnings.length ? html`<div class="imp-warnings">
       <ul>${shown.map((w) => html`<li><${Icon} name="info" size=${13} /><span>${w}</span></li>`)}</ul>
-      ${warnings.length > shown.length ? html`<${Button} small variant="ghost" onClick=${() => setAllWarnings(true)}>Ver ${warnings.length - shown.length} avisos más<//>` : null}
+      ${warnings.length > shown.length ? html`<${Button} small variant="ghost" onClick=${() => setAllWarnings(true)}>${warnings.length - shown.length === 1 ? 'Ver 1 aviso más' : `Ver ${warnings.length - shown.length} avisos más`}<//>` : null}
     </div>` : null}
     <${Preview} table=${table} sheet=${sheet} />
     <${Corrections} idp=${idp} file=${file} table=${table} onRebuild=${onRebuild} open=${!!table.error || table.series.length === 0} />
     ${busy ? html`<${Spinner} label="Leyendo la tabla otra vez…" />` : null}
+    ${table.series.length ? html`<p class="small muted imp-series-note">${table.series.length === 1 ? 'Una serie detectada' : `${table.series.length} series detectadas`}. Desmarca las que no quieras.
+      El <strong>símbolo</strong> será el nombre de su columna en los datos, el código Python y el informe: letras, números y guion bajo.</p>` : null}
     ${table.series.length ? html`<ul class="imp-series" aria-label="Series detectadas">
       ${table.series.map((r, ri) => html`<${SeriesItem} key=${r.key} idp=${`${idp}-s${ri}`} row=${r} error=${errors.get(r)} plan=${plan} unify=${unify}
         onPatch=${(patch) => onPatchRow(r.key, patch)} />`)}
@@ -701,7 +702,7 @@ function FrequencyBlock({ plan, unify, onUnify, onAgg }) {
   const onlyWeekends = plan.finer.length > 0 && plan.finer.every((x) => effFreq(x.row) === 'D') && target === 'B';
   return html`<section class="imp-freq" id="imp-frecuencia" aria-label="Una sola frecuencia">
     <div class="imp-freq-head"><span class="recommend-tag">Decisión</span><strong>Una sola frecuencia</strong></div>
-    <p class="prose">${plan.fixed
+    <p class="dprose">${plan.fixed
       ? html`El proyecto trabaja en frecuencia <strong>${freqLow(target)}</strong> y algunas de estas series tienen otra (${tallyText(plan.tally)}). Todas las variables avanzan con el mismo paso, que será el de las trayectorias.`
       : html`Vas a añadir series de frecuencias distintas: ${tallyText(plan.tally)}. El proyecto trabaja con una sola, que será la granularidad de las trayectorias. Una serie no se puede afinar, así que la común es la más gruesa: <strong>${freqLow(target)}</strong>.`}</p>
     ${plan.finer.length ? html`<${ChoiceList} ariaLabel="Qué hacer con las series más finas" value=${unify ? 'unify' : 'keep'} onChange=${(v) => onUnify(v === 'unify')}

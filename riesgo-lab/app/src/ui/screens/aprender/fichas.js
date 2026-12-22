@@ -39,17 +39,26 @@ function optionPart(option, slot) {
  * `slots` fija las facetas que se pintan (con hueco si falta alguna) para que las tarjetas
  * de una misma fila queden alineadas faceta a faceta.
  */
-export function OptionCard({ id, option, level = 4, slots, flash, kicker }) {
+export function OptionCard({ id, option, level = 4, slots, flash, noTitle }) {
   if (!option) return null;
   const use = slots || OPTION_SLOTS.filter((s) => option[s]);
-  return html`<article class=${`apr-option${flash ? ' apr-flash' : ''}`} id=${id} style=${`--apr-rows:${use.length + 1}`}>
-    <header class="apr-option-head">
-      ${kicker ? html`<div class="apr-kicker">${kicker}</div>` : null}
-      <${H} level=${level} class="apr-option-title">${option.label || option.name}<//>
-      ${option.oneLiner ? html`<p class="apr-oneliner">${option.oneLiner}</p>` : null}
-    </header>
+  const head = noTitle ? (option.oneLiner ? html`<p class="apr-oneliner">${option.oneLiner}</p>` : null) : html`<header class="apr-option-head">
+    <${H} level=${level} class="apr-option-title">${option.label || option.name}<//>
+    ${option.oneLiner ? html`<p class="apr-oneliner">${option.oneLiner}</p>` : null}
+  </header>`;
+  return html`<article class=${`apr-option${flash ? ' apr-flash' : ''}`} id=${id} style=${`--apr-rows:${use.length + (head ? 1 : 0)}`}>
+    ${head}
     ${use.map((s) => optionPart(option, s))}
   </article>`;
+}
+
+/** Una opción suelta (resultados del buscador): el título ya lo pone el resultado. */
+function LoneOption({ option, question }) {
+  if (!option) return null;
+  return html`<div class="apr-stack">
+    ${question ? html`<p class="apr-q">${question}</p>` : null}
+    <div class="apr-options single"><${OptionCard} option=${option} noTitle /></div>
+  </div>`;
 }
 
 /** Opciones lado a lado. items: [{ key, option }]; `min`: ancho mínimo de columna en px. */
@@ -302,8 +311,8 @@ export function Ficha({ k, ctx, level = 5 }) {
   switch (prefix) {
     case 'glo': return html`<${GlossaryBody} id=${a} ctx=${ctx} withShort />`;
     case 'blk': return BLOCKS[a] ? html`<${BlockBody} blockId=${a} level=${level} ask=${false} />` : null;
-    case 'opt': return BLOCKS[a] ? html`<div class="apr-options single"><${OptionCard} option=${BLOCKS[a].options?.[b]} level=${level} kicker=${BLOCKS[a].question} /></div>` : null;
-    case 'cmp': return html`<div class="apr-options single"><${OptionCard} option=${BLOCKS.seasonality?.components?.[a]} level=${level} kicker=${BLOCKS.seasonality?.title} /></div>`;
+    case 'opt': return BLOCKS[a] ? html`<${LoneOption} option=${BLOCKS[a].options?.[b]} question=${BLOCKS[a].question} />` : null;
+    case 'cmp': return html`<${LoneOption} option=${BLOCKS.seasonality?.components?.[a]} question=${BLOCKS.seasonality?.question} />`;
     case 'pre': {
       const p = PRESETS[a];
       if (!p) return null;
@@ -324,8 +333,7 @@ export function Ficha({ k, ctx, level = 5 }) {
       <${NullLine} test=${TESTS[a]} /><${TestBody} id=${a} /></div>` : null;
     case 'dep': {
       if (a === 'nota') return depNote(b) ? html`<${RichText} text=${depNote(b).text} large />` : null;
-      const option = a === 'modo' ? DEPENDENCE.modes?.[b] : DEPENDENCE.methods?.[b];
-      return html`<div class="apr-options single"><${OptionCard} option=${option} level=${level} /></div>`;
+      return html`<${LoneOption} option=${a === 'modo' ? DEPENDENCE.modes?.[b] : DEPENDENCE.methods?.[b]} />`;
     }
     case 'trj': return TRAJ[a] ? html`<div class="apr-stack"><${RichText} text=${TRAJ[a].definition} large /><${TrajBody} id=${a} /></div>` : null;
     case 'ent': return DELIVERABLES[a] ? html`<div class="apr-stack"><${RichText} text=${DELIVERABLES[a].whatItIs} large /><${DeliverableBody} id=${a} /></div>` : null;

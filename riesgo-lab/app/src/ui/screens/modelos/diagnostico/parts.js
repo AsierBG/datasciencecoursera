@@ -88,7 +88,8 @@ export function Implies({ sectionId, block, text, step, extra }) {
     </div>
     <${RichText} text=${text} />
     ${extra || null}
-    ${step ? html`<p class="dg-implies-step"><span class="muted">El consejero propone:</span> <mark>${step.label}</mark></p>` : null}
+    ${step ? html`<p class="dg-implies-step"><span class="muted">El consejero propone:</span> <mark>${step.label}</mark></p>
+      ${step.why ? html`<p class="dg-implies-why">${step.why}</p>` : null}` : null}
     <div class="row tight">
       <${Button} small icon="chevronRight" id=${`diag-ver-${sectionId}`} onClick=${() => goModel(block)}>Ver esa decisión<//>
     </div>

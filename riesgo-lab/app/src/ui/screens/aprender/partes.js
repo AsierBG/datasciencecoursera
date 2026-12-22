@@ -123,7 +123,7 @@ export function Fold({ id, level = 3, open, onToggle, kicker, title, sub, summar
         ${kicker ? html`<div class="apr-kicker">${kicker}</div>` : null}
         <${H} level=${level} class=${`apr-fold-title${titleClass ? ` ${titleClass}` : ''}`}>
           <button type="button" class="apr-fold-btn" id=${`${id}-btn`} aria-expanded=${String(!!open)}
-            aria-controls=${open ? `${id}-body` : null}>${title}</button>
+            aria-controls=${open ? `${id}-body` : null}><span class="apr-fold-label">${title}</span></button>
         <//>
         ${sub ? html`<div class="apr-fold-sub">${sub}</div>` : null}
       </div>

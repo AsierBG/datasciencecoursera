@@ -33,7 +33,9 @@ const SHOWN = 5; // resultados visibles por grupo antes de «ver todos»
 
 // ── Índice ───────────────────────────────────────────────────────────────────
 
-const flat = (s) => plainText(s).replace(/\s+/g, ' ').trim();
+// Texto llano para buscar y para los fragmentos: las fórmulas quedan como «…».
+const flat = (s) => plainText(String(s ?? '').replace(/\$\$[\s\S]+?\$\$/g, ' … ').replace(/\$[^$\n]+\$/g, '…'))
+  .replace(/\s+/g, ' ').replace(/ ([.,;:)])/g, '$1').trim();
 
 /** normalize() conservando la longitud, para que las posiciones valgan en el texto original. */
 function fold(s) {
@@ -160,6 +162,8 @@ function clip(text, from, to) {
 
 /** Fragmento del elemento en el que aparece la búsqueda (o su resumen si solo coincide el título). */
 function snippetOf(e, tokens, phrase) {
+  // Si la búsqueda ya está en el título, lo útil es el resumen.
+  if (e.hasSummary && tokens.every((tk) => e.titleN.includes(tk))) return clip(e.parts[0], 0, SNIPPET_BEFORE + SNIPPET_AFTER);
   let best = -1;
   let bestCount = 0;
   e.partsN.forEach((p, i) => {

@@ -97,7 +97,7 @@ export function FrequencyCard({ project, seriesMap }) {
   let body;
   if (hist.length === 0) {
     body = html`
-      <p class="prose">Sin históricos, la frecuencia la eliges tú: es el paso con el que avanzan las trayectorias (un punto por día, por hora…).</p>
+      <p class="dprose">Sin históricos, la frecuencia la eliges tú: es el paso con el que avanzan las trayectorias (un punto por día, por hora…).</p>
       <${Select} id="frec-proyecto" label="Frecuencia del proyecto" value=${projectFreq || ''}
         onChange=${(f) => { if (f) applyProjectFrequency(f, 'Elegida a mano: el proyecto no tiene históricos.'); }}
         options=${[...(projectFreq ? [] : [{ value: '', label: 'Elige una…' }]), ...FREQ_ORDER.map((f) => ({ value: f, label: FREQS[f].label }))]} />`;
@@ -109,7 +109,7 @@ export function FrequencyCard({ project, seriesMap }) {
       <div id="frec-mezcla"><${Recommend} title=${`Llevar todas a ${freqLow(target)}`}
         actions=${html`<${Button} id="frec-unificar" variant="primary" small icon="check" busy=${busy}
           onClick=${() => bringAll(target, 'Para que todas las variables compartan la frecuencia del proyecto.')}>Llevar todas a ${freqLow(target)}<//>`}>
-        <p class="prose">Una serie no se puede afinar (habría que inventar lo que pasó dentro de cada intervalo), así que la frecuencia común es la más gruesa que tienes. ${off.length === 1 ? 'Esta variable se agrega' : 'Estas variables se agregan'}:</p>
+        <p class="dprose">Una serie no se puede afinar (habría que inventar lo que pasó dentro de cada intervalo), así que la frecuencia común es la más gruesa que tienes. ${off.length === 1 ? 'Esta variable se agrega' : 'Estas variables se agregan'}:</p>
         <${AggRows} rows=${off} target=${target} aggs=${aggs} onAgg=${onAgg} idp="frec" />
         <p class="small muted">Si prefieres conservar la frecuencia fina, elimina o sustituye la variable más gruesa: no hay otra forma de igualarlas.</p>
       <//></div>`;
@@ -124,7 +124,7 @@ export function FrequencyCard({ project, seriesMap }) {
     body = html`
       <div class="frec-ok">
         <${Pill} tone="good">una sola frecuencia<//>
-        <p class="prose">${hist.length === 1 ? 'La serie es' : `Las ${hist.length} series son de frecuencia`} <strong>${freqLow(target)}</strong>. Cada punto de una trayectoria será ${target === 'H' || target === 'W' || target === 'B' ? 'una' : 'un'} ${FREQS[target].unit}: los ${int(nSteps)} puntos que tienes pedidos equivalen a ${stepsLabel(nSteps, target)}.</p>
+        <p class="dprose">${hist.length === 1 ? 'La serie es' : `Las ${hist.length} series son de frecuencia`} <strong>${freqLow(target)}</strong>. Cada punto de una trayectoria será ${target === 'H' || target === 'W' || target === 'B' ? 'una' : 'un'} ${FREQS[target].unit}: los ${int(nSteps)} puntos que tienes pedidos equivalen a ${stepsLabel(nSteps, target)}.</p>
       </div>
       ${options.length ? html`<${Explain} title="¿Prefieres trabajar a una frecuencia más gruesa?">
         <p>Tiene sentido si no necesitas tanto detalle: con datos horarios, simular 90 días son 2.160 puntos por trayectoria y hay que modelizar el perfil de cada hora. Pasar a diaria lo deja en 90 y simplifica el modelo. A cambio pierdes lo que ocurre dentro de cada intervalo.</p>

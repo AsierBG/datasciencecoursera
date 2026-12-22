@@ -72,11 +72,12 @@ const coverLabel = (a, b) => `${b - a} %${b - a === 50 ? ' central' : ''}`;
  */
 export function FanChart(props) {
   const {
-    times, mean, central, freq = 'D', unit = '', percent = false,
+    mean, central, freq = 'D', unit = '', percent = false,
     selectedStep, onStepSelect,
     showPaths = false, historyFraction = 0.6, zoom = true, maxPaths = 30,
     title, subtitle, caption, height, compactHeight, ariaLabel,
   } = props;
+  const times = useStable(props.times, 0);
   const bands = useStable(props.bands), history = useStable(props.history), samplePaths = useStable(props.samplePaths, 1);
   const [paths, setPaths] = useState(!!showPaths);
 
@@ -273,14 +274,15 @@ export function FanChart(props) {
         }
         const i = nearestIndex(T, tv, n);
         const rows = [];
-        if (median) rows.push({ name: 'Mediana (P50)', value: vf.plain(median[i]), color: cMedian, key: 'line', strong: true });
+        if (median) rows.push({ name: compact ? 'Mediana' : 'Mediana (P50)', value: vf.plain(median[i]), color: cMedian, key: 'line', strong: true });
         const lows = model.P.filter((q) => q < 50).sort((a, b) => b - a);
         const done = new Set([50]);
         for (const q of lows) {
           if (!by.has(100 - q)) continue;
           const k = pairs.findIndex(([a]) => a === q);
           rows.push({
-            name: `${coverLabel(q, 100 - q)} · P${q}–P${100 - q}`, value: `${vf.plain(by.get(q)[i])} – ${vf.plain(by.get(100 - q)[i])}`,
+            // en el móvil, solo los percentiles: la leyenda ya dice qué parte de las trayectorias encierra cada banda
+            name: compact ? `P${q}–P${100 - q}` : `${coverLabel(q, 100 - q)} · P${q}–P${100 - q}`, value: `${vf.plain(by.get(q)[i])} – ${vf.plain(by.get(100 - q)[i])}`,
             color: k >= 0 ? bandColor(k) : null, key: 'rect',
           });
           done.add(q); done.add(100 - q);
@@ -297,7 +299,11 @@ export function FanChart(props) {
         xAxis: [{ type: 'time', min: 'dataMin', max: 'dataMax', splitNumber: timeSplits(width - rightPad - 40), axisLabel: { formatter: timeTickFormatter(chart) } }, hiddenAxis()],
         yAxis: [{ type: 'value', scale: true, splitNumber: compact ? 4 : 5, axisLabel: { formatter: axisTickFormatter(chart, 'yAxis', 0, { percent }) } }, hiddenAxis()],
         dataZoom: zoom && !ctx.static ? zoomX(pal, compact, { left: 12 + estimateYLabelWidth(pal, model.lo, model.hi, 5, { percent }), right: rightPad }) : undefined,
-        tooltip: { trigger: 'axis', formatter: tooltipFormatter },
+        tooltip: {
+          trigger: 'axis', formatter: tooltipFormatter,
+          // en pantallas estrechas el cuadro va arriba y al lado contrario del dedo, para tapar lo menos posible
+          ...(compact ? { position: (point, params, dom, rect, size) => [point[0] < size.viewSize[0] / 2 ? size.viewSize[0] - size.contentSize[0] - 4 : 4, 4] } : null),
+        },
         graphic: unitGraphic(pal, vf.unitLabel),
         series: [bandLayer, ...series, noteLayer],
       };

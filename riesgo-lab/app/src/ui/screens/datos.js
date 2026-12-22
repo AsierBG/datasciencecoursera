@@ -213,7 +213,7 @@ function AddNoHistory({ project }) {
   return html`<${Card} id="datos-sin-historico" kicker="Opcional" title="Variables sin histórico"
     sub="Para lo que no tiene serie histórica o no quieres simular a partir de ella."
     actions=${open ? null : html`<${Button} id="nueva-abrir" icon="plus" onClick=${() => setOpen(true)}>Añadir una variable sin histórico<//>`}>
-    ${!open ? html`<p class="prose">No todo tiene un histórico: un coste que fijas tú, una disponibilidad, un precio regulado. Puedes definir una variable <strong>por parámetros</strong> (tú das su distribución o su proceso) o <strong>determinista</strong> (un valor conocido, igual en todas las trayectorias).</p>`
+    ${!open ? html`<p class="dprose">No todo tiene un histórico: un coste que fijas tú, una disponibilidad, un precio regulado. Puedes definir una variable <strong>por parámetros</strong> (tú das su distribución o su proceso) o <strong>determinista</strong> (un valor conocido, igual en todas las trayectorias).</p>`
       : html`<form class="stack" onSubmit=${(e) => { e.preventDefault(); create(); }}>
         <div class="dnew-grid">
           <${TextInput} id="nueva-nombre" label="Nombre" value=${name} onInput=${setName} maxLength=${60} placeholder="Por ejemplo: Peaje de acceso" />

@@ -942,7 +942,8 @@ function resampledInfo(x) {
   const r = (x.ser && (x.ser.resampled || obj(x.ser.source).resampled || obj(x.ser.source).resample)) || null;
   if (!r) return null;
   const o = obj(r);
-  return { from: str(o.from), to: str(o.to) || x.freq, agg: str(o.agg) };
+  const AGG = { mean: 'la media', last: 'el último valor', first: 'el primer valor', sum: 'la suma', median: 'la mediana', min: 'el mínimo', max: 'el máximo' };
+  return { from: str(o.from), to: str(o.to) || x.freq, agg: AGG[o.agg] || lit(o.agg), before: o.before, after: o.after };
 }
 
 function qualitySentences(x) {
@@ -1007,7 +1008,7 @@ function secDatos(ctx) {
 
   const resampled = hist.map((x) => ({ x, r: resampledInfo(x) })).filter((e) => e.r);
   if (resampled.length) {
-    out.push(note('info', `${joinEs(resampled.map((e) => e.x.label))} ${pl(resampled.length, 'se ha remuestreado', 'se han remuestreado')} a una frecuencia distinta de la de origen (${joinEs(resampled.map((e) => `${lit(e.x.symbol)}: ${e.r.from ? `de ${freqLabel(e.r.from)} ` : ''}a ${freqLabel(e.r.to)}${e.r.agg ? `, agregando por ${lit(e.r.agg)}` : ''}`))}). Los modelos se calibran sobre la serie remuestreada.`));
+    out.push(note('info', `${joinEs(resampled.map((e) => e.x.label))} ${pl(resampled.length, 'se ha remuestreado', 'se han remuestreado')} a una frecuencia distinta de la de origen (${joinEs(resampled.map((e) => `${lit(e.x.symbol)}: ${e.r.from ? `de ${freqLabel(e.r.from)} ` : ''}a ${freqLabel(e.r.to)}${e.r.agg ? `, tomando ${e.r.agg} de cada periodo` : ''}${isNum(e.r.before) && isNum(e.r.after) ? `, de ${int(e.r.before)} a ${int(e.r.after)} datos` : ''}`))}). Los modelos se calibran sobre la serie remuestreada.`));
   }
   const offFreq = vars.filter((x) => ctx.freq && x.freq && x.freq !== ctx.freq && !x.isDet);
   if (offFreq.length) {

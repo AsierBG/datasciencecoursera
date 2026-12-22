@@ -866,7 +866,12 @@ function sameShallow(a, b, depth) {
   if (a === b) return true;
   if (typeof a === 'number' && typeof b === 'number') return Number.isNaN(a) && Number.isNaN(b);
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) return false;       // arrays tipados: solo por identidad
+  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
+    // arrays tipados: por contenido si son cortos (unos tiempos recalculados en cada render); si no, por identidad
+    if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b) || a.constructor !== b.constructor || a.length !== b.length || a.length > STABLE_MAX) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && !(a[i] !== a[i] && b[i] !== b[i])) return false;
+    return true;
+  }
   if (depth <= 0 || Array.isArray(a) !== Array.isArray(b)) return false;
   if (Array.isArray(a)) {
     if (a.length !== b.length || a.length > STABLE_MAX) return false;
@@ -881,9 +886,10 @@ function sameShallow(a, b, depth) {
 }
 
 /**
- * Devuelve la referencia anterior mientras el contenido sea el mismo (objetos y listas
- * pequeñas se comparan por dentro; los arrays tipados, por identidad). Así un literal
- * escrito en el JSX —series=${[{ name, t, y }]}— no reconstruye el gráfico en cada render.
+ * Devuelve la referencia anterior mientras el contenido sea el mismo (objetos y listas de
+ * hasta 5.000 elementos se comparan por dentro; los arrays más largos, por identidad). Así
+ * un literal escrito en el JSX —series=${[{ name, t, y }]}— no reconstruye el gráfico en
+ * cada render. Las series largas conviene memoizarlas (useMemo) en quien las calcula.
  */
 export function useStable(value, depth = 3) {
   const ref = useRef(value);

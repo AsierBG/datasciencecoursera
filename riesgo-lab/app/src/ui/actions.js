@@ -786,7 +786,7 @@ export async function getReport({ executiveSummary = null } = {}) {
     project: getState().project, series, fits, diagnostics, backtests,
     recipe: gen ? gen.recipe : null, summary: gen ? gen.summary : null, checks: gen ? gen.checks : null,
     dependence: getState().runtime.dependence?.value || null,
-    executiveSummary, generatedAt: Date.now(),
+    executiveSummary, generatedAt: Date.now(), utcOffsetMinutes: -new Date().getTimezoneOffset(),
   });
 }
 

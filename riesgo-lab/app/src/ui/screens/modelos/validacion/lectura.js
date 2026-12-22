@@ -17,7 +17,7 @@
 import { TESTS } from '../../../../content/index.js';
 import { normal, stdT } from '../../../../engine/core/dist.js';
 import { acf } from '../../../../engine/core/stats.js';
-import { seasonalComponentsFor } from '../../../../engine/core/time.js';
+import { periodsPerYear, seasonalComponentsFor } from '../../../../engine/core/time.js';
 import { int, num, pct, signed } from '../../../fmt.js';
 
 export const ALPHA = 0.05;
@@ -201,24 +201,32 @@ export function deriveResiduals(view, assumed, freq) {
 
 const PILL = { good: 'good', minor: 'info', warn: 'warn', info: 'info', na: 'neutral' };
 
-function readMemory(rd, derived) {
+const CALENDAR_LAGS = { QH: { 96: 'un día' }, H: { 24: 'un día', 48: 'dos días', 168: 'una semana' }, D: { 7: 'una semana' }, B: { 5: 'una semana' }, M: { 12: 'un año' }, Q: { 4: 'un año' } };
+
+function readMemory(rd, derived, freq) {
   const t = rd.lbZ;
   const st = testState(t);
   const L = (t && t.lags) || 10;
   const meta = [statLine(`Ljung–Box sobre los residuos (${L} retardos)`, t, 'Q')];
   const top = derived ? maxAbs(derived.acfZ, L) : { value: NaN, lag: null };
   if (fin(top.value)) meta.push(`mayor autocorrelación: ${num(top.value, 3)} (retardo ${top.lag})`);
+  // El contraste mira los primeros retardos; el gráfico llega más lejos y puede enseñar un pico de calendario.
+  const peak = derived ? maxAbs(derived.acfZ, derived.lags) : { value: NaN, lag: null };
+  const far = fin(peak.value) && peak.lag > L && Math.abs(peak.value) > Math.max(0.1, Math.abs(top.value || 0));
+  const cal = far && CALENDAR_LAGS[freq] ? CALENDAR_LAGS[freq][peak.lag] : null;
+  if (far) meta.push(`más allá, en el gráfico: ${num(peak.value, 3)} en el retardo ${peak.lag}${cal ? ` (${cal})` : ''}`);
+  const farNote = far ? ` En el gráfico hay un pico mayor en el retardo ${peak.lag}${cal ? `, ${cal}: queda patrón de calendario sin recoger` : ''}.` : '';
   if (st === 'na') return { level: 'na', tone: PILL.na, pill: 'sin calcular', answer: 'No se ha podido calcular el contraste con estos residuos.', meta };
   if (st === 'ok') {
-    return { level: 'good', tone: PILL.good, pill: 'no se aprecia', meta,
-      answer: `No hay evidencia de memoria: el contraste no rechaza que las ${L} primeras autocorrelaciones de los residuos sean cero.` };
+    return { level: far ? 'warn' : 'good', tone: far ? PILL.warn : PILL.good, pill: far ? 'queda memoria' : 'no se aprecia', meta, calendar: far && !!cal,
+      answer: `${far ? 'En los primeros retardos no' : 'No'} hay evidencia de memoria: el contraste no rechaza que las ${L} primeras autocorrelaciones de los residuos sean cero.${farNote}` };
   }
-  if (fin(top.value) && Math.abs(top.value) < SMALL_ACF) {
+  if (!far && fin(top.value) && Math.abs(top.value) < SMALL_ACF) {
     return { level: 'minor', tone: PILL.minor, pill: 'muy poca', meta, top,
       answer: `El contraste rechaza, pero la memoria que queda es mínima: la mayor autocorrelación es ${num(top.value, 3)}. Con ${int(derived.n)} residuos se detectan desviaciones que no cambian una simulación.` };
   }
-  return { level: 'warn', tone: PILL.warn, pill: 'queda memoria', meta, top,
-    answer: `Queda memoria: el contraste rechaza que las ${L} primeras autocorrelaciones sean cero${fin(top.value) ? `. La mayor es ${num(top.value, 2)}, en el retardo ${top.lag}` : ''}. Parte del movimiento de un paso se anticipa con los anteriores y el modelo no lo recoge.` };
+  return { level: 'warn', tone: PILL.warn, pill: 'queda memoria', meta, top, calendar: far && !!cal,
+    answer: `Queda memoria: el contraste rechaza que las ${L} primeras autocorrelaciones sean cero${fin(top.value) ? `. La mayor es ${num(top.value, 2)}, en el retardo ${top.lag}` : ''}. Parte del movimiento de un paso se anticipa con los anteriores y el modelo no lo recoge.${farNote}` };
 }
 
 function readClusters(rd, derived) {
@@ -333,8 +341,10 @@ function readShape(rd, derived, assumed) {
     answer: `Se apartan de la ${assumed.name}: ${d.text}. Míralo en el gráfico QQ. ${jbNote}`.trim() };
 }
 
-function memoryAdvice(spec, freq) {
-  const seasonal = seasonalComponentsFor(freq).length > 0;
+function memoryAdvice(spec, freq, years) {
+  // El patrón mensual solo se puede estimar con al menos dos años de histórico.
+  const available = seasonalComponentsFor(freq).filter((c) => c !== 'moy' || !fin(years) || years >= 2);
+  const seasonal = available.length > 0;
   const tail = 'Si su tamaño es pequeño en el gráfico de autocorrelación, puedes convivir con ella.';
   if (spec.mean !== 'ar1') {
     return `**Media.** Prueba la reversión a la media: un paseo aleatorio supone que cada cambio es imprevisible y no puede recoger memoria.${seasonal ? ' Si la serie tiene un patrón de calendario, añade también la **estacionalidad**.' : ''}`;
@@ -345,9 +355,9 @@ function memoryAdvice(spec, freq) {
   if (spec.seasonality) {
     const names = { hod: 'la hora del día', dow: 'el día de la semana', moy: 'el mes' };
     const used = spec.seasonality.components || [];
-    const missing = seasonalComponentsFor(freq).filter((c) => !used.includes(c)).map((c) => names[c]);
+    const missing = available.filter((c) => !used.includes(c)).map((c) => names[c]);
     if (missing.length) {
-      return `**Estacionalidad.** El patrón de calendario no incluye ${joinList(missing)}: prueba a añadirlo. Si la memoria sigue ahí, es de un tipo que estos modelos no recogen (por ejemplo, la inercia de una hora a la siguiente). ${tail}`;
+      return `**Estacionalidad.** El patrón de calendario no incluye ${joinList(missing)}: prueba a ${missing.length === 1 ? 'añadirlo' : 'añadirlos'}. Si la memoria sigue ahí, es de un tipo que estos modelos no recogen (por ejemplo, la inercia de un paso al siguiente). ${tail}`;
     }
     return `**Media y estacionalidad.** El patrón de calendario ya usa todos sus componentes: la memoria que queda es de un tipo que estos modelos no recogen (por ejemplo, la inercia de un paso al siguiente). ${tail}`;
   }
@@ -392,7 +402,8 @@ export function readResiduals({ summary, derived, freq }) {
   const rd = (summary && summary.residualDiagnostics) || {};
   const spec = (summary && summary.spec) || {};
   const assumed = assumedDist(summary);
-  const memory = readMemory(rd, derived);
+  const f = freq || summary?.freq;
+  const memory = readMemory(rd, derived, f);
   const clusters = readClusters(rd, derived);
   const shape = readShape(rd, derived, assumed);
 
@@ -409,7 +420,7 @@ export function readResiduals({ summary, derived, freq }) {
     issues.push('memoria en los residuos');
     advice.push(volFirst
       ? '**Media.** No la toques todavía: con rachas de volatilidad sin recoger, Ljung–Box rechaza de más y esta memoria puede desaparecer sola. Arregla primero la volatilidad y vuelve a mirar.'
-      : memoryAdvice(spec, freq || summary?.freq));
+      : memoryAdvice(spec, f, fin(summary?.nSeries) ? summary.nSeries / periodsPerYear(f) : NaN));
   }
   if (shape.level === 'warn') {
     issues.push(shape.issue === 'thin' ? 'colas más ligeras que las supuestas' : shape.issue === 'skew' ? 'una asimetría que la distribución supuesta no tiene' : 'colas más gruesas que las supuestas');
@@ -485,23 +496,26 @@ export function kupiecRange(n, p) {
 }
 
 /**
- * Forma del histograma PIT con dos medidas sencillas: cuánto cae en los extremos (por debajo
- * del 10 % o por encima del 90 %; se espera el 20 %) y la media (se espera 0,5).
- * shape: 'flat' | 'u' | 'hump' | 'high' | 'low' (puede combinar anchura y sesgo).
+ * Forma del histograma PIT con dos medidas sencillas: cuánto cae en la mitad central (entre
+ * el 25 % y el 75 %; se espera la mitad) y el percentil medio (se espera 0,5). zCenter y zMean
+ * son las desviaciones en errores típicos; `strong` usa el umbral habitual (2) y `mild`, uno
+ * más bajo para describir la forma cuando el contraste de uniformidad ya ha rechazado.
  */
 export function pitShape(pit) {
   const n = pit ? pit.length : 0;
   if (n < 5) return null;
-  let tails = 0;
+  let center = 0;
   let sum = 0;
-  for (let i = 0; i < n; i++) { const u = pit[i]; if (u < 0.1 || u > 0.9) tails++; sum += u; }
-  const tailShare = tails / n;
+  for (let i = 0; i < n; i++) { const u = pit[i]; if (u >= 0.25 && u <= 0.75) center++; sum += u; }
+  const centerShare = center / n;
   const mean = sum / n;
-  const zTails = (tailShare - 0.2) / Math.sqrt((0.2 * 0.8) / n);
+  const zCenter = (centerShare - 0.5) / Math.sqrt(0.25 / n);
   const zMean = (mean - 0.5) / Math.sqrt(1 / (12 * n));
-  const width = zTails > 2 ? 'u' : zTails < -2 ? 'hump' : null;
-  const tilt = zMean > 2 ? 'high' : zMean < -2 ? 'low' : null;
-  return { n, tailShare, mean, zTails, zMean, width, tilt };
+  const forms = (thr) => ({
+    width: zCenter > thr ? 'hump' : zCenter < -thr ? 'u' : null,
+    tilt: zMean > thr ? 'high' : zMean < -thr ? 'low' : null,
+  });
+  return { n, centerShare, mean, zCenter, zMean, strong: forms(2), mild: forms(1.3) };
 }
 
 /** Sesgo: error medio (real − mediana simulada) y si cabe en el azar. */
@@ -528,17 +542,22 @@ function readPit(bt, shape) {
   const st = testState(bt.pitTest);
   const meta = [];
   if (bt.pitTest && fin(bt.pitTest.pValue)) meta.push(`Kolmogorov–Smirnov: D = ${num(bt.pitTest.stat, 3)} · ${pText(bt.pitTest.pValue)}`);
-  if (shape) meta.push(`en los extremos (bajo el 10 % o sobre el 90 %): ${pct(shape.tailShare, 0)}; se espera el 20 % · percentil medio: ${num(shape.mean * 100, 0)}; se espera 50`);
-  const forms = [];
-  if (shape && shape.width === 'u') forms.push('Hay demasiados valores en los extremos (forma de U): las distribuciones simuladas eran estrechas.');
-  if (shape && shape.width === 'hump') forms.push('Hay demasiados valores en el centro (forma de campana): las distribuciones simuladas eran anchas.');
-  if (shape && shape.tilt === 'high') forms.push('El valor real cae sobre todo en la parte alta de lo simulado: la senda central quedó baja.');
-  if (shape && shape.tilt === 'low') forms.push('El valor real cae sobre todo en la parte baja de lo simulado: la senda central quedó alta.');
+  if (shape) meta.push(`en la mitad central (entre el percentil 25 y el 75): ${pct(shape.centerShare, 0)}; se espera el 50 % · percentil medio: ${num(shape.mean * 100, 0)}; se espera 50`);
+  const describe = (f) => {
+    const out = [];
+    if (f && f.width === 'u') out.push('Hay demasiados valores en los extremos (forma de U): las distribuciones simuladas eran estrechas.');
+    if (f && f.width === 'hump') out.push('Hay demasiados valores en el centro (forma de campana): las distribuciones simuladas eran anchas.');
+    if (f && f.tilt === 'high') out.push('El valor real cae sobre todo en la parte alta de lo simulado: la senda central quedó baja.');
+    if (f && f.tilt === 'low') out.push('El valor real cae sobre todo en la parte baja de lo simulado: la senda central quedó alta.');
+    return out;
+  };
   if (st === 'na') return { level: 'na', tone: 'neutral', pill: 'sin calcular', answer: 'No se ha podido calcular el contraste de uniformidad.', meta };
   if (st === 'ok') {
+    const forms = describe(shape && shape.strong);
     return { level: 'good', tone: 'good', pill: 'compatible', meta,
       answer: `Los percentiles en los que cayó el valor real son compatibles con un reparto uniforme: el contraste no rechaza.${forms.length ? ` Aun así, el histograma apunta algo. ${forms.join(' ')}` : ''}` };
   }
+  const forms = describe(shape && shape.mild);
   return { level: 'warn', tone: 'warn', pill: 'no es uniforme', meta,
     answer: `El contraste rechaza que los percentiles se repartan de forma uniforme. ${forms.length ? forms.join(' ') : 'El histograma no tiene una forma clara.'}` };
 }

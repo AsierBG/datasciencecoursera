@@ -4,6 +4,7 @@
 
 .apr { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
 .apr [id] { scroll-margin-top: 60px; }
+.apr h5, .apr h6 { margin: 0; font-size: var(--fs-2); font-weight: 600; line-height: 1.2; text-wrap: balance; }
 
 /* ── Dos maneras de entrar: buscar o preguntar ─────────────────────────────── */
 
@@ -165,6 +166,7 @@
 /* Opciones lado a lado, alineadas faceta a faceta */
 .apr-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--apr-col, 380px)), 1fr)); column-gap: var(--sp-6); row-gap: 0; min-width: 0; }
 .apr-options.single { grid-template-columns: minmax(0, 1fr); max-width: 76ch; }
+.apr-options.single > .apr-option { border-top: 0; padding: 0; }
 .apr-option { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; border-top: 2px solid var(--ink); padding: var(--sp-3) 0 var(--sp-5); }
 @supports (grid-template-rows: subgrid) {
   .apr-option { display: grid; grid-template-rows: subgrid; grid-row: span var(--apr-rows, 6); row-gap: var(--sp-3); }
@@ -213,8 +215,8 @@ h5.apr-option-title, h6.apr-option-title { font-size: var(--fs-2); }
 /* ── 4 · Diagnósticos y contrastes ─────────────────────────────────────────── */
 
 /* La hipótesis nula, subrayada */
-.apr-h0 { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-3); align-items: baseline; }
-.apr-h0-tag { font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.04em; background: var(--mark); color: var(--mark-ink); padding: 2px 8px; border-radius: 2px; white-space: nowrap; }
+.apr-h0 { display: flow-root; max-width: 76ch; }
+.apr-h0-tag { float: left; margin: 1px var(--sp-3) 0 0; font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.04em; background: var(--mark); color: var(--mark-ink); padding: 2px 8px; border-radius: 2px; white-space: nowrap; }
 .apr-h0-tag abbr { text-decoration: none; }
 .apr-h0 .prose { display: block; color: var(--ink); }
 .apr-h0 .prose > p { display: inline; background: linear-gradient(transparent 58%, var(--mark) 58%); -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: 0 2px; }
@@ -282,6 +284,7 @@ h5.apr-option-title, h6.apr-option-title { font-size: var(--fs-2); }
   .apr-tabs .tabs { padding: 0 var(--sp-6) 0 var(--sp-4); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
   .apr-panel { padding-top: var(--sp-4); }
   .apr-lead { font-size: var(--fs-2); }
+  .apr-q.big, .apr-fold-title.apr-q.big { font-size: var(--fs-3); }
   .apr-subhead { margin-top: var(--sp-4); }
 
   .apr-fold-def > .apr-fold-head { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-2); }

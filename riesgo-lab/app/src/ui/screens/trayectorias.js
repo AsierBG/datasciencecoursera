@@ -203,19 +203,28 @@ const GROUP_ORDER = ['nivel', 'volatilidad', 'colas', 'dinámica', 'correlación
 const GROUP_TITLES = { nivel: 'Valores posibles', volatilidad: 'Volatilidad', colas: 'Colas y asimetría', dinámica: 'Dinámica', correlación: 'Correlaciones' };
 
 function Checks({ checks }) {
+  const [showAll, setShowAll] = useState(false);
   if (!checks || !checks.length) return null;
   const ok = checks.filter((c) => c.ok === true).length;
   const bad = checks.filter((c) => c.ok === false).length;
   const info = checks.length - ok - bad;
   const fmt = (c, x) => (c.format === 'share' ? `${num(x * 100, 2)} %` : auto(x, 3));
-  const groups = GROUP_ORDER.map((g) => ({ g, items: checks.filter((c) => c.group === g) })).filter((x) => x.items.length);
+  // Por defecto solo se despliega lo que pide atención; lo que cuadra queda resumido por grupo.
+  const groups = GROUP_ORDER.map((g) => {
+    const all = checks.filter((c) => c.group === g);
+    return { g, all, items: showAll ? all : all.filter((c) => c.ok !== true), okCount: all.filter((c) => c.ok === true).length };
+  }).filter((x) => x.all.length);
   return html`<${Card} kicker="Comprobaciones" title="¿Se parecen las trayectorias a la historia?"
-    sub=${`${ok} dentro de tolerancia${bad ? ` · ${bad} que conviene revisar` : ''}${info ? ` · ${info} con explicación` : ''}`}>
+    sub=${`${ok} dentro de tolerancia${bad ? ` · ${bad} que conviene revisar` : ''}${info ? ` · ${info} con explicación` : ''}`}
+    actions=${ok ? html`<${Button} small variant="ghost" icon=${showAll ? 'chevronDown' : 'chevronRight'} aria-expanded=${String(showAll)}
+      onClick=${() => setShowAll(!showAll)}>${showAll ? 'Ver solo lo que pide atención' : `Ver las ${checks.length} comprobaciones`}<//>` : null}>
     <p class="prose">Se comparan las variaciones paso a paso del histórico con las de una muestra de trayectorias. Una diferencia no es un fallo del programa: señala una decisión de modelización que quizá quieras revisar.</p>
+    ${!bad && !info ? html`<${Notice} tone="good">Todo cuadra: las trayectorias reproducen la volatilidad, las colas, la dinámica y las correlaciones del histórico dentro de la tolerancia.<//>` : null}
     ${TRAJ?.comprobaciones ? html`<${Explain} title="Cómo leer estas comprobaciones" text=${[TRAJ.comprobaciones.definition, TRAJ.comprobaciones.read, TRAJ.comprobaciones.caveat].filter(Boolean).join('\n\n')} />` : null}
-    ${groups.map(({ g, items }) => html`<div class="stack tight">
-      <h4>${GROUP_TITLES[g] || g}</h4>
-      <div class="checks">
+    ${groups.map(({ g, all, items, okCount }) => html`<div class="stack tight" key=${g}>
+      <div class="row between"><h4>${GROUP_TITLES[g] || g}</h4>
+        <span class="small muted num">${okCount === all.length ? `${all.length === 1 ? 'cuadra' : `las ${all.length} cuadran`}` : `${okCount} de ${all.length} cuadran`}</span></div>
+      ${items.length ? html`<div class="checks">
         ${items.map((c) => html`<div class="check" key=${c.id}>
           <div class="check-main"><strong>${c.label}</strong><span class="muted small">${c.detail}</span></div>
           <div class="check-nums num">
@@ -224,7 +233,7 @@ function Checks({ checks }) {
           </div>
           <div class="check-pill">${c.ok === true ? html`<${Pill} tone="good">cuadra<//>` : c.ok === false ? html`<${Pill} tone="warn">revisar<//>` : html`<${Pill} tone="info">esperable<//>`}</div>
         </div>`)}
-      </div>
+      </div>` : null}
     </div>`)}
     <${AiBox} id="ia-comprobaciones" title="Pregunta a Claude por las comprobaciones"
       presets=${['¿Qué significan las comprobaciones que no cuadran y qué cambiarías?', '¿Me puedo fiar de estas trayectorias para mi uso?']} />
