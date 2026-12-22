@@ -14,7 +14,7 @@ import {
   normalize, plainText, searchGlossary,
 } from '../../../content/index.js';
 import { AskClaude, Icon } from '../../components.js';
-import { akaText, Ficha, PY_PARTS } from './fichas.js';
+import { akaText, depNote, depNoteIds, Ficha, PY_PARTS } from './fichas.js';
 import { BLOCK_ORDER, domId, Fold, scrollToId, SECTIONS, tabOfKey } from './partes.js';
 
 export const KINDS = [
@@ -91,8 +91,9 @@ function buildIndex() {
   for (const [id, m] of Object.entries(DEPENDENCE.modes || {})) {
     out.push(entry(`dep:modo:${id}`, 'dependencia', m.label, 'Mecanismo de dependencia', m.oneLiner, [m.whatItIs, m.chooseWhen, m.avoidWhen]));
   }
-  for (const [id, n] of Object.entries(DEPENDENCE.notes || {})) {
-    out.push(entry(`dep:nota:${id}`, 'dependencia', n.title, 'Nota', n.text));
+  for (const id of depNoteIds()) {
+    const n = depNote(id);
+    out.push(entry(`dep:nota:${id}`, 'dependencia', n.title || 'Nota sobre la dependencia', 'Nota', n.text));
   }
   for (const [id, t] of Object.entries(TRAJ)) {
     out.push(entry(`trj:${id}`, 'trayectorias', t.name, 'Trayectorias', t.definition, [t.read, t.example, t.caveat]));

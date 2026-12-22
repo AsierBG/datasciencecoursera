@@ -1,1 +1,160 @@
-/* modelos-diagnostico */
+/* Modelos · pestaña Diagnóstico.
+   Un resumen y siete preguntas plegables con el mismo guion: lo que se ve → lo que dicen
+   las cifras → qué implica para el modelo. Solo tokens de tokens.css.
+   Los cambios de maquetación dependen del ancho de la columna de trabajo (container
+   queries), no del de la ventana: el cuaderno de la derecha puede estar o no. */
+
+.dg { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; container-type: inline-size; container-name: dg; }
+
+/* ── Resumen ───────────────────────────────────────────────────── */
+
+.dg-findings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.dg-finding { border-bottom: 1px solid var(--line); }
+.dg-finding-row {
+  display: grid; grid-template-columns: 96px minmax(0, 1fr) 16px; gap: var(--sp-1) var(--sp-3); align-items: baseline;
+  width: 100%; padding: 9px var(--sp-2); margin: 0; background: none; border: 0; border-radius: var(--radius);
+  text-align: left; color: var(--ink); font: inherit;
+}
+button.dg-finding-row { cursor: pointer; }
+button.dg-finding-row:hover { background: var(--surface-2); }
+.dg-finding-label { font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.dg-finding-main { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.dg-finding-main .pill { white-space: normal; text-align: left; }
+.dg-finding-detail { min-width: 0; font-family: var(--font-num); font-size: var(--fs-0); line-height: 1.5; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.dg-finding-go { color: var(--ink-3); align-self: center; display: flex; }
+button.dg-finding-row:hover .dg-finding-go { color: var(--accent); }
+
+.dg-notes { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 0.4em; font-size: var(--fs-1); }
+
+/* ── Sección plegable ──────────────────────────────────────────── */
+
+.dg-sec-h { margin: 0; font: inherit; }
+.dg-sec-head {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: var(--sp-2) var(--sp-3); align-items: center;
+  width: 100%; padding: var(--sp-3) var(--sp-4); background: none; border: 0; border-radius: var(--radius);
+  text-align: left; cursor: pointer; color: var(--ink); font: inherit;
+}
+.dg-sec-head:hover .dg-sec-title { color: var(--accent); }
+.dg-sec-num {
+  font-family: var(--font-num); font-size: var(--fs-0); width: 24px; height: 24px; flex: none; display: grid; place-items: center;
+  border: 1px solid var(--line-strong); border-radius: 50%; color: var(--ink-2);
+}
+.dg-sec.open .dg-sec-num { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.dg-sec-titles { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dg-sec-title { font-size: var(--fs-3); font-weight: 600; line-height: 1.25; text-wrap: balance; }
+.dg-sec-block { font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.dg-sec-pill { display: flex; justify-content: flex-end; min-width: 0; }
+.dg-sec-pill .pill { white-space: normal; text-align: left; }
+.dg-sec-chev { color: var(--ink-3); display: flex; }
+.dg-sec-body { border-top: 1px solid var(--line); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+
+/* Los tres tiempos de cada sección */
+.dg-step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--sp-3); padding-top: var(--sp-1); }
+.dg-step-kicker { font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); white-space: nowrap; }
+.dg-step-text { font-family: var(--font-read); color: var(--ink-2); flex: 1 1 18rem; min-width: 0; }
+.dg-step-text strong { color: var(--ink); font-weight: 600; }
+.dg-basis { color: var(--ink-2); }
+.dg-basis strong { color: var(--ink); }
+.dg-basis sub { font-size: 0.75em; }
+.dg-reading { max-width: none; }
+.dg-missing { margin: 0; }
+
+/* Gráficos: dos lado a lado si caben */
+.dg-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); align-items: start; }
+.dg-charts.single { grid-template-columns: minmax(0, 1fr); }
+.dg-charts > * { min-width: 0; }
+.dg-seasons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); align-items: start; }
+.dg-season { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.dg-season.wide, .dg-season:only-child { grid-column: 1 / -1; }
+.dg-season .verdict { border-top: 1px solid var(--line); }
+
+.dg-skel {
+  border-radius: var(--radius); min-width: 0;
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface-3) 50%, var(--surface-2) 100%); background-size: 200% 100%;
+  animation: dg-skel 1.4s linear infinite;
+}
+@keyframes dg-skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* Cifras: en el resumen caben cuatro por fila; dentro de las secciones van algo más pequeñas */
+.dg .stats { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: var(--sp-3) var(--sp-4); }
+.dg-sec-body .stat-value { font-size: 1.125rem; }
+
+/* Veredictos */
+.dg-verdicts { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.dg-verdicts > .verdict:last-child { border-bottom: 1px solid var(--line); }
+.dg .verdict .pill { white-space: normal; text-align: left; justify-self: end; align-self: start; }
+.dg .verdict-meta { line-height: 1.5; color: var(--ink-2); }
+/* «Cómo leerlo» plegado es una línea discreta; abierto, recupera el bloque didáctico */
+.dg .verdict .explain:not([open]) { background: none; border-left: 0; padding: 2px 0 0; }
+.dg .verdict .explain:not([open]) > summary { display: inline-flex; font-size: var(--fs-1); font-weight: 500; color: var(--ink-2); border-radius: var(--radius); }
+.dg .verdict .explain:not([open]) > summary:hover { color: var(--accent); }
+.dg .verdict .explain[open] { margin-top: var(--sp-1); }
+.dg .explain .table-wrap, .dg .explain .row { font-family: var(--font-ui); }
+.dg .explain > .prose { max-width: none; }
+.dg .explain > .prose > p, .dg .explain > .prose > ul, .dg .explain > .prose > div > p { max-width: 68ch; }
+
+/* ADF y KPSS: hipótesis opuestas, bien a la vista */
+.dg-scale { display: flex; flex-direction: column; gap: var(--sp-1); }
+.dg-duel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: stretch; }
+.dg-h0 { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; background: var(--surface-1); }
+.dg-h0-name { font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
+.dg-h0-start { display: flex; flex-direction: column; gap: 2px; background: var(--surface-2); border-left: 2px solid var(--accent); padding: var(--sp-2) var(--sp-3); }
+.dg-h0-label { font-size: var(--fs-0); color: var(--ink-3); }
+.dg-h0-text { font-family: var(--font-read); font-size: var(--fs-2); color: var(--ink); line-height: 1.35; }
+.dg-h0-if { font-size: var(--fs-1); color: var(--ink-2); display: flex; gap: 4px; align-items: baseline; }
+.dg-h0-if svg { position: relative; top: 1px; }
+.dg-h0 .verdict { grid-template-columns: minmax(0, 1fr); padding: var(--sp-2) 0 0; border-top: 1px solid var(--line); border-bottom: 0; }
+.dg-h0 .verdict .pill { justify-self: start; }
+
+.dg-cross-wrap { overflow-x: auto; }
+.dg-cross { width: 100%; border-collapse: separate; border-spacing: 4px; table-layout: fixed; font-size: var(--fs-1); margin: -4px; }
+.dg-cross th { text-align: left; vertical-align: bottom; padding: 4px 6px; font-weight: 400; color: var(--ink-2); }
+.dg-cross tbody th { vertical-align: middle; }
+.dg-cross thead td.dg-cross-corner, .dg-cross tbody th { width: 27%; }
+.dg-cross th b { display: block; font-weight: 600; color: var(--ink); }
+.dg-cross th small { display: block; font-size: var(--fs-0); color: var(--ink-3); line-height: 1.3; }
+.dg-cross tbody td { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp-2) var(--sp-3); vertical-align: top; background: var(--surface-1); color: var(--ink-3); line-height: 1.35; }
+.dg-cross tbody td strong { display: block; font-weight: 600; color: var(--ink-2); }
+.dg-cross tbody td.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); color: var(--ink); }
+.dg-cross tbody td.on strong { color: var(--ink); }
+.dg-cross-here { display: inline-block; margin-bottom: 4px; font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; background: var(--mark); color: var(--mark-ink); padding: 1px 6px; border-radius: 2px; }
+
+/* Qué implica para el modelo */
+.dg-implies { border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: var(--sp-3) var(--sp-4); background: var(--surface-1); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.dg-implies-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.dg-implies-block { font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.dg-implies-block strong { color: var(--ink); font-weight: 500; }
+.dg-implies-step { font-size: var(--fs-2); }
+.dg-implies-step mark { font-weight: 600; }
+.dg-implies-why { font-size: var(--fs-1); color: var(--ink-2); max-width: 68ch; }
+
+/* La propuesta del consejero */
+.dg-decisions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.dg-decisions li { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 2px var(--sp-3); padding: 9px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.dg-dec-block { font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); grid-row: span 2; }
+.dg-dec-choice { font-weight: 600; }
+.dg-dec-why { font-family: var(--font-read); font-size: var(--fs-1); color: var(--ink-2); line-height: 1.5; max-width: 68ch; }
+
+/* ── Columna estrecha ──────────────────────────────────────────── */
+
+@container dg (max-width: 600px) {
+  .dg-charts, .dg-seasons, .dg-duel { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container dg (max-width: 520px) {
+  .dg-finding-row { grid-template-columns: minmax(0, 1fr) 16px; }
+  .dg-finding-label { grid-column: 1 / -1; }
+  .dg-sec-head { grid-template-columns: auto minmax(0, 1fr) auto; padding: var(--sp-3); }
+  .dg-sec-pill { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; }
+  .dg-sec-chev { grid-column: 3; grid-row: 1; }
+  .dg-sec-body { padding: var(--sp-3); }
+  .dg .verdict { grid-template-columns: minmax(0, 1fr); }
+  .dg .verdict .pill { justify-self: start; }
+  .dg-decisions li { grid-template-columns: minmax(0, 1fr); }
+  .dg-dec-block { grid-row: auto; }
+  .dg-cross { font-size: var(--fs-0); border-spacing: 3px; }
+  .dg-cross tbody td { padding: 6px; }
+  .dg-cross thead td.dg-cross-corner, .dg-cross tbody th { width: 24%; }
+  .dg-cross th { padding: 2px; }
+  .dg-implies { padding: var(--sp-3); }
+}

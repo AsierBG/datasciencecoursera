@@ -115,15 +115,15 @@ export function PresetBody({ id }) {
   return html`<div class="apr-preset">
     <div class="apr-preset-main">
       <${Facet} label="Qué es" text=${p.whatItIs} large />
-      <div class="apr-pair">
-        <${Facet} label="Cuándo usarlo" tone="good" icon="check" text=${p.whenToUse} />
-        <${Facet} label="Cuándo no" tone="bad" icon="x" text=${p.whenNot} />
-      </div>
     </div>
     <div class="apr-preset-side">
       <${Formula} tex=${p.formula} />
       <${Facet} label="Un ejemplo en energía" tone="example" text=${p.energyExample} />
     </div>
+    ${p.whenToUse || p.whenNot ? html`<div class="apr-pair">
+      <${Facet} label="Cuándo usarlo" tone="good" icon="check" text=${p.whenToUse} />
+      <${Facet} label="Cuándo no" tone="bad" icon="x" text=${p.whenNot} />
+    </div>` : null}
     <${Ask} about=${p.name} />
   </div>`;
 }
@@ -194,6 +194,22 @@ export function TestBody({ id }) {
   </div>`;
 }
 
+// ── Dependencia: notas ───────────────────────────────────────────────────────
+
+/**
+ * Una nota de la dependencia como { title, text }. El contenido las guarda como texto en
+ * `notes` y su título en `noteTitles`; se admite también la forma { title, text }.
+ */
+export function depNote(id) {
+  const n = DEPENDENCE.notes ? DEPENDENCE.notes[id] : null;
+  if (!n) return null;
+  const title = (DEPENDENCE.noteTitles && DEPENDENCE.noteTitles[id]) || '';
+  if (typeof n === 'string') return { title, text: n };
+  return { title: n.title || title, text: n.text || '' };
+}
+
+export const depNoteIds = () => Object.keys(DEPENDENCE.notes || {}).filter((id) => depNote(id));
+
 // ── Trayectorias, entregables y límites ──────────────────────────────────────
 
 export function TrajBody({ id }) {
@@ -256,6 +272,30 @@ export function GlossaryBody({ id, ctx, withShort }) {
 
 // ── Ficha genérica por clave (resultados del buscador) ───────────────────────
 
+/** Nombre visible de un elemento a partir de su clave (para dar contexto al asistente). */
+export function titleOfKey(k) {
+  const [prefix, a, b] = String(k).split(':');
+  switch (prefix) {
+    case 'glo': return GLOSSARY[a]?.term;
+    case 'blk': return BLOCKS[a]?.title;
+    case 'opt': return BLOCKS[a]?.options?.[b]?.label;
+    case 'cmp': return BLOCKS.seasonality?.components?.[a]?.label;
+    case 'pre': return PRESETS[a]?.name;
+    case 'par': return PARAMS[a]?.name;
+    case 'iid': return IID_DISTS[a]?.name;
+    case 'tst': return TESTS[a]?.name;
+    case 'dep': return a === 'nota' ? depNote(b)?.title : (a === 'modo' ? DEPENDENCE.modes?.[b]?.label : DEPENDENCE.methods?.[b]?.label);
+    case 'trj': return TRAJ[a]?.name;
+    case 'ent': return DELIVERABLES[a]?.name;
+    case 'py': return PY_PARTS.find((p) => p.id === a)?.title;
+    case 'pys': return PYTHON_GUIDE.sections?.[a]?.title;
+    case 'lim': return LIMITATIONS[a]?.title;
+    case 'faq': return FAQ[Number(a)]?.q;
+    case 'tour': return TOUR[Number(a)]?.title;
+    default: return null;
+  }
+}
+
 /** Pinta la ficha completa de cualquier elemento de la biblioteca a partir de su clave. */
 export function Ficha({ k, ctx, level = 5 }) {
   const [prefix, a, b] = String(k).split(':');
@@ -283,7 +323,7 @@ export function Ficha({ k, ctx, level = 5 }) {
       ${TESTS[a].question ? html`<p class="apr-q">${TESTS[a].question}</p>` : null}
       <${NullLine} test=${TESTS[a]} /><${TestBody} id=${a} /></div>` : null;
     case 'dep': {
-      if (a === 'nota') return DEPENDENCE.notes?.[b] ? html`<${RichText} text=${DEPENDENCE.notes[b].text} large />` : null;
+      if (a === 'nota') return depNote(b) ? html`<${RichText} text=${depNote(b).text} large />` : null;
       const option = a === 'modo' ? DEPENDENCE.modes?.[b] : DEPENDENCE.methods?.[b];
       return html`<div class="apr-options single"><${OptionCard} option=${option} level=${level} /></div>`;
     }

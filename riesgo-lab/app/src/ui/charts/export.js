@@ -39,6 +39,8 @@ export async function chartToDataUrl(Component, props = {}, { width = 900, heigh
       try {
         render(html`<${ChartEnv.Provider} value=${env}><${Component} ...${props} /><//>`, host);
       } catch (err) { reject(err); }
+      // Un componente que no pinta sobre EChart (p. ej. Sparkline) nunca avisará: mejor fallar pronto.
+      setTimeout(() => { if (!host.querySelector('.chart-plot')) reject(new Error('chartToDataUrl: este componente no se puede exportar a imagen')); }, 250);
     });
   } finally {
     clearTimeout(timer);

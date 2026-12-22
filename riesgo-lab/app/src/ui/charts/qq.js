@@ -104,7 +104,7 @@ export function QQPlot(props) {
         graphic: unitGraphic(pal, `cuantil de la muestra${vf.unitLabel ? ` (${vf.unitLabel})` : ''}`),
         series: [overlay, {
           type: 'scatter', id: 'puntos', name: 'Muestra', xAxisIndex: 0, yAxisIndex: 0, data, dimensions: ['x', 'y'], encode: { x: 0, y: 1 },
-          symbol: 'circle', symbolSize: compact ? 4 : 5, silent: true, z: 3, large: false,
+          symbol: 'circle', symbolSize: m <= 60 ? 8 : m <= 400 ? 6 : compact ? 4 : 5, silent: true, z: 3, large: false,
           itemStyle: { color: alpha(color, pal.dark ? 0.8 : 0.7) }, emphasis: { disabled: true },
         }],
       };

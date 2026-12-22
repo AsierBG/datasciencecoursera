@@ -4,7 +4,7 @@
 
 import { html, useMemo, useState } from '../../../../../vendor/htm-preact.js';
 import { specName } from '../../../../engine/advisor.js';
-import { FREQS, periodsPerYear, stepsLabel } from '../../../../engine/core/time.js';
+import { FREQS, periodsPerYear } from '../../../../engine/core/time.js';
 import { setUi } from '../../../store.js';
 import {
   Button, Card, Explain, Notice, Pill, RichText, Segmented, Spinner, Stat, Stats, Verdict,
@@ -44,10 +44,11 @@ function Conclusion({ overall }) {
   </div>`;
 }
 
-function seasonWindows(freq, components, n) {
-  const day = { QH: 96, H: 24, D: 1, B: 1 }[freq];
+/** Tramos que se pueden dibujar de una serie larga: [{ value: nº de pasos, label }], el último es todo. */
+function windowOptions(freq, n) {
+  const day = { QH: 96, H: 24 }[freq];
   const opts = [];
-  if (freq === 'QH' || freq === 'H') {
+  if (day) {
     opts.push({ value: 14 * day, label: 'Dos semanas' }, { value: 56 * day, label: 'Ocho semanas' });
   } else if (freq === 'D' || freq === 'B') {
     const week = freq === 'B' ? 5 : 7;
@@ -56,9 +57,58 @@ function seasonWindows(freq, components, n) {
   }
   const list = opts.filter((o) => o.value < n);
   list.push({ value: n, label: 'Todo el histórico' });
-  let def = list[0].value;
-  if ((freq === 'D' || freq === 'B') && !components.includes('dow') && list.length > 2) def = list[1].value;
-  return { options: list, def };
+  return list;
+}
+
+function seasonWindows(freq, components, n) {
+  const options = windowOptions(freq, n);
+  let def = options[0].value;
+  if ((freq === 'D' || freq === 'B') && !components.includes('dow') && options.length > 2) def = options[1].value;
+  return { options, def };
+}
+
+/** Volatilidad condicional frente al tamaño real de cada movimiento. */
+function VolChart({ variable, summary, view, freq, volName }) {
+  const spec = summary.spec || {};
+  const log = spec.transform === 'log';
+  const ppy = periodsPerYear(freq);
+  // En logaritmos la volatilidad es relativa y se anualiza, como es costumbre. Sin logaritmos va
+  // en las unidades de la variable y anualizarla no dice nada: se deja por paso.
+  const k = log ? Math.sqrt(ppy) : 1;
+  const n = view.sigma.length;
+  const full = useMemo(() => ({
+    abs: Float64Array.from(view.eps, (v) => Math.abs(v) * k),
+    sig: Float64Array.from(view.sigma, (v) => v * k),
+  }), [view, k]);
+  const options = useMemo(() => windowOptions(freq, n), [freq, n]);
+  // Con datos horarios, el histórico entero es una mancha: se empieza por un tramo legible.
+  const def = (freq === 'H' || freq === 'QH') && options.length > 1 ? options[Math.min(1, options.length - 2)].value : n;
+  const [win, setWin] = useState(def);
+  const span = options.some((o) => o.value === win) ? win : def;
+  const series = useMemo(() => {
+    const from = Math.max(0, n - span);
+    const t = view.t.subarray(from, n);
+    return [
+      { name: 'Tamaño real de cada movimiento', t, y: full.abs.subarray(from, n) },
+      { name: 'Volatilidad que estima el modelo', t, y: full.sig.subarray(from, n), emphasis: true, color: 1 },
+    ];
+  }, [view, full, span, n]);
+  const d = summary.derived || {};
+  const unit = log ? '' : (variable.unit || '');
+  const stepWord = FREQS[freq] ? FREQS[freq].unit : 'paso';
+  const fmt = (x) => (Number.isFinite(x) ? (log ? pct(x, 1) : auto(x / Math.sqrt(ppy))) : '—');
+  const halfLife = Number.isFinite(d.volHalfLife) ? Math.max(1, Math.round(d.volHalfLife)) : null;
+  return html`<div class="stack" id="val-g-vol">
+    <${LineChart} title=${`Volatilidad condicional (${volName}), ${log ? 'anualizada' : `por ${stepWord}`}`} series=${series} freq=${freq} percent=${log} unit=${unit} endLabels=${false} height=${300}
+      caption=${`La línea de color es la volatilidad que el modelo cree que hay en cada momento; el gris, el tamaño real de cada movimiento (su valor absoluto${log ? ', llevado a la misma escala anual' : ''}). Un buen modelo de volatilidad sube cuando los movimientos crecen y se calma cuando se calman. Esa línea es la que divide cada movimiento para obtener los residuos de arriba.${log ? '' : ' Como el modelo no trabaja en logaritmos, la volatilidad va en las unidades de la variable y sin anualizar.'}`} />
+    ${options.length > 1 ? html`<${Segmented} label="Tramo que se dibuja" value=${span} onChange=${setWin} options=${options} />` : null}
+    <${Stats} ruled>
+      <${Stat} label="Volatilidad ahora" value=${fmt(d.annualVolNow)} unit=${unit} sub="con la que arranca la simulación" term=${log ? 'volatilidad_anualizada' : 'volatilidad'} />
+      ${Number.isFinite(d.annualVol) ? html`<${Stat} label="De largo plazo" value=${fmt(d.annualVol)} unit=${unit} sub="hacia la que tiende" term="volatilidad_largo_plazo" />` : null}
+      ${Number.isFinite(d.persistence) ? html`<${Stat} label="Persistencia" value=${num(d.persistence, 3)} sub=${d.persistence >= 0.999 ? 'los shocks de volatilidad no se apagan' : 'cuánto de una racha pasa al paso siguiente'} term="persistencia" />` : null}
+      ${halfLife !== null ? html`<${Stat} label="Semivida de una racha" value=${int(halfLife)} unit=${FREQS[freq] ? (halfLife === 1 ? FREQS[freq].unit : FREQS[freq].units) : 'pasos'} sub="lo que tarda en apagarse a la mitad" />` : null}
+    <//>
+  </div>`;
 }
 
 function SeasonalChart({ variable, spec, view, series, freq }) {
@@ -75,7 +125,7 @@ function SeasonalChart({ variable, spec, view, series, freq }) {
     const t = series.t.subarray(from, n);
     return [
       { name: 'Datos', t, y: series.y.subarray(from, n) },
-      { name: `Patrón de calendario ajustado${log ? ' (mediana)' : ''}`, t, y: fit, emphasis: true },
+      { name: `Patrón de calendario ajustado${log ? ' (mediana)' : ''}`, t, y: fit, emphasis: true, color: 1 },
     ];
   }, [view, series, span, log, n]);
   const names = { hod: 'la hora del día', dow: 'el día de la semana', moy: 'el mes' };
@@ -90,26 +140,13 @@ function SeasonalChart({ variable, spec, view, series, freq }) {
 function Charts({ variable, summary, view, derived, reading, freq, series }) {
   const spec = summary.spec || {};
   const assumed = reading.assumed;
-  const ppy = periodsPerYear(freq);
-  const log = spec.transform === 'log';
   const zSeries = useMemo(() => [{ name: 'Residuo estandarizado', t: view.t, y: view.z }], [view]);
   const curves = useMemo(() => [{ name: assumed.curve, x: derived.curve.x, y: derived.curve.y }], [derived, assumed.curve]);
-  const volSeries = useMemo(() => {
-    if (spec.vol === 'const' || !view.sigma || !view.eps) return null;
-    const k = Math.sqrt(ppy);
-    return [
-      { name: 'Tamaño real de cada movimiento', t: view.t, y: Float64Array.from(view.eps, (v) => Math.abs(v) * k) },
-      { name: 'Volatilidad que estima el modelo', t: view.t, y: Float64Array.from(view.sigma, (v) => v * k), emphasis: true },
-    ];
-  }, [view, spec.vol, ppy]);
 
   const sh = derived.shares;
   const ref = assumed.kind === 'empirical' ? 'una normal daría' : `la ${assumed.name} espera`;
   const lagUnit = FREQS[freq] ? FREQS[freq].units : undefined;
   const byChance = Math.max(1, Math.round(0.05 * derived.lags));
-  const d = summary.derived || {};
-  const volFmt = (x) => (Number.isFinite(x) ? (log ? pct(x, 1) : auto(x)) : '—');
-  const volUnit = log ? '' : (variable.unit || '');
   const histCaption = assumed.kind === 'empirical'
     ? 'El modelo no supone ninguna curva: sortea entre estas mismas barras. La normal se dibuja solo como referencia, para ver cuánto se apartan de ella.'
     : `Las barras son los residuos; la curva, la ${assumed.name} que el modelo supone${assumed.kind === 't' ? ' (cuanto menor es ν, más gruesas son las colas)' : ''}. Mira el centro —¿más picudo que la curva?— y los extremos: barras donde la curva ya es casi cero son movimientos que el modelo cree casi imposibles.`;
@@ -124,7 +161,7 @@ function Charts({ variable, summary, view, derived, reading, freq, series }) {
     </div>
     <div class="stack" id="val-g-tiempo">
       <${LineChart} title="Residuos estandarizados a lo largo del tiempo" series=${zSeries} freq=${freq} unit="desv. típicas" bandsY=${BANDS} endLabels=${false} height=${290}
-        caption="Cada punto es la sorpresa de un paso, medida en desviaciones típicas del modelo. Si el modelo acierta, la nube tiene el mismo grosor de principio a fin y casi todo queda dentro de la franja ±2. Tramos visiblemente más anchos, o épocas con muchos puntos fuera, son rachas que el modelo no ha recogido." />
+        caption="Cada punto es la sorpresa de un paso, medida en desviaciones típicas del modelo. Si el modelo acierta, la serie oscila con la misma amplitud de principio a fin y casi todo queda dentro de la franja ±2. Tramos visiblemente más anchos, o épocas con muchos picos fuera, son rachas que el modelo no ha recogido." />
       <${Stats} ruled>
         <${Stat} label="Fuera de ±2" value=${pct(sh.out2, 1)} sub=${`${ref} ${pct(sh.exp2, 1)}`} />
         <${Stat} label="Fuera de ±3" value=${pct(sh.out3, 2)} sub=${`${ref} ${pct(sh.exp3, 2)}`} />
@@ -143,16 +180,7 @@ function Charts({ variable, summary, view, derived, reading, freq, series }) {
       <${AcfChart} title="Rachas: autocorrelación de sus cuadrados" acf=${derived.acfZ2} n=${derived.n} maxLag=${derived.lags} name="Residuos al cuadrado" lagUnit=${lagUnit} height=${240}
         caption="El cuadrado mide el tamaño del residuo, sin su signo. Barras fuera de la banda en los primeros retardos: a un movimiento grande le siguen otros grandes, y el modelo no lo ha recogido." />
     </div>
-    ${volSeries ? html`<div class="stack" id="val-g-vol">
-      <${LineChart} title=${`Volatilidad condicional (${reading.volName}), anualizada`} series=${volSeries} freq=${freq} percent=${log} unit=${volUnit} endLabels=${false} height=${300}
-        caption=${`La línea de color es la volatilidad que el modelo cree que hay en cada momento; el gris, el tamaño real de cada movimiento (su valor absoluto, llevado a la misma escala anual). Un buen modelo de volatilidad sube cuando los movimientos crecen y se calma cuando se calman. Esa línea es la que divide cada movimiento para obtener los residuos de arriba.${log ? '' : ' Al no trabajar en logaritmos, la volatilidad va en las unidades de la variable.'}`} />
-      <${Stats} ruled>
-        <${Stat} label="Volatilidad ahora" value=${volFmt(d.annualVolNow)} unit=${volUnit} sub="con la que arranca la simulación" term="volatilidad_anualizada" />
-        ${Number.isFinite(d.annualVol) ? html`<${Stat} label="De largo plazo" value=${volFmt(d.annualVol)} unit=${volUnit} sub="hacia la que tiende" term="volatilidad_largo_plazo" />` : null}
-        ${Number.isFinite(d.persistence) ? html`<${Stat} label="Persistencia" value=${num(d.persistence, 3)} sub=${d.persistence >= 0.999 ? 'los shocks de volatilidad no se apagan' : 'cuánto de una racha pasa al paso siguiente'} term="persistencia" />` : null}
-        ${Number.isFinite(d.volHalfLife) ? html`<${Stat} label="Semivida de una racha" value=${stepsLabel(Math.max(1, Math.round(d.volHalfLife)), freq)} sub="lo que tarda en apagarse a la mitad" />` : null}
-      <//>
-    </div>` : null}
+    ${spec.vol && spec.vol !== 'const' && view.sigma && view.eps ? html`<${VolChart} variable=${variable} summary=${summary} view=${view} freq=${freq} volName=${reading.volName} />` : null}
     ${spec.seasonality && view.seasonalFit && series ? html`<${SeasonalChart} variable=${variable} spec=${spec} view=${view} series=${series} freq=${freq} />` : null}
   `;
 }

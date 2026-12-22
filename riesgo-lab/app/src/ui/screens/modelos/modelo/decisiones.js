@@ -147,12 +147,12 @@ function SeasonControls({ season, info, onChange }) {
 function SeasonDocs({ info }) {
   const C = BLOCKS.seasonality.components;
   const keys = [...COMPONENTS.filter((k) => info[k].ok), 'trend'];
-  return html`${keys.map((k) => html`<div class="mdl-opt-doc" key=${k}>
+  return keys.map((k) => html`<div class="mdl-opt-doc" key=${k}>
     <h4>${C[k].label}</h4>
     <${RichText} text=${C[k].whatItIs} />
     <${RichText} text=${`**Actívalo cuando…** ${C[k].chooseWhen}`} />
     <${RichText} text=${`**Evítalo cuando…** ${C[k].avoidWhen}`} />
-  </div>`)}`;
+  </div>`);
 }
 
 // ── Las siete decisiones ─────────────────────────────────────────────────────
@@ -236,6 +236,7 @@ export function Decisiones({ variable, rec, diagnostics, facts, freq, history, h
     try {
       ensureModel();
       const before = variableById(variable.id).model;
+      if (!next && !before.seasonality) return;
       const out = [];
       let value = next;
       if (value && !(value.components || []).length && !value.trend) {
@@ -253,10 +254,9 @@ export function Decisiones({ variable, rec, diagnostics, facts, freq, history, h
   };
 
   const pickSeason = (value) => {
-    const cur = variableById(variable.id)?.model;
-    const isOn = !!(cur && cur.family === 'dynamic' ? cur.seasonality : shown.seasonality);
-    if ((value === 'on') === isOn && cur) return;
     if (value === 'off') { setSeason(null); return; }
+    if (model && model.seasonality) return;
+    if (!model && shown.seasonality) { try { ensureModel(); } catch (e) { toast(e.message, 'critical'); } return; }
     // Al activarla: los perfiles que propone el consejero; si no propone, los relevantes; si no hay, el más fuerte.
     let comps = (rec?.primary?.spec?.seasonality?.components || []).filter((k) => usable.includes(k));
     if (!comps.length) comps = usable.filter((k) => info[k].significant);

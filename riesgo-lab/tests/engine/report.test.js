@@ -277,6 +277,8 @@ test('enfoque: las ecuaciones de la familia y solo las volatilidades usadas', ()
   assert.ok(spot.includes('\\sigma_t = \\sigma'));
   assert.ok(spot.includes('\\operatorname{Poisson}(\\lambda_J)'));
   assert.ok(!spot.includes('\\omega'));
+  // La restricción de los saltos se enuncia completa: volatilidad constante e innovaciones normales.
+  assert.match(textOf(sectionOf(build(spotProject()).model, 'enfoque').blocks), /solo combina los saltos con volatilidad constante e innovaciones ordinarias normales/);
 });
 
 test('variables: diagnóstico, decisiones, modelo calibrado, validación y senda central', () => {
@@ -337,6 +339,18 @@ test('decisión cambiada por el usuario: propuesta del consejero, lo elegido y l
   assert.ok(text.some((t) => /el usuario adoptó la propuesta completa del consejero/.test(t)));
   assert.match(html, /<li>ARCH-LM \(H0: sin efectos ARCH\), p-valor: &lt; 0,001<\/li>/);
 
+  // El backtest con ventanas solapadas da las pruebas independientes equivalentes.
+  assert.match(build(futuresProject()).md, /Pruebas independientes equivalentes \(las ventanas se solapan\):\*\* 39 de 40/);
+
+  // Sustitución automática: la propuesta no calibró y la aplicación adoptó otra.
+  const fb = futuresProject();
+  Object.assign(fb.project.variables[1].model, { vol: 'const', dist: 'normal' });
+  fb.project.variables[1].advice.fallback = { from: 'GARCH(1,1) con colas t de Student', to: 'Browniano geométrico (GBM)', reason: 'La persistencia ha quedado en su cota superior.' };
+  const fbMd = build(fb).md;
+  assert.match(fbMd, /La propuesta inicial \(«GARCH\(1,1\) con colas t de Student»\) no se pudo calibrar con garantías: «La persistencia ha quedado en su cota superior»\. En su lugar se adoptó «Browniano geométrico \(GBM\)»/);
+  assert.equal((fbMd.match(/El cambio procede de la sustitución de la propuesta inicial/g) || []).length, 2);
+  assert.match(fbMd, /El consejero proponía «t de Student»; se ha optado por «Normal»\./);
+
   // Sin nota, se dice que no hay justificación.
   const input = futuresProject();
   input.project.variables[0].notes = {};
@@ -360,9 +374,16 @@ test('spot con estacionalidad y saltos: ecuaciones, parámetros de saltos y perf
   assert.match(md, /Perfil horario \(todos los días, 24 franjas\)/);
   assert.match(md, /> \*\*Aviso\.\*\* Mensaje de la estimación: σ\\_J ha quedado en su cota inferior/);
   assert.match(md, /Queda autocorrelación en los residuos/);
-  assert.match(md, /\| ARCH-LM de Engle\. H0: sin efectos ARCH \| — \| — \| No se ha podido calcular\. \|/);
+  assert.match(md, /\| ARCH-LM de Engle sobre las innovaciones de un AR\(1\)\. H0: sin efectos ARCH \| — \| — \| No se ha podido calcular\. \|/);
   assert.match(md, /m_k = s\(\\tau_k\) \+ \\theta/);
   assert.match(md, /Solo Spot España \(SPOT\) recibe un shock aleatorio/);
+  // El diagnóstico se lee sobre la serie sin el patrón estacional y en la escala del modelo.
+  assert.match(md, /patrón de calendario significativo \(hora del día y día de la semana\)[^\n]*se han calculado sobre la serie una vez descontado/);
+  assert.match(md, /\| Razón de varianzas de Lo-MacKinlay \(q = 2\) sobre la serie en niveles\. H0: paseo aleatorio \| 0,42 \| \\< 0,001 \| Se rechaza/);
+  assert.match(md, /\| Ljung-Box sobre las innovaciones de un AR\(1\) al cuadrado hasta el retardo 10\./);
+  assert.match(md, /ARCH-LM de Engle sobre las innovaciones de un AR\(1\)\. H0/);
+  assert.match(md, /\| Variaciones extremas detectadas \(a más de 3,5 desviaciones\) \| 41 \| \\< 0,001 \| Bajo normalidad se esperarían 4,4\. Frecuencia: 37,4 al año\. Explican el 31 % de la variación total\. Se comportan como saltos/);
+  assert.match(md, /Lectura conjunta de ADF y KPSS \|   \|   \| Ambos contrastes apuntan a una serie estacionaria/);
 });
 
 test('variables sin histórico: distribución, determinista y modelo manual como juicio experto', () => {

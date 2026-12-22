@@ -55,9 +55,10 @@ export function BarChart(props) {
       const { pal, compact, width, chart } = ctx;
       const main = seriesColor(pal, color), c2 = seriesColor(pal, color + 1);
       const colorOf = (i) => (hl.size && !hl.has(i) ? pal.muted : main);
+      // Rótulos con mesura: todas si son pocas; si no, solo las destacadas o los dos extremos.
       const showAll = labels === true || (labels === 'auto' && n <= 8 && !hasErr && !cmp);
-      const showExtremes = labels === 'auto' && !showAll && !hasErr && !cmp;
-      const labelled = (i) => showAll || (showExtremes && (i === iMax || (i === iMin && iMin !== iMax)));
+      const showSome = labels === 'auto' && !showAll && !hasErr && !cmp;
+      const labelled = (i) => showAll || (showSome && (hl.size ? hl.has(i) : (i === iMax || (i === iMin && iMin !== iMax))));
       const lblFont = numFont(pal, 11, 500);
       let lblW = 0;
       for (let i = 0; i < n; i++) if (labelled(i)) lblW = Math.max(lblW, textWidth(vf.short(v[i]), lblFont));
@@ -84,6 +85,8 @@ export function BarChart(props) {
         axisLabel: { formatter: axisTickFormatter(chart, horizontal ? 'xAxis' : 'yAxis', 0, { percent }) },
         axisPointer: { show: false },
       };
+      // en horizontal, la unidad acompaña a su eje (abajo), no a la esquina superior
+      if (horizontal && vf.unitLabel) Object.assign(valAxis, { name: vf.unitLabel, nameLocation: 'middle', nameGap: 24, nameTextStyle: { color: pal.text2, fontFamily: pal.fontUi, fontSize: 11 } });
       const series = [{
         type: 'bar', id: 'barras', name, data, barMaxWidth: 24, barMinHeight: 0, barCategoryGap: n > 16 ? '28%' : '36%', z: 2, cursor: 'default',
         label: { color: pal.text, fontFamily: pal.fontNum, fontSize: 11, fontWeight: 500, distance: 4, formatter: (p) => vf.short(p.value) },
@@ -136,14 +139,17 @@ export function BarChart(props) {
         if (cmp) rows.push({ name: cmp.name, value: vf.tip(Number(cmp.values[i])), color: c2, key: 'dot' });
         return tipEl({ title: xLabel ? `${xLabel}: ${cats[i]}` : cats[i], rows });
       };
-      const grid = { left: 4, right: 14 + (horizontal ? Math.ceil(lblW) + (lblW ? 6 : 0) : 0), top: vf.unitLabel || !horizontal ? 24 : 8, bottom: !horizontal && xLabel ? 22 : 4, containLabel: true };
+      const grid = {
+        left: 4, right: 14 + (horizontal ? Math.ceil(lblW) + (lblW ? 6 : 0) : 0), top: horizontal ? 6 : 24,
+        bottom: (!horizontal && xLabel) || (horizontal && vf.unitLabel) ? 22 : 4, containLabel: true,
+      };
       if (!horizontal && lblW) grid.top = Math.max(grid.top, 28);
       return {
         grid,
         xAxis: horizontal ? { ...valAxis, splitLine: { show: true } } : catAxis,
         yAxis: horizontal ? { ...catAxis, splitLine: { show: false } } : valAxis,
         tooltip: { trigger: 'axis', formatter: tooltipFormatter },
-        graphic: unitGraphic(pal, vf.unitLabel),
+        graphic: horizontal ? [] : unitGraphic(pal, vf.unitLabel),
         series,
       };
     };

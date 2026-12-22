@@ -170,8 +170,17 @@ function watchTheme() {
     else if (mq.addListener) mq.addListener(onChange);
   }
   // El lienzo mide el texto con la fuente disponible en ese momento: cuando llegan las
-  // fuentes web hay que volver a pintar.
+  // fuentes web hay que volver a pintar (solo si son las de los gráficos).
   loadChartFonts().then((loaded) => { if (loaded) bumpSoon(true); });
+  const fonts = document.fonts;
+  if (fonts && fonts.addEventListener) {
+    const family = (s) => String(s || '').split(',')[0].trim().replace(/^["']|["']$/g, '').toLowerCase();
+    fonts.addEventListener('loadingdone', (e) => {
+      const pal = chartPalette();
+      const mine = [family(pal.fontUi), family(pal.fontNum)];
+      if (e && e.fontfaces && e.fontfaces.some((f) => mine.includes(family(f.family)))) bumpSoon(true);
+    });
+  }
 }
 
 let fontsPromise = null;
@@ -1002,7 +1011,9 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
   const w = size ? size.w : 0;
   const h = size ? size.h : 0;
   const compact = w > 0 && w < COMPACT_W;
-  const layoutKey = responsive === 'width' ? w : (compact ? 1 : 0);
+  // La opción se reconstruye cuando cambia el ancho: al píxel si el gráfico lo pide
+  // (responsive="width"), o por tramos de 48 px para no rehacerla en cada paso de un redimensionado.
+  const layoutKey = responsive === 'width' ? w : `${compact ? 'c' : 'w'}${Math.round(w / 48)}`;
 
   useEffect(() => {
     const node = elRef.current;
@@ -1045,7 +1056,7 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
       if (env && env.onError) env.onError(err);
       return undefined;
     }
-    if (!option) return undefined;
+    if (!option) { if (env && env.onEmpty) env.onEmpty(); return undefined; }
     if (env) {
       prepareStatic(option, head);
       let done = false;
@@ -1147,6 +1158,7 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
  * El tema (ejes, rejilla, tipografía, tooltip, paleta categórica) ya viene aplicado.
  * `height` admite un número o una función del ancho disponible.
  * `refreshKey`: al cambiar, repinta sin reconstruir la opción (para capas que leen un valor vivo).
+ * Memoiza `option` (useMemo): cada identidad nueva reconstruye el gráfico entero.
  */
 export function EChart(props) {
   const {

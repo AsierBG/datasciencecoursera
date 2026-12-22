@@ -18,7 +18,7 @@ import { TESTS } from '../../../../content/index.js';
 import { normal, stdT } from '../../../../engine/core/dist.js';
 import { acf } from '../../../../engine/core/stats.js';
 import { seasonalComponentsFor } from '../../../../engine/core/time.js';
-import { int, num, pct, pval, signed } from '../../../fmt.js';
+import { int, num, pct, signed } from '../../../fmt.js';
 
 export const ALPHA = 0.05;
 const CHI2_1_95 = 3.841458820694124;
@@ -33,12 +33,18 @@ export function testState(t) {
   return t.pValue < ALPHA ? 'reject' : 'ok';
 }
 
+/** "p = 0,032" o "p < 0,001". */
+export function pText(p) {
+  if (!fin(p)) return 'p sin calcular';
+  return p < 0.001 ? 'p < 0,001' : `p = ${num(p, 3)}`;
+}
+
 /** "Q = 8,31 · p = 0,599" */
 function statLine(label, t, statName = 'estadístico') {
   if (!t || !fin(t.pValue)) return `${label}: no se ha podido calcular`;
   const bits = [label];
   if (fin(t.stat)) bits.push(`${statName} = ${num(t.stat, 2)}`);
-  bits.push(`p = ${pval(t.pValue)}`);
+  bits.push(pText(t.pValue));
   return bits.join(' · ');
 }
 
@@ -306,8 +312,8 @@ function readShape(rd, derived, assumed) {
 
   // t de Student: no se exige normalidad; se juzga contra la t ajustada.
   const jbNote = sj === 'reject'
-    ? `Jarque–Bera rechaza la normal (p = ${pval(jb.pValue)}): con colas t es lo esperado, no un defecto.`
-    : sj === 'ok' ? `Jarque–Bera ni siquiera rechaza la normal (p = ${pval(jb.pValue)}): puede que la t no haga falta.` : '';
+    ? `Jarque–Bera rechaza la normal (${pText(jb.pValue)}): con colas t es lo esperado, no un defecto.`
+    : sj === 'ok' ? `Jarque–Bera ni siquiera rechaza la normal (${pText(jb.pValue)}): puede que la t no haga falta.` : '';
   if (moments) meta.push(moments);
   if (tl) meta.push(tl);
   if (assumed.broken || !tails) {
@@ -337,7 +343,13 @@ function memoryAdvice(spec, freq) {
     return '**Estacionalidad.** La memoria que queda tras una reversión a la media suele ser un patrón de calendario (hora, día de la semana, mes). Actívala y vuelve a mirar.';
   }
   if (spec.seasonality) {
-    return `**Estacionalidad.** Revisa sus componentes: puede faltar la hora, el día de la semana o el mes. Si ya están todos, la memoria restante es de un tipo que estos modelos no recogen. ${tail}`;
+    const names = { hod: 'la hora del día', dow: 'el día de la semana', moy: 'el mes' };
+    const used = spec.seasonality.components || [];
+    const missing = seasonalComponentsFor(freq).filter((c) => !used.includes(c)).map((c) => names[c]);
+    if (missing.length) {
+      return `**Estacionalidad.** El patrón de calendario no incluye ${joinList(missing)}: prueba a añadirlo. Si la memoria sigue ahí, es de un tipo que estos modelos no recogen (por ejemplo, la inercia de una hora a la siguiente). ${tail}`;
+    }
+    return `**Media y estacionalidad.** El patrón de calendario ya usa todos sus componentes: la memoria que queda es de un tipo que estos modelos no recogen (por ejemplo, la inercia de un paso al siguiente). ${tail}`;
   }
   return `**Media.** La memoria que queda es de un tipo que la reversión a la media no recoge. ${tail}`;
 }
@@ -384,10 +396,21 @@ export function readResiduals({ summary, derived, freq }) {
   const clusters = readClusters(rd, derived);
   const shape = readShape(rd, derived, assumed);
 
+  // Con rachas de volatilidad sin recoger, Ljung–Box sobre los residuos rechaza de más: la
+  // volatilidad va primero y la memoria se vuelve a mirar después.
+  const volFirst = clusters.level === 'warn' && memory.level === 'warn';
+  if (volFirst) {
+    memory.answer += ' Ojo: mientras queden rachas de volatilidad, este contraste rechaza de más.';
+  }
   const issues = [];
   const advice = [];
-  if (memory.level === 'warn') { issues.push('memoria en los residuos'); advice.push(memoryAdvice(spec, freq || summary?.freq)); }
   if (clusters.level === 'warn') { issues.push('rachas de volatilidad'); advice.push(clusterAdvice(spec, summary?.nObs)); }
+  if (memory.level === 'warn') {
+    issues.push('memoria en los residuos');
+    advice.push(volFirst
+      ? '**Media.** No la toques todavía: con rachas de volatilidad sin recoger, Ljung–Box rechaza de más y esta memoria puede desaparecer sola. Arregla primero la volatilidad y vuelve a mirar.'
+      : memoryAdvice(spec, freq || summary?.freq));
+  }
   if (shape.level === 'warn') {
     issues.push(shape.issue === 'thin' ? 'colas más ligeras que las supuestas' : shape.issue === 'skew' ? 'una asimetría que la distribución supuesta no tiene' : 'colas más gruesas que las supuestas');
     advice.push(shapeAdvice(spec, shape, clusters.level === 'warn'));
@@ -498,6 +521,84 @@ export function biasReading(origins) {
   return { n, mean, se, t, above, aboveShare: above / n, significant: fin(t) && Math.abs(t) > 2 };
 }
 
+const BT_TONE = { good: 'good', warn: 'warn', bad: 'critical' };
+const BT_PILL = { good: 'supera la prueba', warn: 'con reservas', bad: 'no la supera' };
+
+function readPit(bt, shape) {
+  const st = testState(bt.pitTest);
+  const meta = [];
+  if (bt.pitTest && fin(bt.pitTest.pValue)) meta.push(`Kolmogorov–Smirnov: D = ${num(bt.pitTest.stat, 3)} · ${pText(bt.pitTest.pValue)}`);
+  if (shape) meta.push(`en los extremos (bajo el 10 % o sobre el 90 %): ${pct(shape.tailShare, 0)}; se espera el 20 % · percentil medio: ${num(shape.mean * 100, 0)}; se espera 50`);
+  const forms = [];
+  if (shape && shape.width === 'u') forms.push('Hay demasiados valores en los extremos (forma de U): las distribuciones simuladas eran estrechas.');
+  if (shape && shape.width === 'hump') forms.push('Hay demasiados valores en el centro (forma de campana): las distribuciones simuladas eran anchas.');
+  if (shape && shape.tilt === 'high') forms.push('El valor real cae sobre todo en la parte alta de lo simulado: la senda central quedó baja.');
+  if (shape && shape.tilt === 'low') forms.push('El valor real cae sobre todo en la parte baja de lo simulado: la senda central quedó alta.');
+  if (st === 'na') return { level: 'na', tone: 'neutral', pill: 'sin calcular', answer: 'No se ha podido calcular el contraste de uniformidad.', meta };
+  if (st === 'ok') {
+    return { level: 'good', tone: 'good', pill: 'compatible', meta,
+      answer: `Los percentiles en los que cayó el valor real son compatibles con un reparto uniforme: el contraste no rechaza.${forms.length ? ` Aun así, el histograma apunta algo. ${forms.join(' ')}` : ''}` };
+  }
+  return { level: 'warn', tone: 'warn', pill: 'no es uniforme', meta,
+    answer: `El contraste rechaza que los percentiles se repartan de forma uniforme. ${forms.length ? forms.join(' ') : 'El histograma no tiene una forma clara.'}` };
+}
+
+function readIndependence(bt) {
+  const t = bt.independence;
+  if (!t || !fin(t.pValue)) {
+    return { level: 'na', tone: 'neutral', pill: 'sin calcular', meta: [],
+      answer: 'No se ha podido calcular: hace falta que el intervalo del 90 % tenga al menos un fallo y un acierto.' };
+  }
+  const meta = [`Christoffersen (fallos del intervalo del 90 %): LR = ${num(t.stat, 2)} · ${pText(t.pValue)}`];
+  const overlap = bt.overlapping ? ' Con ventanas solapadas los fallos vecinos comparten datos: tómalo como orientativo.' : '';
+  if (t.pValue >= ALPHA) return { level: 'good', tone: 'good', pill: 'repartidos', meta, answer: `No hay evidencia de que los fallos del intervalo del 90 % lleguen agrupados.${overlap}` };
+  return { level: 'warn', tone: 'warn', pill: 'en racha', meta,
+    answer: `Los fallos del intervalo del 90 % llegan agrupados: tras un fallo es más probable otro. Suele indicar que el modelo tarda en adaptarse cuando cambia la volatilidad.${overlap}` };
+}
+
+function readBias(bt, unit) {
+  const b = biasReading(bt.origins);
+  if (!b) return { level: 'na', tone: 'neutral', pill: 'sin calcular', meta: [], answer: 'No se ha podido calcular el sesgo.' };
+  const u = unit ? ` ${unit}` : '';
+  const rel = bt.bias && fin(bt.bias.relative) ? `${pct(Math.abs(bt.bias.relative), 1)} del nivel` : null;
+  const meta = [`error medio (real − mediana simulada): ${signed(b.mean, 2)}${u}${rel ? ` · ${rel}` : ''} · el real superó a la mediana en ${b.above} de ${b.n} orígenes`];
+  const overlap = bt.overlapping ? ' Con ventanas solapadas, el margen de error real es mayor que el calculado.' : '';
+  if (!b.significant) return { level: 'good', tone: 'good', pill: 'no se aprecia', meta, above: b.mean > 0, answer: `La mediana simulada no queda sistemáticamente por encima ni por debajo de lo que ocurrió: la diferencia media cabe en el azar.${overlap}` };
+  return { level: 'warn', tone: 'warn', pill: 'hay sesgo', meta, above: b.mean > 0,
+    answer: `Lo que ocurrió quedó de media ${b.mean > 0 ? 'por encima' : 'por debajo'} de la mediana simulada, más de lo que explica el azar. Revisa la senda central del modelo: la deriva o el nivel de largo plazo.${overlap}` };
+}
+
+/**
+ * Lectura completa de un BacktestResult. El veredicto del motor mira solo la cobertura; aquí
+ * se le añaden los matices de los demás contrastes para no dar por bueno lo que no lo es.
+ * @returns {{ level, tone, pill, caveats: string[], pit, independence, bias, pitValues, shape }}
+ */
+export function readBacktest(bt, unit = '') {
+  if (!bt) return null;
+  const level = (bt.verdict && bt.verdict.level) || 'warn';
+  const pitValues = bt.pit && bt.pit.length ? bt.pit : Float64Array.from((bt.origins || []).map((o) => o.pit).filter((x) => fin(x)));
+  const shape = pitShape(pitValues);
+  const pit = readPit(bt, shape);
+  const independence = readIndependence(bt);
+  const bias = readBias(bt, unit);
+  const caveats = [];
+  if (level === 'good') {
+    for (const c of bt.coverage || []) {
+      if (testState(c.kupiec) !== 'reject') continue;
+      caveats.push(`Kupiec rechaza el intervalo del ${pct(c.nominal, 0)}: ${c.misses} ${c.misses === 1 ? 'fallo' : 'fallos'} de ${c.n}, ${c.empirical < c.nominal ? 'demasiados (banda estrecha)' : 'demasiado pocos (banda ancha)'}`);
+    }
+  }
+  if (pit.level === 'warn') caveats.push('la distribución simulada entera no cuadra con lo ocurrido (histograma PIT)');
+  if (independence.level === 'warn') caveats.push('los fallos del intervalo del 90 % llegan en racha');
+  if (bias.level === 'warn') caveats.push(`lo ocurrido quedó de media ${bias.above ? 'por encima' : 'por debajo'} de la mediana simulada`);
+  const mixed = level === 'good' && caveats.length > 0;
+  return {
+    level, caveats, pit, independence, bias, pitValues, shape,
+    tone: mixed ? 'warn' : (BT_TONE[level] || 'warn'),
+    pill: mixed ? 'la supera con matices' : (BT_PILL[level] || 'con reservas'),
+  };
+}
+
 // ── Contexto para Claude ─────────────────────────────────────────────────────
 
 /** Resumen de texto de lo que muestra la pestaña (para el cajetín de IA). */
@@ -525,12 +626,14 @@ export function validationContext({ variable, summary, reading, derived, bt, btF
   if (bt) {
     L.push(`Backtest (fuera de la muestra)${btFresh ? '' : ' — OJO: hecho con una versión anterior del modelo'}: ${bt.nOrigins} orígenes, horizonte ${bt.horizon} pasos, ${bt.nPaths} trayectorias por origen, recalibrando cada ${bt.refitEvery}${bt.overlapping ? '; ventanas solapadas' : ''}.`);
     for (const c of bt.coverage || []) {
-      L.push(`- Intervalo ${pct(c.nominal, 0)}: dentro ${pct(c.empirical, 1)}, ${c.misses} fallos de ${c.n}; Kupiec p = ${c.kupiec ? pval(c.kupiec.pValue) : 'n/d'}.`);
+      L.push(`- Intervalo ${pct(c.nominal, 0)}: dentro ${pct(c.empirical, 1)}, ${c.misses} fallos de ${c.n}; Kupiec ${c.kupiec ? pText(c.kupiec.pValue) : 'p n/d'}.`);
     }
-    if (bt.pitTest) L.push(`- PIT (Kolmogorov-Smirnov): p = ${pval(bt.pitTest.pValue)}.`);
-    if (bt.independence) L.push(`- Christoffersen (independencia de los fallos del 90 %): p = ${pval(bt.independence.pValue)}.`);
+    if (bt.pitTest) L.push(`- PIT (Kolmogorov-Smirnov): ${pText(bt.pitTest.pValue)}.`);
+    if (bt.independence) L.push(`- Christoffersen (independencia de los fallos del 90 %): ${pText(bt.independence.pValue)}.`);
     if (bt.bias) L.push(`- Sesgo: error medio (real − mediana) ${signed(bt.bias.meanError, 3)}, ${fin(bt.bias.relative) ? pct(bt.bias.relative, 2) : 'n/d'} del nivel.`);
-    if (bt.verdict) L.push(`- Veredicto de la app: ${bt.verdict.text}`);
+    if (bt.verdict) L.push(`- Veredicto de la app (solo cobertura): ${bt.verdict.text}`);
+    const rb = readBacktest(bt);
+    if (rb && rb.caveats.length) L.push(`- Matices: ${rb.caveats.join('; ')}.`);
     for (const n of bt.notes || []) L.push(`- Nota: ${n}`);
     if (fin(nSteps)) L.push(`- El usuario quiere simular ${nSteps} pasos; el backtest valida a ${bt.horizon}.`);
   } else {

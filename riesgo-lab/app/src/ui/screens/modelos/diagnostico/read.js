@@ -48,6 +48,10 @@ export function stepsText(x, freq) {
   return `${s} ${Math.abs(x - 1) < 0.05 ? f.unit : f.units}`;
 }
 
+const ONE_STEP = { QH: 'un cuarto de hora', H: 'una hora', D: 'un día', B: 'una sesión', W: 'una semana', M: 'un mes', Q: 'un trimestre', Y: 'un año' };
+/** «una hora», «un día»: un paso de la frecuencia, con su artículo. */
+export const oneStep = (freq) => ONE_STEP[freq] || 'un paso';
+
 /** Duración en días naturales, en la unidad que mejor se lee. */
 export function spanText(days) {
   if (!fin(days) || days < 0) return '—';

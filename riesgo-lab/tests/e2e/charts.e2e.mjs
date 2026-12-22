@@ -248,6 +248,8 @@ async function exportCheck(page, tag) {
       Heatmap: [C.Heatmap, { title: 'Correlaciones', labels: D.names7, matrix: D.corr7 }],
       AcfChart: [C.AcfChart, { title: 'Autocorrelación', acf: D.acfR2, n: D.rD.length, compare: { name: 'Simulado', acf: D.acfSim } }],
       BarChart: [C.BarChart, { title: 'Perfil horario', categories: Array.from({ length: 24 }, (_, h) => String(h)), values: D.hourProfile.map((p) => p.mean), unit: '€/MWh' }],
+      QQPlot: [C.QQPlot, { title: 'Cuantil-cuantil', sample: D.rD, percent: true }],
+      ScatterChart: [C.ScatterChart, { title: 'Dispersión', x: D.shocks[1], y: D.shocks[0], xLabel: 'GAS_TTF', yLabel: 'ELEC_ES', highlightTails: true, fitLine: true }],
     };
     const out = { images: {}, errors: [] };
     const corner = async (url) => {
@@ -271,6 +273,7 @@ async function exportCheck(page, tag) {
       }
     }
     try { await to(C.LineChart, { series: [] }, {}); out.errors.push('un gráfico sin datos debería rechazar'); } catch (e) { out.emptyRejects = e.message; }
+    try { await to(C.Sparkline, { y: [1, 2, 3] }, {}); out.errors.push('Sparkline debería rechazar'); } catch (e) { out.sparkRejects = e.message; }
     out.themeAfter = document.documentElement.getAttribute('data-theme');
     out.themeBefore = before.theme;
     out.leakedInstances = countInst() - n0;
@@ -290,8 +293,9 @@ async function exportCheck(page, tag) {
   if (res.themeAfter !== res.themeBefore) fail(`[${tag}] chartToDataUrl cambió el tema de la página`);
   if (res.leakedInstances !== 0 || res.leakedNodes !== 0) fail(`[${tag}] chartToDataUrl deja restos: ${res.leakedInstances} instancias, ${res.leakedNodes} nodos`);
   if (!res.emptyRejects) fail(`[${tag}] chartToDataUrl no rechaza un gráfico vacío`);
+  if (!res.sparkRejects) fail(`[${tag}] chartToDataUrl no rechaza un componente sin lienzo`);
   const times = Object.entries(res.images).map(([k, v]) => `${k} ${v.ms} ms`).join(', ');
-  ok(`[${tag}] chartToDataUrl en los dos temas para 6 componentes (${times}); vacío → «${res.emptyRejects}»`);
+  ok(`[${tag}] chartToDataUrl en los dos temas para ${Object.keys(res.images).length / 2} componentes (${times}); vacío → «${res.emptyRejects}»`);
 }
 
 // Entradas raras: nada debe lanzar; cada caso acaba en un gráfico o en «Sin datos».
@@ -382,7 +386,7 @@ async function edgeCases(page, tag) {
 
 // El tema del sistema (prefers-color-scheme) cuando la página no fija data-theme.
 async function systemThemeCheck() {
-  const context = await browser.newContext({ viewport: { width: 900, height: 700 }, deviceScaleFactor: 1, colorScheme: 'dark' });
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 }, deviceScaleFactor: 1, colorScheme: 'dark', timezoneId: 'Pacific/Auckland' });
   const page = await context.newPage();
   page.on('console', (m) => { if (m.type() === 'error') fail(`[sistema] consola: ${m.text()}`); });
   page.on('pageerror', (e) => fail(`[sistema] excepción: ${e.message}`));
@@ -401,6 +405,17 @@ async function systemThemeCheck() {
   const b = await probe();
   if (!a.dark || a.attr !== null || b.dark || a.label === b.label) fail(`[sistema] los gráficos no siguen prefers-color-scheme: ${JSON.stringify(a)} → ${JSON.stringify(b)}`);
   else ok(`[sistema] sin data-theme, los gráficos siguen el tema del sistema: ${a.surface} → ${b.surface}`);
+  // Con el navegador en otra zona horaria, las marcas del eje siguen cayendo en medianoches UTC
+  // (los tiempos son hora de pared codificada como UTC).
+  const tz = await page.evaluate(() => {
+    const plot = document.querySelector('#line .chart-plot');
+    const inst = window.echarts.getInstanceByDom(plot);
+    const ticks = inst.getModel().getComponent('xAxis', 0).axis.scale.getTicks().map((t) => t.value);
+    const inner = ticks.slice(1, -1);
+    return { offsetMin: new Date().getTimezoneOffset(), n: inner.length, bad: inner.filter((v) => v % 86400000 !== 0).length };
+  });
+  if (tz.offsetMin === 0 || !tz.n || tz.bad) fail(`[sistema] las marcas del eje temporal no caen en UTC: ${JSON.stringify(tz)}`);
+  else ok(`[sistema] navegador a UTC${tz.offsetMin < 0 ? '+' : '−'}${Math.abs(tz.offsetMin) / 60}: ${tz.n} marcas del eje, todas a medianoche UTC`);
   await context.close();
 }
 

@@ -447,3 +447,63 @@ AdviceSnapshot = { at, presetId, name, steps, warnings }     // se guarda en la 
   escritorio, plegable arriba en móvil. Tres voces tipográficas: IBM Plex Sans (operar),
   IBM Plex Serif (explicar), IBM Plex Mono (medir). El subrayador (`--mark`) marca la
   recomendación.
+
+## 10. Precisiones de implementación (lo que quedó fijado al construir)
+
+Estas notas completan o corrigen las secciones anteriores; en caso de duda manda el código,
+que está cubierto por las pruebas de `tests/`.
+
+**Generador y núcleo (§5–§6)**
+- El uniforme se acota a `[2^−54, 1 − 2^−53]` (sin el tope, el redondeo podía dar exactamente 1).
+- Las semillas numéricas se reducen módulo 2^32; las de texto se convierten con FNV-1a.
+- `Q(Φ(g))`, `Q(T_ν(x))` y `Q(U)` se evalúan por la cola más cercana para conservar precisión.
+- El cuantil empírico usa la misma aritmética que `numpy.quantile` (coincide bit a bit).
+- El número de saltos por paso sale de una tabla de Poisson construida por recurrencia.
+- Python no usa `scipy.special.stdtrit` ni `stdtr` (imprecisas para algunos ν): la t se
+  construye con `betainc` / `betaincinv`.
+- Nombres canónicos de los parámetros de las variables `iid` (los que lee el núcleo):
+  uniform `min, max` · triangular `min, mode, max` · pert `min, mode, max, lambda` ·
+  beta `alpha, beta, min, max` · gamma y weibull `shape, scale`. `canonicalIid` acepta los
+  alias de `core/dist.js` (`a, b, c, m, k, theta, lo, hi`…); `buildRecipe` los normaliza.
+- La corrección de convexidad solo se aplica con `transform: 'log'`, `drift.mode: 'curve'`
+  y `curve.anchor: 'mean'` (piloto de 4.000 trayectorias; queda anotado en `recipe.meta`).
+- `buildRecipe` es asíncrono; `buildPythonScript` devuelve `{ code, sections }`.
+- Paridad JS–Python medida: peor diferencia relativa 6e-12 (`tests/parity/`).
+
+**Modelos (§4, §7)**
+- Los saltos exigen volatilidad constante **e innovaciones normales**.
+- La estacionalidad exige `mean: 'ar1'`. Con `hod` y `dow` activos puede usarse un perfil
+  horario distinto en laborables y fines de semana (`seasonality.interactHodDow`).
+- La varianza inicial de las recursiones sigue el convenio de `arch` (retroproyección con
+  la media de los residuos al cuadrado del ajuste preliminar; se guarda en `params.sigma2Init`).
+- `aic` y `bic` están en la escala original de la variable (se resta Σ ln y en los modelos
+  logarítmicos), así que modelos con y sin logaritmos son comparables.
+- Un óptimo pegado a un límite (persistencia ≈ 1, intensidad de saltos máxima, ν en su cota)
+  devuelve `converged: false` con un mensaje; no se oculta.
+- `params.modelKey` identifica la estructura del modelo: unos parámetros guardados de otra
+  estructura se ignoran y se recalibra.
+
+**Diagnóstico y consejero (§8)**
+- Los indicadores se leen en la escala de trabajo (`diagnostics.scale`: logaritmos si la
+  serie los admite, niveles si no o si roza el cero). Cuando hay estacionalidad
+  significativa, el resto del diagnóstico se calcula sobre la serie desestacionalizada.
+- Cada componente estacional lleva `significant` (p < 0,01, fuerza ≥ 2 % y perfil
+  consistente entre las dos mitades de la muestra).
+- El consejero (`advisor.js`) propone saltos solo cuando son sucesos raros (≤ 1,5 % de los
+  pasos) en un precio spot; si no, colas gruesas y volatilidad cambiante.
+  `candidateList(rec, d)` da los modelos comparables para la tabla de candidatos.
+- Red de seguridad (`actions.applyRecommendation`): si la propuesta no calibra con
+  garantías se adopta la mejor alternativa que converge, y queda en el registro de decisiones.
+
+**Comprobaciones y validación**
+- `checks.js` compara histórico y simulación con medidas por cuantiles (peso de las colas,
+  asimetría) y en tramos de la misma longitud que una trayectoria.
+- `backtest.js` corrige su veredicto cuando las ventanas se solapan (número efectivo de pruebas).
+
+**Limitaciones conocidas del motor**
+- La media es de un solo retardo (AR(1)): en datos horarios o cuartohorarios suele quedar
+  dependencia entre horas consecutivas sin recoger; las comprobaciones lo señalan.
+- Los saltos de variables distintas son independientes entre sí.
+- No hay transformaciones intermedias entre niveles y logaritmos (p. ej. asinh) para
+  series positivas que rozan el cero.
+- Los parámetros son constantes en el tiempo; no hay cambios de régimen.

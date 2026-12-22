@@ -5,19 +5,19 @@ import { html, useEffect, useMemo, useRef, useState } from '../../../../../vendo
 import { FREQS, stepsLabel, stepsToDays } from '../../../../engine/core/time.js';
 import { runBacktest } from '../../../actions.js';
 import {
-  Button, Card, DataTable, Explain, Notice, NumberInput, Pill, Progress, RichText, Verdict,
+  Button, Card, Explain, Notice, NumberInput, Pill, Progress, RichText, Verdict,
 } from '../../../components.js';
 import { Histogram } from '../../../charts.js';
-import { int, num, pct, pval, signed } from '../../../fmt.js';
+import { int, num, pct } from '../../../fmt.js';
 import { OriginsChart } from './origenes.js';
-import { biasReading, howToRead, kupiecRange, pitShape, testState } from './lectura.js';
+import { howToRead, kupiecRange, pText, readBacktest, testState } from './lectura.js';
 
 const LEVELS = [0.5, 0.9, 0.95];
 const SEED = 4242;
 const REFIT = [
   { value: 1, label: 'En cada origen' },
-  { value: 5, label: 'Cada 5 orígenes' },
-  { value: 10, label: 'Cada 10 orígenes' },
+  { value: 5, label: 'Cada 5' },
+  { value: 10, label: 'Cada 10' },
 ];
 
 const INTRO = 'Se eligen varias fechas del pasado, los *orígenes*. En cada una el modelo se calibra solo con los datos anteriores —como si estuvieras allí, sin saber lo que vino después— y simula hacia delante el horizonte que indiques. Después se mira dónde cae el valor que ocurrió de verdad dentro de lo simulado: si las bandas son honestas, la del 90 % lo contiene en torno al 90 % de las veces. Es el [[backtesting]], la prueba [[fuera_de_muestra|fuera de la muestra]].';
@@ -26,8 +26,6 @@ const READ_COVERAGE = howToRead(['cobertura', 'kupiec']);
 const READ_PIT = howToRead(['pit']);
 const READ_CHR = howToRead(['christoffersen']);
 const FLAT = [{ name: 'Reparto uniforme: lo esperado si el modelo acierta', x: [0, 1], y: [1, 1], dashed: true }];
-const TONE = { good: 'good', warn: 'warn', bad: 'critical' };
-const HEAD = { good: 'supera la prueba', warn: 'con reservas', bad: 'no la supera' };
 
 function calendarText(nSteps, freq) {
   if (!freq || !FREQS[freq]) return '';
@@ -66,72 +64,45 @@ function Meter({ value, nominal }) {
   </span>`;
 }
 
+/**
+ * Tabla de cobertura. Es una tabla de verdad; en pantallas estrechas cada intervalo se
+ * recoloca como una ficha (css/modelos-validacion.css), por eso lleva los roles explícitos.
+ */
 function CoverageTable({ coverage }) {
   const rows = (coverage || []).filter(Boolean);
-  const columns = [
-    { key: 'nominal', label: 'Intervalo', render: (c) => html`<strong>del ${pct(c.nominal, 0)}</strong>` },
-    { key: 'empirical', label: 'Veces dentro', render: (c) => html`<div class="val-cover"><span class="num">${pct(c.empirical, c.n >= 100 ? 1 : 0)}</span><${Meter} value=${c.empirical} nominal=${c.nominal} /></div>
-      <div class="muted small">debería rondar el ${pct(c.nominal, 0)}</div>` },
-    { key: 'misses', label: 'Fallos', render: (c) => {
-      const r = kupiecRange(c.n, 1 - c.nominal);
-      return html`<span class="num">${int(c.misses)} de ${int(c.n)}</span>
-        <div class="muted small">se esperan ${num(c.n * (1 - c.nominal), 1)}${r ? ` · cabe en el azar de ${r.lo} a ${r.hi}` : ''}</div>`;
-    } },
-    { key: 'kupiec', label: 'Kupiec', num: true, title: 'p-valor del contraste de Kupiec', render: (c) => (c.kupiec && Number.isFinite(c.kupiec.pValue) ? `p = ${pval(c.kupiec.pValue)}` : '—') },
-    { key: 'ok', label: '¿Cuadra?', render: (c) => {
-      const st = testState(c.kupiec);
-      if (st === 'na') return html`<${Pill} tone="neutral" icon="minus">sin calcular<//>`;
-      if (st === 'ok') return html`<${Pill} tone="good">compatible<//>`;
-      const narrow = c.empirical < c.nominal;
-      return html`<${Pill} tone=${narrow ? 'critical' : 'warn'}>no compatible<//>
-        <div class="muted small">${narrow ? 'demasiados fallos: banda estrecha' : 'muy pocos fallos: banda ancha'}</div>`;
-    } },
-  ];
-  return html`<${DataTable} columns=${columns} rows=${rows} caption="Cobertura de los intervalos simulados" empty="No se ha podido calcular la cobertura" />`;
-}
-
-function readPit(bt, shape) {
-  const st = testState(bt.pitTest);
-  const meta = [];
-  if (bt.pitTest && Number.isFinite(bt.pitTest.pValue)) meta.push(`Kolmogorov–Smirnov: D = ${num(bt.pitTest.stat, 3)} · p = ${pval(bt.pitTest.pValue)}`);
-  if (shape) meta.push(`en los extremos (bajo el 10 % o sobre el 90 %): ${pct(shape.tailShare, 0)}; se espera el 20 % · percentil medio: ${num(shape.mean * 100, 0)}; se espera 50`);
-  const forms = [];
-  if (shape && shape.width === 'u') forms.push('demasiados valores en los extremos (forma de U): las distribuciones simuladas eran estrechas');
-  if (shape && shape.width === 'hump') forms.push('demasiados valores en el centro (forma de campana): las distribuciones simuladas eran anchas');
-  if (shape && shape.tilt === 'high') forms.push('el valor real cae sobre todo en la parte alta de lo simulado: la senda central quedó baja');
-  if (shape && shape.tilt === 'low') forms.push('el valor real cae sobre todo en la parte baja de lo simulado: la senda central quedó alta');
-  if (st === 'na') return { tone: 'neutral', pill: 'sin calcular', answer: 'No se ha podido calcular el contraste de uniformidad.', meta };
-  if (st === 'ok') {
-    return { tone: 'good', pill: 'compatible', meta,
-      answer: `Los percentiles en los que cayó el valor real son compatibles con un reparto uniforme: el contraste no rechaza.${forms.length ? ` Aun así, el histograma apunta algo: ${forms.join('; ')}.` : ''}` };
-  }
-  return { tone: 'warn', pill: 'no es uniforme', meta,
-    answer: `El contraste rechaza que los percentiles se repartan de forma uniforme${forms.length ? `: ${forms.join('; ')}.` : ', sin una forma clara en el histograma.'}` };
-}
-
-function readIndependence(bt) {
-  const t = bt.independence;
-  if (!t || !Number.isFinite(t.pValue)) {
-    return { tone: 'neutral', pill: 'sin calcular', meta: [],
-      answer: 'No se ha podido calcular: hace falta que el intervalo del 90 % tenga al menos un fallo y un acierto.' };
-  }
-  const meta = [`Christoffersen (fallos del intervalo del 90 %): LR = ${num(t.stat, 2)} · p = ${pval(t.pValue)}`];
-  const overlap = bt.overlapping ? ' Con ventanas solapadas los fallos vecinos comparten datos: tómalo como orientativo.' : '';
-  if (t.pValue >= 0.05) return { tone: 'good', pill: 'repartidos', meta, answer: `No hay evidencia de que los fallos del intervalo del 90 % lleguen agrupados.${overlap}` };
-  return { tone: 'warn', pill: 'en racha', meta,
-    answer: `Los fallos del intervalo del 90 % llegan agrupados: tras un fallo es más probable otro. Suele indicar que el modelo tarda en adaptarse cuando cambia la volatilidad.${overlap}` };
-}
-
-function readBias(bt, unit) {
-  const b = biasReading(bt.origins);
-  if (!b) return { tone: 'neutral', pill: 'sin calcular', meta: [], answer: 'No se ha podido calcular el sesgo.' };
-  const u = unit ? ` ${unit}` : '';
-  const rel = bt.bias && Number.isFinite(bt.bias.relative) ? `${pct(Math.abs(bt.bias.relative), 1)} del nivel` : null;
-  const meta = [`error medio (real − mediana simulada): ${signed(b.mean, 2)}${u}${rel ? ` · ${rel}` : ''} · el real superó a la mediana en ${b.above} de ${b.n} orígenes`];
-  const overlap = bt.overlapping ? ' Con ventanas solapadas, el margen de error real es mayor que el calculado.' : '';
-  if (!b.significant) return { tone: 'good', pill: 'no se aprecia', meta, answer: `La mediana simulada no queda sistemáticamente por encima ni por debajo de lo que ocurrió: la diferencia media cabe en el azar.${overlap}` };
-  return { tone: 'warn', pill: 'hay sesgo', meta,
-    answer: `Lo que ocurrió quedó de media ${b.mean > 0 ? 'por encima' : 'por debajo'} de la mediana simulada, más de lo que explica el azar. Revisa la senda central del modelo: la deriva o el nivel de largo plazo.${overlap}` };
+  if (!rows.length) return html`<${Notice} tone="info">No se ha podido calcular la cobertura.<//>`;
+  const kupiecCell = (c) => {
+    const st = testState(c.kupiec);
+    if (st === 'na') return html`<${Pill} tone="neutral" icon="minus">sin calcular<//>`;
+    const p = html`<div class="muted small num nowrap">${pText(c.kupiec.pValue)}</div>`;
+    if (st === 'ok') return html`<${Pill} tone="good">compatible<//>${p}`;
+    const narrow = c.empirical < c.nominal;
+    return html`<${Pill} tone=${narrow ? 'critical' : 'warn'}>no compatible<//>${p}
+      <div class="muted small">${narrow ? 'demasiados fallos: banda estrecha' : 'muy pocos fallos: banda ancha'}</div>`;
+  };
+  return html`<div class="table-wrap">
+    <table class="table val-cov" role="table">
+      <caption class="sr-only">Cobertura de los intervalos simulados</caption>
+      <thead role="rowgroup"><tr role="row">
+        <th role="columnheader" scope="col">Intervalo</th>
+        <th role="columnheader" scope="col" title="Proporción de orígenes en los que el valor real cayó dentro del intervalo; la marca señala el nivel nominal">Veces dentro</th>
+        <th role="columnheader" scope="col">Fallos</th>
+        <th role="columnheader" scope="col" title="Número de fallos con el que el contraste de Kupiec no rechaza al 5 %">Cabe en el azar</th>
+        <th role="columnheader" scope="col" title="Contraste de Kupiec: ¿es la frecuencia de fallos la nominal?">Kupiec</th>
+      </tr></thead>
+      <tbody role="rowgroup">${rows.map((c) => {
+        const r = kupiecRange(c.n, 1 - c.nominal);
+        return html`<tr role="row">
+          <td role="cell" class="val-cov-int"><strong class="nowrap"><span class="val-cov-word">Intervalo </span>del ${pct(c.nominal, 0)}</strong></td>
+          <td role="cell" class="val-cov-in" data-label="Veces dentro"><div class="val-cover"><span class="num">${pct(c.empirical, c.n >= 100 ? 1 : 0)}</span><${Meter} value=${c.empirical} nominal=${c.nominal} /></div></td>
+          <td role="cell" class="val-cov-miss" data-label="Fallos"><span class="num nowrap">${int(c.misses)} de ${int(c.n)}</span>
+            <div class="muted small nowrap">esperados: ${num(c.n * (1 - c.nominal), 1)}</div></td>
+          <td role="cell" class="val-cov-range" data-label="Cabe en el azar">${r ? html`<span class="num nowrap">de ${r.lo} a ${r.hi}</span><div class="muted small">fallos</div>` : '—'}</td>
+          <td role="cell" class="val-cov-kup">${kupiecCell(c)}</td>
+        </tr>`;
+      })}</tbody>
+    </table>
+  </div>`;
 }
 
 function honestText(bt, nSteps, freq) {
@@ -150,31 +121,34 @@ function honestText(bt, nSteps, freq) {
 
 function Results({ variable, bt, fresh, freq, nSteps }) {
   const unit = variable.unit || '';
-  const level = (bt.verdict && bt.verdict.level) || 'warn';
-  const pit = useMemo(() => (bt.pit && bt.pit.length ? bt.pit : Float64Array.from((bt.origins || []).map((o) => o.pit).filter((u) => Number.isFinite(u)))), [bt]);
-  const shape = useMemo(() => pitShape(pit), [pit]);
+  const r = useMemo(() => readBacktest(bt, unit), [bt, unit]);
+  const pit = r.pitValues;
   const bins = useMemo(() => {
     const n = pit.length;
     if (!n) return null;
-    const k = Math.max(4, Math.min(10, Math.round(n / 8)));
+    const k = Math.max(4, Math.min(10, Math.floor(n / 5)));     // unas cinco observaciones esperadas por barra, como mínimo
     const edges = Float64Array.from({ length: k + 1 }, (_, i) => i / k);
     const counts = new Float64Array(k);
     for (let i = 0; i < n; i++) counts[Math.min(k - 1, Math.max(0, Math.floor(pit[i] * k)))]++;
     return { edges, counts, k };
   }, [pit]);
-  const rPit = readPit(bt, shape);
-  const rInd = readIndependence(bt);
-  const rBias = readBias(bt, unit);
-  const meta = (r) => (r.meta && r.meta.length ? r.meta.map((m) => html`<div>${m}</div>`) : null);
+  const rPit = r.pit;
+  const rInd = r.independence;
+  const rBias = r.bias;
+  const meta = (x) => (x.meta && x.meta.length ? x.meta.map((m) => html`<div>${m}</div>`) : null);
   const has90 = (bt.origins || []).some((o) => o && o.bands && o.bands['0.9']);
-  return html`<div class="val-results" id="val-bt-resultado" data-level=${level} data-fresh=${String(fresh)}>
+  return html`<div class="val-results" id="val-bt-resultado" data-level=${r.level} data-fresh=${String(fresh)}>
     ${!fresh ? html`<${Notice} tone="warn"><span id="bt-stale">El modelo ha cambiado desde esta validación: lo de abajo corresponde al modelo anterior. Vuelve a validar para ponerlo al día.</span><//>` : null}
-    <div class="val-headline" data-tone=${TONE[level] || 'warn'}>
+    <div class="val-headline" data-tone=${r.tone}>
       <div class="val-headline-top">
-        <${Pill} tone=${TONE[level] || 'warn'}>${HEAD[level] || 'con reservas'}<//>
+        <${Pill} tone=${r.tone}>${r.pill}<//>
         <span class="small muted">${int(bt.nOrigins)} orígenes · horizonte de ${stepsLabel(bt.horizon, freq)} · ${int(bt.nPaths)} trayectorias por origen · ${bt.refitEvery === 1 ? 'recalibrando en cada origen' : `recalibrando cada ${bt.refitEvery} orígenes`}</span>
       </div>
       <p class="val-headline-text" id="bt-veredicto">${(bt.verdict && bt.verdict.text) || 'No se ha podido resumir el resultado.'}</p>
+      ${r.caveats.length ? html`<div class="val-caveats" id="bt-matices">
+        <strong>${r.level === 'good' ? 'Pero no todo cuadra:' : 'Además:'}</strong>
+        <ul>${r.caveats.map((c) => html`<li>${c}</li>`)}</ul>
+      </div>` : null}
     </div>
 
     <div class="stack" id="bt-cobertura">
@@ -187,8 +161,8 @@ function Results({ variable, bt, fresh, freq, nSteps }) {
       caption=${`Cada punto es una prueba: el valor que se observó ${stepsLabel(bt.horizon, freq)} después de un origen, sobre la banda del 90 % y la mediana que el modelo simuló para esa fecha con lo que se sabía entonces. Los rombos son los fallos. Mira cuándo ocurren: repartidos, son el azar que la banda ya admite; juntos en una época, el modelo no vio venir un cambio.`} /></div>` : null}
 
     <div class="val-pair" id="bt-pit">
-      ${bins ? html`<${Histogram} title="¿En qué percentil de lo simulado cayó el valor real?" bins=${bins} name="Orígenes" percent xLabel="percentil de la distribución simulada" curves=${FLAT} height=${280}
-        caption=${`Si el modelo acierta, el valor real cae con la misma frecuencia en cualquier percentil: barras a la altura de la línea. Barras altas en los dos extremos (U): bandas estrechas. Altas en el centro (campana): bandas anchas. Inclinado hacia un lado: sesgo. Con ${int(pit.length)} orígenes tocan unos ${num(pit.length / bins.k, 0)} por barra: no leas formas en diferencias pequeñas.`} />` : null}
+      ${bins ? html`<${Histogram} title="¿En qué percentil de lo simulado cayó el valor real?" bins=${bins} name="Orígenes" percent xLabel="percentil de la distribución simulada" curves=${FLAT} height=${230}
+        caption=${`Si el modelo acierta, el valor real cae con la misma frecuencia en cualquier percentil: barras a la altura de la línea discontinua. Barras altas en los dos extremos (U): bandas estrechas. Altas en el centro (campana): bandas anchas. Inclinado hacia un lado: sesgo. Con ${int(pit.length)} orígenes tocan unos ${num(pit.length / bins.k, 0)} por barra: no leas formas en diferencias pequeñas.`} />` : null}
       <div class="val-panel">
         <div class="val-q" id="bt-q-pit"><${Verdict} question="¿Acierta la distribución entera, no solo un intervalo?" tone=${rPit.tone} verdict=${rPit.pill} answer=${rPit.answer} meta=${meta(rPit)} more=${READ_PIT} term="pit" /></div>
         <div class="val-q" id="bt-q-rachas"><${Verdict} question="¿Llegan los fallos repartidos o en racha?" tone=${rInd.tone} verdict=${rInd.pill} answer=${rInd.answer} meta=${meta(rInd)} more=${READ_CHR} term="christoffersen" /></div>
@@ -243,7 +217,7 @@ export default function Backtest({ variable, series, freq, nSteps, entry, fresh,
       <${NumberInput} id="bt-paths" label="Trayectorias por origen" term="trayectoria" value=${nPaths} integer min=${100} max=${5000}
         onChange=${setNPaths} hint="Con 500 la banda del 90 % ya es estable." />
       <div class="field val-wide">
-        <span class="field-label" id="bt-refit-label">¿Cada cuánto se recalibra?</span>
+        <span class="field-label" id="bt-refit-label">¿Cada cuántos orígenes se recalibra?</span>
         <div class="segmented" id="bt-refit" role="group" aria-labelledby="bt-refit-label">
           ${REFIT.map((o) => html`<button type="button" id=${`bt-refit-${o.value}`} aria-pressed=${String(o.value === refitEvery)} onClick=${() => setRefitEvery(o.value)}>${o.label}</button>`)}
         </div>

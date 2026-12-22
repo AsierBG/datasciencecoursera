@@ -160,10 +160,21 @@ export function FanChart(props) {
       }
       if (centralOk) series.push(line('central', centralOk, { color: pal.history, width: 1.5, type: [2, 3] }, { z: 4 }));
       if (meanOk) series.push(line('media', meanOk, { color: cMedian, width: 1.5, type: [6, 4] }, { z: 4 }));
-      if (median) series.push(line('mediana', median, { color: cMedian, width: 2, cap: 'round' }, { z: 5, tooltip: { show: true } }));
+      if (median) {
+        series.push(line('mediana', median, { color: cMedian, width: 2, cap: 'round' }, {
+          z: 5, tooltip: { show: true },
+          ...(n === 1 && !origin ? { showSymbol: true, symbol: 'circle', symbolSize: 8, itemStyle: { color: cMedian, borderColor: pal.surface, borderWidth: 2 } } : null),
+        }));
+      }
       else if (pairs.length) series[hist ? 1 : 0].tooltip = { show: true };
 
       const bandLayer = overlaySeries('abanico', chart, ({ rect, proj }) => pairs.map(([a, b], k) => {
+        if (n === 1 && !origin) {
+          // un solo paso y sin histórico: no hay abanico que abrir, se dibuja como columnas anidadas
+          const x = proj.x(T[0]), y1 = proj.y(by.get(b)[0]), y0 = proj.y(by.get(a)[0]);
+          const w = 36 - k * 10;
+          return Number.isFinite(y0) && Number.isFinite(y1) ? { type: 'rect', silent: true, shape: { x: x - w / 2, y: Math.min(y0, y1), width: w, height: Math.abs(y0 - y1) }, style: { fill: bandColor(k) } } : null;
+        }
         const pts = bandPoints(proj, rect, T, by.get(a), by.get(b), n, origin);
         return pts ? { type: 'polygon', silent: true, shape: { points: pts }, style: { fill: bandColor(k) } } : null;
       }), { clip: true, z: 1 });

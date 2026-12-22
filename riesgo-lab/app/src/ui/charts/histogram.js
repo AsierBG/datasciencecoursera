@@ -180,6 +180,7 @@ export function Histogram(props) {
         for (let i = 0; i < n; i++) if (c.x[i] >= edges[0] && c.x[i] <= edges[m] && c.y[i] > yMax) yMax = c.y[i];
       }
       const ys = niceScale(0, yMax > 0 ? yMax : 1, compact ? 4 : 5);
+      if (!asDensity && ys.step < 1) { ys.step = 1; ys.max = Math.max(1, Math.ceil(yMax)); }     // recuentos: marcas enteras
       const pad = (edges[m] - edges[0]) * 0.012;
       const xMin = edges[0] - pad, xMax = edges[m] + pad;
       const xt = tickValues(edges[0], edges[m], Math.max(3, Math.min(9, Math.round((width - 60) / 80))));

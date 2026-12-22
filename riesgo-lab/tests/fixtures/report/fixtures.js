@@ -73,7 +73,7 @@ function futuresDiagnostics(series, { kurt = 3.4, nu = 5.6, archP = 0.0004 } = {
     acf: [], pacf: [],
   };
   return {
-    n, freq: 'B', start: t[0], end: t[n - 1], ppy: 252,
+    n, freq: 'B', start: t[0], end: t[n - 1], ppy: 252, scale: 'log', seasonallyAdjusted: null,
     notes: [],
     quality: { missing: 0, duplicates: 0, gaps: 2, missingSteps: 3, gapList: [], zeros: 0, negatives: 0, nonPositive: 0, constantRuns: 0, outliers: [{ i: 400, t: t[400], y: y[400], z: 7.2 }], outlierCount: 1 },
     level, levelLog: { ...level, adf: test('adf', 'ADF', -1.61, 0.478, { usedLag: 1 }), kpss: test('kpss', 'KPSS', 2.05, 0.01, { pValueBound: 'upper' }) },
@@ -89,7 +89,7 @@ function futuresDiagnostics(series, { kurt = 3.4, nu = 5.6, archP = 0.0004 } = {
     },
     seasonality: { basis: 'returns', hod: null, dow: { strength: 0.004, pValue: 0.41, profile: [0, 0, 0, 0, 0], significant: false }, moy: null, any: false },
     rollingVol: { window: 21, t: [], values: [] },
-    flags: { stationary: 'no', meanReverting: false, archEffects: true, fatTails: true, jumps: false, asymmetry: false, seasonal: false, shortSample: false, hasNonPositive: false, adfRejects: false, kpssRejects: true, stationaryLog: 'no' },
+    flags: { stationary: 'no', meanReverting: false, archEffects: true, fatTails: true, jumps: false, asymmetry: false, seasonal: false, shortSample: false, hasNonPositive: false, adfRejects: false, kpssRejects: true, scale: 'log', stationaryLevel: 'ambiguous', stationaryLog: 'no', seasonallyAdjusted: false },
   };
 }
 
@@ -270,7 +270,7 @@ export function futuresProject() {
   };
   const backtests = {
     v_pwr: {
-      horizon: 10, nPaths: 500, refitEvery: 5, nOrigins: 40, spacing: 9.7, overlapping: true, origins: [],
+      horizon: 10, nPaths: 500, refitEvery: 5, nOrigins: 40, effectiveOrigins: 38.8, spacing: 9.7, overlapping: true, origins: [],
       coverage: [
         { nominal: 0.5, empirical: 0.475, n: 40, misses: 21, kupiec: { stat: 0.1, pValue: 0.752, reject: false } },
         { nominal: 0.9, empirical: 0.875, n: 40, misses: 5, kupiec: { stat: 0.26, pValue: 0.61, reject: false } },
@@ -313,9 +313,10 @@ export function spotProject() {
     adf: test('adf', 'ADF', -9.8, 1e-12, { usedLag: 24 }),
     kpss: test('kpss', 'KPSS', 0.21, 0.1, { pValueBound: 'lower' }),
     ar1: { phi: 0.94, halfLifeSteps: 11.2 }, acf: [], pacf: [],
+    vr: test('vr', 'Razón de varianzas', -6.1, 1e-9, { vr: 0.42, q: 2 }),
   };
   const diag = {
-    n, freq: 'H', start: t[0], end: t[n - 1], ppy: 8760,
+    n, freq: 'H', start: t[0], end: t[n - 1], ppy: 8760, scale: 'level', seasonallyAdjusted: { components: ['hod', 'dow'], scale: 'level' },
     notes: ['La serie tiene valores cero o negativos: no admite logaritmos.'],
     quality: { missing: 3, duplicates: 2, gaps: 1, missingSteps: 4, zeros: 1, negatives: 1, nonPositive: 2, constantRuns: 1, outliers: [], outlierCount: 0 },
     level: lvl, levelLog: null, canLog: false,
@@ -324,9 +325,10 @@ export function spotProject() {
       jb: test('jb', 'JB', 9000, 0), ljungBox: test('ljungBox', 'LB', 4100, 0, { lags: 10 }),
       squared: { ljungBox: test('ljungBox', 'LB', 55, 1e-6, { lags: 10 }), acf: [] },
       archLM: test('archLM', 'ARCH-LM', NaN, NaN, { error: 'No se ha podido calcular' }),
+      archOn: 'innovations',
       leverage: { corr: 0.2, pValue: 0.001, significant: true, direction: 'positive' },
       tFit: { nu: 2.4 },
-      jumps: { threshold: 20, count: 41, expected: 4.4, perYear: 37.4, meanSize: 31, stdSize: 14, sigmas: 3.5 },
+      jumps: { threshold: 20, count: 41, expected: 4.4, perYear: 37.4, meanSize: 31, stdSize: 14, sigmas: 3.5, varShare: 0.31, pValue: 1e-8 },
     },
     seasonality: {
       basis: 'level',
@@ -336,7 +338,7 @@ export function spotProject() {
       any: true,
     },
     rollingVol: { window: 720, t: [], values: [] },
-    flags: { stationary: 'yes', meanReverting: true, archEffects: true, fatTails: true, jumps: true, asymmetry: true, seasonal: true, shortSample: false, hasNonPositive: true, stationaryLog: null },
+    flags: { stationary: 'yes', meanReverting: true, archEffects: true, fatTails: true, jumps: true, asymmetry: true, seasonal: true, shortSample: false, hasNonPositive: true, scale: 'level', stationaryLevel: 'yes', stationaryLog: null, seasonallyAdjusted: true },
   };
   const params = {
     c: 0.012, phi: 0.931, sigma: 3.92, omega: null, alpha: null, beta: null, gamma: null, lambda: null, nu: null,

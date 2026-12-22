@@ -30,6 +30,12 @@ export function goModel(block) {
 const NEUTRAL_ICON = 'minus';
 const iconFor = (tone) => (tone === 'neutral' ? NEUTRAL_ICON : undefined);
 
+/** Contenido de una píldora neutra dentro de <Verdict>: raya + texto (siempre icono + texto). */
+export const dash = (text) => [html`<${Icon} name=${NEUTRAL_ICON} size=${12} />`, text];
+
+/** Contenido de la píldora de un veredicto según su tono. */
+export const pillFor = (tone, text) => (tone === 'neutral' && text ? dash(text) : text);
+
 /** Píldora de un hallazgo: siempre icono + texto. */
 export function FindingPill({ finding }) {
   if (!finding) return null;
@@ -133,7 +139,7 @@ export function testMeta(test, { statName = 'estadístico', extra = [] } = {}) {
 export function Missing({ question, test, term, why }) {
   const reason = why || test?.error || 'Faltan datos o la serie no tiene variación suficiente.';
   return html`<${Verdict} question=${question} term=${term} tone="neutral"
-    verdict=${[html`<${Icon} name="minus" size=${12} />`, 'no se ha podido calcular']}
+    verdict=${dash('no se ha podido calcular')}
     answer=${html`<span class="muted">${reason}</span>`} />`;
 }
 
@@ -149,8 +155,7 @@ export function TestVerdict({ id, test, question, yes, no, meta, metaExtra, stat
   const hit = test.reject === true;
   const side = hit ? yes : no;
   const tone = side.tone || (hit ? 'info' : 'neutral');
-  const pill = tone === 'neutral' ? [html`<${Icon} name="minus" size=${12} />`, side.pill] : side.pill;
-  return html`<${Verdict} question=${q} term=${term} tone=${tone} verdict=${pill}
+  return html`<${Verdict} question=${q} term=${term} tone=${tone} verdict=${pillFor(tone, side.pill)}
     answer=${side.answer} meta=${meta || testMeta(test, { statName, extra: metaExtra })}
     more=${howToRead(id, hit, { before: readBefore, after: readAfter })} />`;
 }
@@ -158,8 +163,7 @@ export function TestVerdict({ id, test, question, yes, no, meta, metaExtra, stat
 /** Veredicto descriptivo (no es un contraste): se dan las dos lecturas de la ficha. */
 export function PlainVerdict({ id, question, answer, pill, tone = 'neutral', meta, term, rejected = null, readAfter, caveat }) {
   const T = TESTS?.[id] || {};
-  const v = tone === 'neutral' && pill ? [html`<${Icon} name="minus" size=${12} />`, pill] : pill;
-  return html`<${Verdict} question=${question || T.question || T.name || id} term=${term} tone=${tone} verdict=${v}
+  return html`<${Verdict} question=${question || T.question || T.name || id} term=${term} tone=${tone} verdict=${pillFor(tone, pill)}
     answer=${answer} meta=${meta} more=${howToRead(id, rejected, { after: readAfter, caveat })} />`;
 }
 

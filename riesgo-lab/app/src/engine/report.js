@@ -83,7 +83,6 @@ const obj = (x) => (x && typeof x === 'object' ? x : {});
 const str = (x) => (typeof x === 'string' ? x.trim() : (isNum(x) ? String(x) : ''));
 const longStr = (x) => (typeof x === 'string' && x.trim() ? x : '');
 const seq = (x) => (x && typeof x.length === 'number' ? x : []);
-const DAY = 86_400_000;
 
 /**
  * Marca invisible (U+2060) que acompaña a los caracteres del usuario que, sin ella, serían
@@ -132,7 +131,6 @@ function pvalBounded(test) {
 }
 
 const freqLabel = (freq) => (FREQS[freq] ? FREQS[freq].label.toLowerCase() : 'sin determinar');
-const unitsOf = (freq) => (FREQS[freq] ? FREQS[freq].units : 'pasos');
 /** "90 sesiones", "1 hora"… */
 function stepsText(n, freq) {
   if (!isNum(n)) return '—';
@@ -465,7 +463,7 @@ function richBlocks(text, glossary) {
       for (const line of s.split('\n')) {
         const l = line.trim();
         if (!l) continue;
-        const item = l.match(/^[-•]\s+(.*)$/);
+        const item = l.match(/^(?:[-•]|\d{1,2}[.)])\s+(.*)$/);
         const head = l.match(/^#{1,6}\s+(.*)$/);
         if (item) { flushText(); items.push(item[1]); } else if (head) { flushText(); flushItems(); out.push(para(`**${head[1].replace(/\*\*/g, '')}**`)); } else { flushItems(); textLines.push(l); }
       }
@@ -580,12 +578,12 @@ function makeContext(input) {
   // Último dato de los históricos y tiempos simulados (reales si hay receta; previstos si no).
   let lastHistory = NaN;
   for (const x of vars) if (x.stats && isNum(x.stats.end)) lastHistory = isNum(lastHistory) ? Math.max(lastHistory, x.stats.end) : x.stats.end;
-  let times = recipe ? Array.from(seq(rSettings.times)).filter(isNum) : [];
+  let times = recipe ? seq(rSettings.times) : [];      // se leen por índice, sin copiar (pueden ser muchos)
   let origin = recipe && isNum(rSettings.origin) ? rSettings.origin : NaN;
   if (!recipe) {
     origin = start.mode === 'date' && isNum(start.date) ? start.date : lastHistory;
     if (isNum(origin) && FREQS[freq] && isNum(nSteps) && nSteps > 0 && nSteps <= 2_000_000) {
-      try { times = Array.from(nextTimes(origin, freq, Math.floor(nSteps))); } catch { times = []; }
+      try { times = nextTimes(origin, freq, Math.floor(nSteps)); } catch { times = []; }
     }
   }
 
@@ -830,8 +828,10 @@ function centerTex(spec) {
   const jump = spec.jumps ? ' + \\lambda_J\\,\\mu_J' : '';
   const g = (inner) => (spec.transform === 'log' ? `\\ln ${inner}` : inner);
   if (mode === 'curve') {
-    const shape = obj(obj(spec.drift).curve).applySeasonalShape && spec.seasonality ? ' + \\tilde{s}(\\tau_k)' : '';
-    return `m_k = ${g('F(\\tau_k)')}${shape}`;
+    const curve = obj(obj(spec.drift).curve);
+    const shape = curve.applySeasonalShape && spec.seasonality ? ' + \\tilde{s}(\\tau_k)' : '';
+    const convexity = curve.anchor === 'mean' && spec.transform === 'log' ? ' - \\delta_k' : '';
+    return `m_k = ${g('F(\\tau_k)')}${shape}${convexity}`;
   }
   if (spec.mean === 'ar1') {
     if (mode === 'manual') return `m_k = ${s}${g('L')}`;
@@ -1120,13 +1120,21 @@ function diagnosticBlocks(ctx, x) {
     testReading(ctx, 'adf', lev.adf, { reject: 'Se rechaza la raíz unitaria.', keep: 'No se rechaza la raíz unitaria.' })]);
   if (lev.kpss) rows.push([`KPSS sobre ${on}. H0: estacionariedad`, statCell(lev.kpss), pvalBounded(lev.kpss),
     testReading(ctx, 'kpss', lev.kpss, { reject: 'Se rechaza la estacionariedad.', keep: 'No se rechaza la estacionariedad.' })]);
-  const st = useLog && flags.stationaryLog ? flags.stationaryLog : flags.stationary;
+  // La lectura conjunta se toma en la escala del modelo (el diagnóstico trabaja en logaritmos si puede).
+  const st = useLog
+    ? (flags.stationaryLog || (flags.scale !== 'level' ? flags.stationary : ''))
+    : (flags.stationaryLevel || (flags.scale !== 'log' ? flags.stationary : ''));
   if (st === 'yes' || st === 'no' || st === 'ambiguous') {
     rows.push(['Lectura conjunta de ADF y KPSS', '', '', st === 'yes'
       ? 'Ambos contrastes apuntan a una serie estacionaria, que vuelve a un nivel.'
       : st === 'no' ? 'Ambos contrastes apuntan a una serie no estacionaria (raíz unitaria).'
         : 'Los contrastes no coinciden: la evidencia sobre la estacionariedad no es concluyente.']);
   }
+  if (lev.vr && isNum(obj(lev.vr).vr)) rows.push([`Razón de varianzas de Lo-MacKinlay${isNum(lev.vr.q) ? ` (q = ${int(lev.vr.q)})` : ''} sobre ${on}. H0: paseo aleatorio`, num(lev.vr.vr, 2), pval(lev.vr.pValue),
+    testReading(ctx, 'variance_ratio', lev.vr, {
+      reject: `Se rechaza el paseo aleatorio: ${lev.vr.vr < 1 ? 'los movimientos tienden a deshacerse' : 'los movimientos tienden a prolongarse'}.`,
+      keep: 'No se rechaza el paseo aleatorio.',
+    })]);
   const ar1 = obj(lev.ar1);
   if (isNum(ar1.phi)) {
     rows.push([`Coeficiente AR(1) ${ofOn}`, num(ar1.phi, 4), '', isNum(ar1.halfLifeSteps) && ar1.halfLifeSteps > 0
@@ -1136,9 +1144,11 @@ function diagnosticBlocks(ctx, x) {
   if (r.ljungBox) rows.push([`Ljung-Box sobre ${retName}${lagsOf(r.ljungBox)}. H0: sin autocorrelación`, statCell(r.ljungBox), pval(obj(r.ljungBox).pValue),
     testReading(ctx, 'ljungbox', r.ljungBox, { reject: 'Se rechaza la ausencia de autocorrelación.', keep: 'No se rechaza la ausencia de autocorrelación.' })]);
   const sq = obj(r.squared);
-  if (sq.ljungBox) rows.push([`Ljung-Box sobre ${retName} al cuadrado${lagsOf(sq.ljungBox)}. H0: sin autocorrelación`, statCell(sq.ljungBox), pval(obj(sq.ljungBox).pValue),
+  // Si la serie revierte, la volatilidad agrupada se contrasta sobre las innovaciones de un AR(1).
+  const archName = r.archOn === 'innovations' ? 'las innovaciones de un AR(1)' : retName;
+  if (sq.ljungBox) rows.push([`Ljung-Box sobre ${archName} al cuadrado${lagsOf(sq.ljungBox)}. H0: sin autocorrelación`, statCell(sq.ljungBox), pval(obj(sq.ljungBox).pValue),
     testReading(ctx, 'ljungbox_sq', sq.ljungBox, { reject: 'Se rechaza: la volatilidad se agrupa en rachas.', keep: 'No se rechaza: no se aprecian rachas de volatilidad.' })]);
-  if (r.archLM) rows.push([`ARCH-LM de Engle${isNum(obj(r.archLM).lags) ? ` (${int(r.archLM.lags)} retardos)` : ''}. H0: sin efectos ARCH`, statCell(r.archLM), pval(obj(r.archLM).pValue),
+  if (r.archLM) rows.push([`ARCH-LM de Engle${r.archOn === 'innovations' ? ' sobre las innovaciones de un AR(1)' : ''}${isNum(obj(r.archLM).lags) ? ` (${int(r.archLM.lags)} retardos)` : ''}. H0: sin efectos ARCH`, statCell(r.archLM), pval(obj(r.archLM).pValue),
     testReading(ctx, 'archlm', r.archLM, { reject: 'Se rechaza la ausencia de efectos ARCH.', keep: 'No se rechaza la ausencia de efectos ARCH.' })]);
   if (r.jb) rows.push([`Jarque-Bera sobre ${retName}. H0: normalidad`, statCell(r.jb), pval(obj(r.jb).pValue),
     testReading(ctx, 'jarquebera', r.jb, { reject: 'Se rechaza la normalidad.', keep: 'No se rechaza la normalidad.' })]);
@@ -1152,8 +1162,8 @@ function diagnosticBlocks(ctx, x) {
   if (isNum(lvCorr)) rows.push(['Correlación entre la variación de un paso y la volatilidad del siguiente', num(lvCorr, 3), isNum(obj(lv).pValue) ? pval(lv.pValue) : '',
     obj(lv).significant ? `Significativa: ${lvCorr < 0 ? 'las caídas' : 'las subidas'} elevan más la volatilidad.` : 'No significativa: sin asimetría en la volatilidad.']);
   const jp = obj(r.jumps);
-  if (isNum(jp.count)) rows.push([`Variaciones extremas detectadas${isNum(jp.sigmas) ? ` (a más de ${fx(jp.sigmas, 2)} desviaciones)` : ''}`, int(jp.count), '',
-    `${isNum(jp.expected) ? `Bajo normalidad se esperarían ${num(jp.expected, 1)}. ` : ''}${isNum(jp.perYear) ? `Frecuencia: ${num(jp.perYear, 1)} al año. ` : ''}${flags.jumps ? 'Hay un exceso claro de movimientos extremos.' : 'Sin exceso claro de movimientos extremos.'}`]);
+  if (isNum(jp.count)) rows.push([`Variaciones extremas detectadas${isNum(jp.sigmas) ? ` (a más de ${fx(jp.sigmas, 2)} desviaciones)` : ''}`, int(jp.count), isNum(jp.pValue) ? pval(jp.pValue) : '',
+    `${isNum(jp.expected) ? `Bajo normalidad se esperarían ${num(jp.expected, 1)}. ` : ''}${isNum(jp.perYear) ? `Frecuencia: ${num(jp.perYear, 1)} al año. ` : ''}${isNum(jp.varShare) && jp.count > 0 ? `Explican el ${pct(jp.varShare, 0)} de la variación total. ` : ''}${flags.jumps ? 'Se comportan como saltos: sucesos raros y de gran tamaño.' : 'No se comportan como saltos aislados: se recogen mejor con colas gruesas o volatilidad cambiante.'}`]);
   if (isNum(r.annualVol)) rows.push([`Volatilidad anualizada ${ofRet}`, r.kind === 'log' ? pct(r.annualVol, 1) : withUnit(r.annualVol, x.unit), '', 'Referencia descriptiva, antes de modelizar.']);
   const seas = obj(d.seasonality);
   for (const k of ['hod', 'dow', 'moy']) {
@@ -1162,6 +1172,11 @@ function diagnosticBlocks(ctx, x) {
     const sig = typeof c.significant === 'boolean' ? c.significant : (c.pValue < 0.01 && c.strength >= 0.02);
     rows.push([`Patrón por ${COMPONENT_LABEL[k]}: parte de la variación que explica`, pct(c.strength, 1), pval(c.pValue),
       sig ? 'Patrón significativo.' : 'Sin patrón relevante.']);
+  }
+  const sa = obj(d.seasonallyAdjusted);
+  const saComps = arr(sa.components).map((k) => COMPONENT_LABEL[k]).filter(Boolean);
+  if (d.seasonallyAdjusted && rows.length) {
+    out.push(para(`La serie presenta un patrón de calendario significativo${saComps.length ? ` (${joinEs(saComps)})` : ''}. Para que ese patrón no se confunda con reversión a la media ni con volatilidad, los contrastes y medidas de la tabla, salvo los del propio patrón, se han calculado sobre la serie una vez descontado.`));
   }
   out.push(table(`Diagnóstico de ${x.label}`, ['Contraste o medida', R('Estadístico'), R('p-valor'), 'Lectura'], rows));
   if (!rows.length) out.push(para('El diagnóstico de esta variable no contiene contrastes calculables.'));
@@ -1189,9 +1204,14 @@ function blockDecision(ctx, x, block) {
 function modelDecision(ctx, x) {
   let whole = null;
   for (const d of ctx.decisions) if (d.scope === `variable:${x.id}` && d.key === 'modelo') whole = d;
-  if (!whole) return '';
-  const when = ctx.day(whole.ts);
+  const fb = obj(obj(x.advice).fallback);
+  const when = whole ? ctx.day(whole.ts) : '';
   const on = when ? `El ${when}` : 'En su momento,';
+  if (str(fb.to)) {
+    // Red de seguridad de la aplicación: la propuesta inicial no calibró y se adoptó la mejor alternativa.
+    return `La propuesta inicial${str(fb.from) ? ` (${quote(fb.from)})` : ''} no se pudo calibrar con garantías${str(fb.reason) ? `: ${quote(noDot(fb.reason))}` : ''}. En su lugar se adoptó ${quote(fb.to)}, el de mejor criterio BIC entre los modelos comparables que sí convergen.`;
+  }
+  if (!whole) return '';
   if (whole.source === 'consejero') return `${on} el usuario adoptó la propuesta completa del consejero.`;
   return `${on} el usuario eligió el modelo completo${whole.source === 'claude' ? ' a sugerencia de Claude (el asistente integrado)' : ''}${str(whole.detail) ? `: ${quoteEnd(whole.detail)}` : '.'}`;
 }
@@ -1231,9 +1251,9 @@ function decisionBlocks(ctx, x) {
         if (userNote) out.push(para(`Nota del usuario: ${quoteEnd(userNote)}`));
       } else {
         out.push(para(`El consejero proponía ${quote(str(step.label) || optionLabel(block, str(step.choice), null))}; se ha optado por ${quote(label)}.`));
-        out.push(userNote
-          ? para(`Justificación registrada por el usuario: ${quoteEnd(userNote)}`)
-          : para('No se ha registrado ninguna justificación para apartarse de la propuesta.'));
+        if (userNote) out.push(para(`Justificación registrada por el usuario: ${quoteEnd(userNote)}`));
+        else if (str(obj(x.advice.fallback).to) && !blockDecision(ctx, x, block)) out.push(para('El cambio procede de la sustitución de la propuesta inicial, que no se pudo calibrar con garantías (véase el comienzo de este apartado).'));
+        else out.push(para('No se ha registrado ninguna justificación para apartarse de la propuesta.'));
         if (ev.length || str(step.why)) {
           out.push(para(`Evidencia que sustentaba la propuesta del consejero${str(step.why) ? ` (motivo: ${quote(noDot(step.why))})` : ''}${ev.length ? ':' : '.'}`));
           out.push(list(ev));
@@ -1527,6 +1547,9 @@ function validationBlocks(ctx, x) {
         })));
     }
     const extra = [];
+    if (bt.overlapping && isNum(bt.effectiveOrigins) && isNum(bt.nOrigins) && bt.effectiveOrigins < bt.nOrigins) {
+      extra.push(['Pruebas independientes equivalentes (las ventanas se solapan)', `${num(bt.effectiveOrigins, 0)} de ${int(bt.nOrigins)}`]);
+    }
     const pit = obj(bt.pitTest);
     if (isNum(pit.pValue)) extra.push(['Uniformidad de los percentiles observados (Kolmogorov-Smirnov)', `p-valor ${pval(pit.pValue)}: ${pit.reject ? 'se rechaza la uniformidad' : 'no se rechaza la uniformidad'}`]);
     const ind = obj(bt.independence);
@@ -1556,7 +1579,6 @@ function centralBlocks(ctx, x) {
   const spec = x.spec;
   const drift = obj(spec.drift);
   const mode = optionOf(spec, 'drift');
-  const P = x.params;
   const d = x.hasParams ? derive(x) : {};
   const ppy = periodsPerYear(x.freq);
   let text;
@@ -1568,7 +1590,9 @@ function centralBlocks(ctx, x) {
     if (spec.seasonality) text += curve.applySeasonalShape ? ' A la curva se le superpone la forma estacional estimada, centrada en media cero, de modo que el nivel lo fija la curva y el perfil lo aporta el histórico.' : ' No se superpone la forma estacional: la senda central es la curva tal cual.';
     const cx = arr(obj(ctx.recipe && ctx.recipe.meta).convexity).find((c) => c && c.id === x.id);
     if (anchor === 'mean' && cx && isNum(cx.max)) {
-      text += ` La corrección de convexidad se ha estimado con ${isNum(cx.pilotPaths) ? int(cx.pilotPaths) : 'varias'} trayectorias piloto y crece con el horizonte: resta a la senda central, en logaritmos, de ${fx(cx.first, 2)} en el primer paso a ${fx(cx.last, 2)} en el último.`;
+      text += ` La corrección de convexidad $\\delta_k$ se ha estimado con ${isNum(cx.pilotPaths) ? int(cx.pilotPaths) : 'varias'} trayectorias piloto y crece con el horizonte: resta a la senda central, en logaritmos, de ${fx(cx.first, 2)} en el primer paso a ${fx(cx.last, 2)} en el último.`;
+    } else if (anchor === 'mean' && x.isLog) {
+      text += ' La corrección de convexidad, $\\delta_k$, se estima al construir la receta.';
     }
   } else if (spec.mean === 'ar1') {
     if (mode === 'manual') text = `El nivel de largo plazo se ha fijado manualmente en $L$ = ${isNum(drift.level) ? withUnit(drift.level, x.unit) : 'el valor indicado por el usuario'}; las trayectorias revierten hacia él${spec.seasonality ? ', con el patrón estacional superpuesto' : ''}.`;
@@ -1586,7 +1610,6 @@ function centralBlocks(ctx, x) {
     const t = pointsTable(`Curva de anclaje de ${x.label}`, obj(drift.curve).points, x, x.freq, 'Valor');
     if (t) out.push(t); else out.push(note('warn', 'La curva de anclaje no tiene puntos definidos.'));
   }
-  void P;
 
   // Lo simulado: distribución en fechas seleccionadas.
   const sv = x.sv;
@@ -2126,7 +2149,8 @@ export function inlineTokens(text) {
       const dbl = s[i + 1] === '$';
       const open = dbl ? i + 2 : i + 1;
       const j = findClose(s, dbl ? '$$' : '$', open);
-      if (j > open) { flush(); out.push({ t: 'math', v: s.slice(open, j).trim() }); i = j + (dbl ? 2 : 1); continue; }
+      // Como en Pandoc: una fórmula $…$ no empieza ni acaba en blanco (así "5 $ y 3 $" no lo es).
+      if (j > open && (dbl || (!/\s/.test(s[open]) && !/\s/.test(s[j - 1])))) { flush(); out.push({ t: 'math', v: s.slice(open, j).trim() }); i = j + (dbl ? 2 : 1); continue; }
     } else if (ch === '[' && s[i + 1] === '[') {
       const j = s.indexOf(']]', i + 2);
       if (j > i + 2) { const inner = s.slice(i + 2, j); const k = inner.indexOf('|'); buf += k >= 0 ? inner.slice(k + 1) : inner.replace(/_/g, ' '); i = j + 2; continue; }
@@ -2328,6 +2352,8 @@ table.compact { width: auto; min-width: 45%; }
 table.compact th, table.compact td { padding-right: 6mm; }
 table.compact th:last-child, table.compact td:last-child { padding-right: 0; }
 tr { break-inside: avoid; page-break-inside: avoid; }
+thead tr { break-after: avoid; page-break-after: avoid; }
+tbody tr:first-child { break-before: avoid; page-break-before: avoid; }
 .math-block { margin: 3mm 0 3.5mm 8mm; overflow-x: auto; overflow-y: hidden; break-inside: avoid; }
 math { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", "Libertinus Math", "DejaVu Math TeX Gyre", "Noto Sans Math", "Times New Roman", "DejaVu Serif", serif; font-size: 1.06em; }
 .math-block math { font-size: 1.12em; }

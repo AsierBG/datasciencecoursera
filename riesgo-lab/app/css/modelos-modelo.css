@@ -1,1 +1,129 @@
-/* modelos-modelo */
+/* Modelos · pestaña Modelo: propuesta, decisiones, calibración, comparación y variables sin histórico.
+   Solo tokens de tokens.css. Prefijo propio: mdl-. */
+
+/* ── Estado del modelo (línea fina de cabecera) ───────────────────── */
+
+.mdl-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--surface-1); border: 1px solid var(--line); border-left: 2px solid var(--warn); border-radius: var(--radius); }
+.mdl-status[data-state="ok"] { border-left-color: var(--good); }
+.mdl-status-text { display: flex; align-items: baseline; gap: var(--sp-3); flex: 1 1 320px; min-width: 0; }
+.mdl-status-text > .pill { flex: none; align-self: flex-start; margin-top: 1px; }
+.mdl-status-text .recommend-tag { margin-right: 2px; }
+
+/* Lo que propone el consejero, decisión a decisión */
+.mdl-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px var(--sp-5); }
+.mdl-steps li { display: flex; flex-direction: column; gap: 1px; padding-left: var(--sp-3); border-left: 2px solid var(--mark); min-width: 0; }
+.mdl-steps li span { font-size: var(--fs-0); text-transform: uppercase; letter-spacing: 0.06em; }
+.mdl-steps li strong { font-weight: 600; }
+
+/* ── Sección de decisiones ────────────────────────────────────────── */
+
+.mdl-section { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.mdl-section-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-4); }
+.mdl-section-head h2 { font-size: var(--fs-4); }
+.mdl-decisions { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+.mdl-decision[data-open="true"] { border-color: var(--line-strong); }
+.mdl-decision .decision-head { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; border-radius: var(--radius); }
+.mdl-decision .decision-head:hover .decision-q { color: var(--accent); }
+.mdl-decision[data-open="true"] .decision-num { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.mdl-decision-titles { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mdl-decision-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-2); }
+.mdl-decision-meta .decision-choice strong { color: var(--ink); font-weight: 600; }
+.mdl-own-tag { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); border: 1px solid var(--line-strong); padding: 1px 7px; border-radius: 2px; white-space: nowrap; }
+.mdl-chev { color: var(--ink-3); display: flex; padding-top: 3px; }
+.mdl-decision .decision-body { gap: var(--sp-4); padding-top: var(--sp-4); }
+
+/* Razonamiento del consejero */
+.mdl-advisor { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line); border-left: 2px solid var(--mark); border-radius: var(--radius); background: var(--surface-1); }
+.mdl-advisor-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+
+/* Opciones (mismas clases que ChoiceList, con id por opción) */
+.mdl-choice-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mdl-choice-line { display: block; margin-top: 0; }
+.mdl-choice-why { display: block; font-size: var(--fs-1); color: var(--warn-ink); }
+.mdl-choices .choice[disabled] { cursor: not-allowed; background: var(--surface-2); }
+.mdl-choices .choice[disabled] .choice-title, .mdl-choices .choice[disabled] .choice-text { color: var(--ink-3); }
+.mdl-choices .choice[disabled]:hover { border-color: var(--line); }
+.mdl-choices .choice-title .pill { font-weight: 500; }
+
+/* Subpanel con las entradas de la opción elegida */
+.mdl-sub { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--surface-2); border-radius: var(--radius); min-width: 0; }
+.mdl-sub:empty { display: none; }
+.mdl-sub .input, .mdl-sub .textarea { background: var(--surface-1); }
+.mdl-inline-note { border-left: 2px solid var(--line-strong); padding-left: var(--sp-3); }
+
+.mdl-season { display: flex; flex-direction: column; }
+.mdl-season-row { display: grid; grid-template-columns: minmax(200px, 0.9fr) minmax(0, 1.4fr); gap: var(--sp-1) var(--sp-4); align-items: center; padding: var(--sp-2) 0; border-top: 1px solid var(--line); }
+.mdl-season-row:first-child { border-top: 0; }
+.mdl-season-row[data-off="true"] .toggle { color: var(--ink-3); cursor: not-allowed; }
+
+/* Fichas de cada opción dentro de un Explain */
+.mdl-opt-doc { display: flex; flex-direction: column; gap: 0.5em; padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.mdl-opt-doc:first-child { border-top: 0; padding-top: 0; }
+.mdl-opt-doc h4 { font-family: var(--font-ui); }
+
+/* Justificación del usuario */
+.mdl-note.is-needed { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line-strong); border-left: 2px solid var(--mark); border-radius: var(--radius); background: var(--surface-1); }
+.mdl-note.is-needed .field > label { color: var(--ink); font-weight: 600; }
+.mdl-note .textarea { min-height: 62px; }
+
+/* ── Editor de puntos de una curva ────────────────────────────────── */
+
+.mdl-points { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.mdl-points-head, .mdl-points-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 28px; gap: var(--sp-2); align-items: center; max-width: 460px; }
+.mdl-points-head { font-size: var(--fs-0); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); }
+.mdl-points-row .input { min-width: 0; }
+.mdl-paste { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px dashed var(--line-strong); border-radius: var(--radius); background: var(--surface-1); }
+
+/* ── Modelo calibrado ─────────────────────────────────────────────── */
+
+.mdl-eqs { display: grid; grid-template-columns: minmax(110px, auto) minmax(0, 1fr); margin: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
+.mdl-eqs dt { padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4); font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); border-top: 1px solid var(--line); display: flex; align-items: center; }
+.mdl-eqs dd { margin: 0; padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-2); border-top: 1px solid var(--line); min-width: 0; overflow-x: auto; overflow-y: hidden; }
+.mdl-eqs dt:first-of-type, .mdl-eqs dd:first-of-type { border-top: 0; }
+.mdl-eqs .math-block { text-align: left; }
+.mdl-eqs .katex-display { margin: 0.35em 0; text-align: left; }
+.mdl-eqs .katex-display > .katex { text-align: left; }
+.mdl-legend .katex { font-size: 1em; }
+.mdl-read { display: block; min-width: 200px; max-width: 46ch; white-space: normal; font-family: var(--font-read); color: var(--ink); }
+.mdl-fitstats { max-width: 520px; }
+.mdl-notice-more { margin-top: var(--sp-2); }
+
+/* ── Comparar con otros modelos ───────────────────────────────────── */
+
+.mdl-cand { display: flex; flex-direction: column; gap: 5px; min-width: 230px; max-width: 420px; white-space: normal; }
+.mdl-cand-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.mdl-health { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* ── Modelos clásicos ─────────────────────────────────────────────── */
+
+.mdl-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-2); }
+.mdl-preset { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); color: var(--ink); text-align: left; cursor: pointer; min-width: 0; }
+.mdl-preset:hover { border-color: var(--ink-3); }
+.mdl-preset[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.mdl-preset[disabled] { cursor: not-allowed; background: var(--surface-2); }
+.mdl-preset[disabled] .mdl-preset-name, .mdl-preset[disabled] .mdl-preset-text { color: var(--ink-3); }
+.mdl-preset[disabled]:hover { border-color: var(--line); }
+.mdl-preset-name { font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.mdl-preset-text { font-size: var(--fs-1); color: var(--ink-2); }
+.mdl-preset-doc { border-top: 1px solid var(--line); padding-top: var(--sp-2); }
+.mdl-preset-doc > summary { cursor: pointer; font-family: var(--font-ui); font-weight: 600; list-style: none; display: flex; align-items: center; gap: var(--sp-2); }
+.mdl-preset-doc > summary::-webkit-details-marker { display: none; }
+.mdl-preset-doc > summary::before { content: "+"; font-family: var(--font-num); color: var(--accent); width: 1ch; }
+.mdl-preset-doc[open] > summary::before { content: "−"; }
+.mdl-preset-doc > .prose { margin-top: var(--sp-2); padding-left: calc(1ch + var(--sp-2)); }
+
+/* ── Pantallas estrechas ──────────────────────────────────────────── */
+
+@media (max-width: 860px) {
+  .mdl-decision .decision-head { padding: var(--sp-3); gap: var(--sp-2); }
+  .mdl-decision .decision-body { padding: var(--sp-3); }
+  .mdl-season-row { grid-template-columns: minmax(0, 1fr); }
+  .mdl-eqs { grid-template-columns: minmax(0, 1fr); }
+  .mdl-eqs dt { padding: var(--sp-2) var(--sp-3) 0; }
+  .mdl-eqs dd { border-top: 0; padding: 0 var(--sp-3) var(--sp-2); }
+  .mdl-eqs dt:first-of-type { border-top: 0; }
+  .mdl-sub, .mdl-advisor { padding: var(--sp-3); }
+  .mdl-status-text { flex-direction: column; gap: var(--sp-2); }
+  .mdl-points-head, .mdl-points-row { max-width: none; }
+}

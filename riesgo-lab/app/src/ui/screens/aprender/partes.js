@@ -61,8 +61,13 @@ export function scrollToId(id, { focus = false } = {}) {
   if (!el) return false;
   el.scrollIntoView({ block: 'start' });
   if (focus) {
-    const target = el.matches('button, [tabindex]') ? el : el.querySelector('button, [tabindex]');
-    if (target) target.focus({ preventScroll: true });
+    // Una ficha plegable recibe el foco en su título; cualquier otro elemento, en sí mismo.
+    const btn = el.querySelector(':scope > .apr-fold-head .apr-fold-btn');
+    if (btn) btn.focus({ preventScroll: true });
+    else {
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      el.focus({ preventScroll: true });
+    }
   }
   return true;
 }

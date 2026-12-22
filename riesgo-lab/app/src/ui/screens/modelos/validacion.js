@@ -15,10 +15,7 @@ import { AiBox } from '../../assistant.js';
 import { Button, Empty, Pill } from '../../components.js';
 import Residuos from './validacion/residuos.js';
 import Backtest from './validacion/backtest.js';
-import { assumedDist, deriveResiduals, readResiduals, validationContext } from './validacion/lectura.js';
-
-const BT_TONE = { good: 'good', warn: 'warn', bad: 'critical' };
-const BT_PILL = { good: 'supera la prueba', warn: 'con reservas', bad: 'no la supera' };
+import { assumedDist, deriveResiduals, readBacktest, readResiduals, validationContext } from './validacion/lectura.js';
 
 function scrollTo(id) {
   const el = typeof document !== 'undefined' ? document.getElementById(id) : null;
@@ -28,12 +25,12 @@ function scrollTo(id) {
 /** Las dos pruebas de un vistazo; cada casilla lleva a su sección. */
 function Scoreboard({ reading, loading, bt, btFresh, busy }) {
   const one = reading
-    ? { tone: reading.overall.tone, pill: reading.overall.pill }
-    : { tone: 'neutral', pill: loading ? 'calculando…' : 'sin calcular' };
+    ? { tone: reading.overall.tone, pill: reading.overall.pill, icon: reading.overall.tone === 'neutral' ? 'minus' : undefined }
+    : { tone: 'neutral', pill: loading ? 'calculando…' : 'sin calcular', icon: 'minus' };
   let two = { tone: 'neutral', pill: 'sin lanzar', icon: 'minus' };
   if (busy) two = { tone: 'info', pill: 'validando…' };
   else if (bt && !btFresh) two = { tone: 'warn', pill: 'es del modelo anterior' };
-  else if (bt && bt.verdict) two = { tone: BT_TONE[bt.verdict.level] || 'warn', pill: BT_PILL[bt.verdict.level] || 'con reservas' };
+  else if (bt) { const r = readBacktest(bt); two = { tone: r.tone, pill: r.pill }; }
   const item = (target, step, question, st) => html`<button type="button" class="val-score-item" data-tone=${st.tone} onClick=${() => scrollTo(target)}>
     <span class="val-score-step">${step}</span>
     <span class="val-score-q">${question}</span>

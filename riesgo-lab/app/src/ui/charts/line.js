@@ -63,9 +63,16 @@ export function LineChart(props) {
       if (!cnt) return;
       const [t0, t1, tc] = extent(s.t, 0, n);
       if (!tc) return;
+      // puntos sueltos (entre dos huecos): una línea no los pintaría
+      const iso = [];
+      if (cnt < n) {
+        for (let k = 0; k < n && iso.length < 4000; k++) {
+          if (Number.isFinite(s.y[k]) && !(k > 0 && Number.isFinite(s.y[k - 1])) && !(k + 1 < n && Number.isFinite(s.y[k + 1]))) iso.push(k);
+        }
+      }
       S.push({
         i, name: s.name || `Serie ${i + 1}`, t: s.t, y: s.y, n, slot: s.color || i + 1, dashed: !!s.dashed,
-        emphasis: !!s.emphasis, mn, mx, t0, t1, last: lastFinite(s.y, n), step: n > 1 ? (t1 - t0) / (n - 1) : 0,
+        emphasis: !!s.emphasis, mn, mx, t0, t1, last: lastFinite(s.y, n), step: n > 1 ? (t1 - t0) / (n - 1) : 0, iso,
       });
     });
     if (!S.length) return null;
@@ -157,6 +164,15 @@ export function LineChart(props) {
 
       const noteLayer = overlaySeries('anotaciones', chart, ({ rect, proj }) => {
         const out = bandLabels({ rect, proj }).concat(flagElements({ pal, proj, rect, markers: flags, topBand }));
+        for (const s of vis) {
+          if (s.n === 1) continue;
+          for (const k of s.iso) {
+            const px = proj.x(s.t[k]), py = proj.y(fy(s.y[k]));
+            if (px >= rect.x - 1 && px <= rect.x + rect.width + 1 && py >= rect.y - 1 && py <= rect.y + rect.height + 1) {
+              out.push({ type: 'circle', silent: true, shape: { cx: px, cy: py, r: 2.5 }, style: { fill: colorOf(s) } });
+            }
+          }
+        }
         const ends = [];
         for (const s of vis) {
           let i = Math.min(s.n, lowerBound(s.t, proj.xMax + 1e-6 * span, 0, s.n)) - 1;
@@ -272,7 +288,7 @@ export function LineChart(props) {
   const aria = model
     ? `${ariaLabel || title || 'Serie temporal'}. ${model.S.length === 1 ? 'Una serie' : `${model.S.length} series`}, ${int(Math.max(...model.S.map((s) => s.n)))} puntos, del ${dateFor(model.tMin, freq)} al ${dateFor(model.tMax, freq)}; mínimo ${auto(model.yMin)} y máximo ${auto(model.yMax)}${unit ? ` ${unit}` : ''}`
     : ariaLabel;
-  const note = logScale && model && !log ? 'La escala logarítmica no se aplica: la serie tiene valores nulos o negativos.' : null;
+  const note = logScale && model && !log && !(model.yMin > 0) ? 'La escala logarítmica no se aplica: la serie tiene valores nulos o negativos.' : null;
 
   return html`<${EChart} option=${option} empty=${!model} title=${title} subtitle=${subtitle} caption=${caption}
     ariaLabel=${aria} legend=${legend} table=${table} note=${note} tools=${tools}
