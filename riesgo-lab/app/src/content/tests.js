@@ -244,7 +244,7 @@ export const TESTS = deep({
     },
     implication: tx`Decide, dentro del bloque de **volatilidad**, entre el GARCH y sus variantes asimétricas, GJR y EGARCH.`,
     caveat: tx`
-      Es un efecto pequeño y ruidoso: un par de episodios pueden crearlo o borrarlo. Por eso la app le exige más evidencia que a los demás contrastes (un nivel del 1 %), y conviene confirmarlo con el BIC del modelo asimétrico.
+      Es un efecto pequeño y ruidoso: un par de episodios pueden crearlo o borrarlo. Por eso conviene confirmarlo con el BIC del modelo asimétrico antes de darlo por bueno.
     `,
     formula: R`\operatorname{Corr}\big(r_t,\ r_{t+1}^2\big)`,
   },
@@ -260,7 +260,7 @@ export const TESTS = deep({
       reject: tx`Si los movimientos marcados son al menos tres y triplican los esperados bajo normalidad, hay un exceso claro de extremos. Si además están aislados, son candidatos a [[salto|saltos]].`,
       keep: tx`El número de extremos es parecido al esperado: no hace falta un componente de saltos.`,
     },
-    implication: tx`Alimenta el bloque de **saltos**. El consejero solo los propone si la variable es un spot y la muestra no es corta; en los demás casos prefiere colas gruesas o GARCH.`,
+    implication: tx`Alimenta el bloque de **saltos**. El consejero solo los propone si la variable es un spot, la muestra no es corta y los saltos son sucesos raros (como mucho el 1,5 % de los pasos) con peso propio; si son frecuentes, prefiere colas gruesas y volatilidad cambiante.`,
     caveat: tx`
       Un exceso de extremos no distingue por sí solo entre saltos y rachas de volatilidad. Mira dónde caen en el gráfico: repartidos, saltos; concentrados en unas pocas épocas, GARCH.
     `,

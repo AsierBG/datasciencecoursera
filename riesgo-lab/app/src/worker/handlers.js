@@ -52,9 +52,12 @@ function needSeries(id) {
  * roza el cero, el propio diagnóstico aconseja niveles y se repite en esa escala para que la
  * evidencia (rendimientos, colas, saltos) corresponda al modelo que se va a proponer.
  */
-function diagnoseSeries(s) {
+function diagnoseSeries(s, meta = null) {
   let d = runDiagnose(s, {});
-  if (d && d.canLog && d.scale === 'log' && d.transform && d.transform.suggested === 'level') {
+  // Se repite en niveles si la serie roza el cero o si el usuario ha dicho que la variable
+  // puede ser negativa: así todo el diagnóstico se lee en la escala en la que se modelizará.
+  const wantLevel = (d && d.transform && d.transform.suggested === 'level') || !!(meta && (meta.canBeNegative || (meta.nature && meta.nature.canBeNegative)));
+  if (d && d.canLog && d.scale === 'log' && wantLevel) {
     try { d = runDiagnose(s, { scale: 'level' }); } catch { /* se queda con el primero */ }
   }
   return d;
@@ -97,7 +100,7 @@ const methods = {
 
   diagnose({ seriesId, meta }) {
     const s = needSeries(seriesId);
-    const diagnostics = diagnoseSeries(s);
+    const diagnostics = diagnoseSeries(s, meta);
     const recommendation = recommend({ ...meta, freq: s.freq }, diagnostics);
     return { diagnostics, recommendation };
   },
@@ -117,7 +120,7 @@ const methods = {
 
   async fitCandidates({ seriesId, meta, diagnostics, extra = [] }, hooks) {
     const s = needSeries(seriesId);
-    const d = diagnostics || diagnoseSeries(s);
+    const d = diagnostics || diagnoseSeries(s, meta);
     const rec = recommend({ ...meta, freq: s.freq }, d);
     // Candidatos comparables: la propuesta del consejero, sus alternativas y una rejilla de
     // volatilidades e innovaciones, todos con la misma transformación. El modelo actual del

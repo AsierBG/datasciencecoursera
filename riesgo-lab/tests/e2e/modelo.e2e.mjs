@@ -65,7 +65,7 @@ async function run(cfg) {
     const v = s.project.variables.find((x) => x.id === vid);
     const d = s.project.decisions;
     return { model: v.model, fit: v.fit, notes: v.notes, advice: v.advice, last: d[d.length - 1], nDecisions: d.length, tab: s.ui.variableTab,
-      busy: Object.keys(s.runtime.busy), candidates: (s.runtime.candidates[vid]?.value || []).map((c) => ({ name: c.name, spec: c.spec, bic: c.summary?.bic ?? null, error: c.error || null })) };
+      busy: Object.keys(s.runtime.busy), candidates: (s.runtime.candidates[vid]?.value || []).map((c) => ({ name: c.name, spec: c.spec, bic: c.summary?.bic ?? null, rank: c.rank ?? null, error: c.error || null })) };
   }, id);
   const openTab = async (id) => {
     await page.evaluate((vid) => window.__riesgoLab.navigate('modelos', { variableId: vid, variableTab: 'modelo' }), id);
@@ -164,7 +164,11 @@ async function run(cfg) {
     st = await peek(gas);
     const ok = st.candidates.filter((c) => c.bic !== null);
     check(ok.length >= 3, `se calibran ${ok.length} candidatos`);
-    check(ok.every((c, i) => i === 0 || c.bic >= ok[i - 1].bic), 'ordenados por BIC');
+    // Clasificados por BIC; EWMA (sin volatilidad de largo plazo) va al final, sin puesto.
+    const ranked = ok.filter((c) => c.rank !== null);
+    const aside = ok.filter((c) => c.rank === null);
+    check(ranked.length >= 3 && ranked.every((c, i) => i === 0 || c.bic >= ranked[i - 1].bic), 'los clasificados van ordenados por BIC');
+    check(aside.every((c) => /EWMA/i.test(c.name)) && ok.slice(ranked.length).every((c) => c.rank === null), `lo que queda fuera de la clasificación es EWMA y va al final (${aside.length})`);
     check(await page.locator('#candidatos .mdl-cand').count() === st.candidates.length, 'una fila por candidato');
     check(await page.locator('#candidatos .mdl-health .pill').count() >= ok.length, 'con píldoras de salud de los residuos');
     check(await page.locator('#candidatos .mdl-cand[data-current="true"]').count() === 1, 'el modelo actual está marcado');

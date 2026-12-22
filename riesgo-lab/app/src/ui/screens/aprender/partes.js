@@ -63,7 +63,8 @@ export function scrollToId(id, { focus = false } = {}) {
   // de golpe: recorrer media biblioteca a la vista marea y tarda.
   const main = el.closest('.main');
   const far = main ? Math.abs(el.getBoundingClientRect().top - main.getBoundingClientRect().top) > main.clientHeight * 1.5 : false;
-  el.scrollIntoView(far ? { block: 'start', behavior: 'instant' } : { block: 'start' });
+  const calm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  el.scrollIntoView(far || calm ? { block: 'start', behavior: 'instant' } : { block: 'start' });
   if (focus) {
     // Una ficha plegable recibe el foco en su título; cualquier otro elemento, en sí mismo.
     const btn = el.querySelector(':scope > .apr-fold-head .apr-fold-btn');

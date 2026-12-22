@@ -285,6 +285,9 @@ h5.apr-option-title, h6.apr-option-title { font-size: var(--fs-2); }
   .apr-ia-toggle { display: inline-flex; }
   .apr-ia[data-open="false"] .apr-ia-toggle + .apr-ia-body { display: none; }
   .apr-ia-toggle + .apr-ia-body .aibox-head { display: none; }
+  .apr-ia { gap: 0; }
+  .apr-ia[data-open="true"] .apr-ia-toggle { border-bottom-color: transparent; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .apr-ia-toggle + .apr-ia-body > .aibox { border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; padding-top: var(--sp-2); }
   .apr-search-scope { display: none; }
 
   /* La barra de pestañas se desplaza en horizontal y se desvanece en el borde */

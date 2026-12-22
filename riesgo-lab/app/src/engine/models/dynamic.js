@@ -111,6 +111,9 @@ export const LIMITS = Object.freeze({
   jumpLambdaMin: 1e-6,
   jumpLambdaMax: 0.5,
   jumpTailMass: 1e-12,
+  // Anclaje de la media: se aplica si |c/(1−φ) − media(u)| supera esta fracción de la
+  // desviación típica muestral de u.
+  meanTargetThreshold: 0.25,
 });
 
 // Posiciones del vector plano de parámetros.
@@ -365,8 +368,9 @@ function logLikCore(M, P, out) {
   if (M.jumps) return jumpLogLik(M, P, out, null);
   const u = M.u;
   const n = M.n;
-  const c = P[C];
   const phi = M.ar ? P[PHI] : 1;
+  // Con la media anclada (M.tieMu finito), c no es libre: c = (1 − φ)·μ.
+  const c = M.tieMu === M.tieMu ? (1 - phi) * M.tieMu : P[C];
   const vc = M.volCode;
   const isT = M.isT;
   let ct = -0.5 * LN_2PI;
@@ -1177,6 +1181,97 @@ function newtonPolish(M, P, idx, stats) {
   return { ll, ok: info.ok };
 }
 
+/**
+ * Estimación por máxima verosimilitud de los parámetros `free` (modifica P):
+ * 1) rejilla de arranques → 2) BFGS desde los mejores → 3) cotas activas → 4) Newton.
+ * `extraStart` (opcional) se añade a la rejilla de puntos de partida.
+ */
+function estimate(M, prelim, P, known, free, idxAll, stats, extraStart) {
+  const coords = makeCoords(M, free);
+  const starts = startCandidates(M, prelim, P, known);
+  if (extraStart) starts.unshift(extraStart);
+  const cands = starts
+    .map((Q) => ({ Q, ll: admissible(M, Q) ? logLikCore(M, Q, null) : -Infinity }))
+    .filter((s) => Number.isFinite(s.ll))
+    .sort((a, bb) => bb.ll - a.ll);
+  if (cands.length === 0) {
+    throw fail('NO_START', 'No se ha encontrado ningún punto de partida válido para estimar este modelo con estos datos (revisa los valores fijados o prueba un modelo más sencillo).');
+  }
+  let pins = coords.map(() => NaN);
+  const nStarts = Math.min(cands.length, 3);
+  // Con saltos o con series largas (> 6.000 datos) cada evaluación es cara: los
+  // arranques se exploran 30 iteraciones y solo el mejor se lleva hasta el final.
+  const explore = M.jumps || M.n > 6000 ? 30 : 0;
+  let best = null;
+  for (let s = 0; s < nStarts; s++) {
+    const r = optimiseFrom(M, coords, pins, cands[s].Q, stats, explore);
+    stats.starts++;
+    if (Number.isFinite(r.ll) && (!best || r.ll > best.ll)) best = r;
+  }
+  if (!best) throw fail('NO_CONVERGENCE', 'La estimación no ha podido arrancar con estos datos. Prueba un modelo más sencillo.');
+  if (explore) {
+    const r = optimiseFrom(M, coords, pins, best.P, stats, 0);
+    if (Number.isFinite(r.ll) && r.ll >= best.ll) best = r;
+  }
+  P.set(best.P);
+  let ll = best.ll;
+  // Cotas activas: si fijar la coordenada EN la cota no empeora ℓ, se fija y se reestima el resto.
+  for (let round = 0; round < 6; round++) {
+    let changed = false;
+    for (let a = 0; a < coords.length && !changed; a++) {
+      if (!Number.isNaN(pins[a])) continue;
+      const q = coords[a].from(P);
+      for (const bd of coords[a].bounds) {
+        if (!bd.near(q, P)) continue;
+        const pins2 = pins.slice();
+        pins2[a] = bd.value;
+        const T2 = buildTransform(coords, pins2);
+        const Q = Float64Array.from(P);
+        T2.toNat(T2.fromNat(P), Q);
+        if (!admissible(M, Q)) continue;
+        const llB = logLikCore(M, Q, null);
+        if (!(llB >= ll - 1e-7)) continue;
+        pins = pins2;
+        P.set(Q);
+        ll = llB;
+        const r = optimiseFrom(M, coords, pins, P, stats);
+        if (Number.isFinite(r.ll) && r.ll >= ll) { P.set(r.P); ll = r.ll; }
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) break;
+  }
+  // Pulido de Newton sobre los parámetros que no están en una cota.
+  const owned = new Uint8Array(NP);
+  for (const bd of activeBounds(coords, P)) for (const i of bd.owners) owned[i] = 1;
+  const idxFree = idxAll.filter((i) => free[i] && !owned[i]);
+  let pol = newtonPolish(M, P, idxFree, stats);
+  if (!pol.ok && idxFree.length > 0) {
+    // Hessiana no definida: Nelder–Mead (sin derivadas), BFGS y Newton otra vez.
+    const T = buildTransform(coords, pins);
+    const W = Float64Array.from(P);
+    const obj = (th) => { T.toNat(th, W); return admissible(M, W) ? -logLikCore(M, W, null) : Infinity; };
+    const nm = nelderMead(obj, T.fromNat(P), { tolX: 1e-9, tolF: 1e-12, maxIter: 300 * Math.max(T.dim, 1) });
+    stats.evaluations += nm.evaluations;
+    if (nm.fx < -pol.ll) T.toNat(nm.x, P);
+    const r = optimiseFrom(M, coords, pins, P, stats);
+    if (Number.isFinite(r.ll)) P.set(r.P);
+    newtonPolish(M, P, idxFree, stats);
+  }
+}
+
+/** Media y desviación típica muestral (n − 1) de una serie. */
+function meanSd(u) {
+  const n = u.length;
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += u[i];
+  mean /= n;
+  let ss = 0;
+  for (let i = 0; i < n; i++) ss += (u[i] - mean) * (u[i] - mean);
+  return { mean, sd: Math.sqrt(ss / (n - 1)) };
+}
+
 // ─────────────────────────────── API principal ───────────────────────────────
 
 function buildModel(u, spec, sigma2Init) {
@@ -1209,6 +1304,7 @@ function buildModel(u, spec, sigma2Init) {
     sigmaMin: 0,
     robust: null,
     jw: new Float64Array(0),
+    tieMu: NaN,            // media de largo plazo anclada (NaN = c libre)
   };
   if (M.jumps) {
     M.robust = robustSigma(prelim.resid);
@@ -1265,11 +1361,21 @@ export function fitDynamic(u, spec, opts = {}) {
   const stats = { evaluations: 0, iterations: 0, newton: 0, starts: 0 };
   const coords = makeCoords(M, free);
   let estimator;
+  // Anclaje de la media (solo ar1 con volatilidad no constante): ver cabecera.
+  const targetable = M.ar && M.volCode !== 0;
+  const uStats = targetable ? meanSd(u) : { mean: NaN, sd: NaN };
+  let meanTargeted = false;
+  let muJoint = null;
 
   if (allGiven) {
     estimator = 'filtro';
     if (!admissibleLoose(M, P)) {
       throw fail('PARAMS', 'Los parámetros indicados no son admisibles para este modelo (revisa signos y restricciones: ω > 0; α, β ≥ 0; persistencia < 1; ν > 2; |φ| < 1…).');
+    }
+    // Un ajuste guardado con la media anclada sigue anclado al refiltrar.
+    if (targetable && fixedParams.meanTargeted === true && free[C]) {
+      meanTargeted = true;
+      muJoint = Number.isFinite(fixedParams.muJoint) ? fixedParams.muJoint : null;
     }
   } else {
     for (const i of idxAll) {
@@ -1284,75 +1390,22 @@ export function fitDynamic(u, spec, opts = {}) {
       P[SIGMA] = Math.sqrt(prelim.b);
     } else {
       estimator = spec.dist === 'empirical' ? 'cmv' : 'mv';
-      // 1) rejilla de arranques → 2) BFGS desde los mejores → 3) cotas activas → 4) Newton.
-      const cands = startCandidates(M, prelim, P, known)
-        .map((Q) => ({ Q, ll: admissible(M, Q) ? logLikCore(M, Q, null) : -Infinity }))
-        .filter((s) => Number.isFinite(s.ll))
-        .sort((a, bb) => bb.ll - a.ll);
-      if (cands.length === 0) {
-        throw fail('NO_START', 'No se ha encontrado ningún punto de partida válido para estimar este modelo con estos datos (revisa los valores fijados o prueba un modelo más sencillo).');
-      }
-      let pins = coords.map(() => NaN);
-      const nStarts = Math.min(cands.length, 3);
-      // Con saltos o con series largas (> 6.000 datos) cada evaluación es cara: los
-      // arranques se exploran 30 iteraciones y solo el mejor se lleva hasta el final.
-      const explore = M.jumps || M.n > 6000 ? 30 : 0;
-      let best = null;
-      for (let s = 0; s < nStarts; s++) {
-        const r = optimiseFrom(M, coords, pins, cands[s].Q, stats, explore);
-        stats.starts++;
-        if (Number.isFinite(r.ll) && (!best || r.ll > best.ll)) best = r;
-      }
-      if (!best) throw fail('NO_CONVERGENCE', 'La estimación no ha podido arrancar con estos datos. Prueba un modelo más sencillo.');
-      if (explore) {
-        const r = optimiseFrom(M, coords, pins, best.P, stats, 0);
-        if (Number.isFinite(r.ll) && r.ll >= best.ll) best = r;
-      }
-      P.set(best.P);
-      let ll = best.ll;
-      // Cotas activas: si fijar la coordenada EN la cota no empeora ℓ, se fija y se reestima el resto.
-      for (let round = 0; round < 6; round++) {
-        let changed = false;
-        for (let a = 0; a < coords.length && !changed; a++) {
-          if (!Number.isNaN(pins[a])) continue;
-          const q = coords[a].from(P);
-          for (const bd of coords[a].bounds) {
-            if (!bd.near(q, P)) continue;
-            const pins2 = pins.slice();
-            pins2[a] = bd.value;
-            const T2 = buildTransform(coords, pins2);
-            const Q = Float64Array.from(P);
-            T2.toNat(T2.fromNat(P), Q);
-            if (!admissible(M, Q)) continue;
-            const llB = logLikCore(M, Q, null);
-            if (!(llB >= ll - 1e-7)) continue;
-            pins = pins2;
-            P.set(Q);
-            ll = llB;
-            const r = optimiseFrom(M, coords, pins, P, stats);
-            if (Number.isFinite(r.ll) && r.ll >= ll) { P.set(r.P); ll = r.ll; }
-            changed = true;
-            break;
-          }
+      estimate(M, prelim, P, known, free, idxAll, stats, null);
+      // Anclaje de la media (opcional): si el nivel de largo plazo de la estimación conjunta
+      // queda lejos de la media de los datos, se reestima con c = (1 − φ)·media(u).
+      if (opts.meanTargeting === true && M.ar && M.volCode !== 0 && free[C]) {
+        const mu = P[C] / (1 - P[PHI]);
+        if (Math.abs(mu - uStats.mean) > LIMITS.meanTargetThreshold * uStats.sd) {
+          meanTargeted = true;
+          muJoint = mu;
+          const freeTied = Uint8Array.from(free);
+          freeTied[C] = 0;
+          const joint = Float64Array.from(P);
+          M.tieMu = uStats.mean;
+          estimate(M, prelim, P, known, freeTied, idxAll, stats, joint);
+          P[C] = (1 - P[PHI]) * uStats.mean;
+          M.tieMu = NaN;
         }
-        if (!changed) break;
-      }
-      // Pulido de Newton sobre los parámetros que no están en una cota.
-      const owned = new Uint8Array(NP);
-      for (const bd of activeBounds(coords, P)) for (const i of bd.owners) owned[i] = 1;
-      const idxFree = idxAll.filter((i) => free[i] && !owned[i]);
-      let pol = newtonPolish(M, P, idxFree, stats);
-      if (!pol.ok && idxFree.length > 0) {
-        // Hessiana no definida: Nelder–Mead (sin derivadas), BFGS y Newton otra vez.
-        const T = buildTransform(coords, pins);
-        const W = Float64Array.from(P);
-        const obj = (th) => { T.toNat(th, W); return admissible(M, W) ? -logLikCore(M, W, null) : Infinity; };
-        const nm = nelderMead(obj, T.fromNat(P), { tolX: 1e-9, tolF: 1e-12, maxIter: 300 * Math.max(T.dim, 1) });
-        stats.evaluations += nm.evaluations;
-        if (nm.fx < -pol.ll) T.toNat(nm.x, P);
-        const r = optimiseFrom(M, coords, pins, P, stats);
-        if (Number.isFinite(r.ll)) P.set(r.P);
-        pol = newtonPolish(M, P, idxFree, stats);
       }
     }
   }
@@ -1377,9 +1430,13 @@ export function fitDynamic(u, spec, opts = {}) {
   const active = activeBounds(coords, P);
   const atBound = new Uint8Array(NP);
   for (const bd of active) for (const i of bd.owners) atBound[i] = 1;
-  const idxSe = idxAll.filter((i) => free[i] && !atBound[i]);
+  // Con la media anclada c no lleva error estándar y, al derivar respecto a φ, c se mueve
+  // con ella: c = (1 − φ)·μ, con μ = c/(1 − φ) del punto estimado.
+  const idxSe = idxAll.filter((i) => free[i] && !atBound[i] && !(meanTargeted && i === C));
   const withStderr = opts.withStderr !== false;
+  if (meanTargeted) M.tieMu = P[C] / (1 - P[PHI]);
   const info = withStderr ? observedInfo(M, P, idxSe, null) : { ok: true, skipped: true, gain: NaN, se: [] };
+  M.tieMu = NaN;
   const seFlat = new Array(NP).fill(null);
   if (info.ok && !info.skipped) idxSe.forEach((i, a) => { seFlat[i] = Number.isFinite(info.se[a]) ? info.se[a] : null; });
   const stderr = {
@@ -1407,6 +1464,8 @@ export function fitDynamic(u, spec, opts = {}) {
   }
   params.sigma2Init = M.b;
   params.fixed = idxAll.filter((i) => notEstimated[i]).map((i) => NAMES[i]);
+  params.meanTargeted = meanTargeted;
+  params.muJoint = meanTargeted ? muJoint : null;
   return {
     params,
     stderr,
@@ -1429,5 +1488,8 @@ export function fitDynamic(u, spec, opts = {}) {
       ? { sigmaMin: M.sigmaMin, jumpSigmaMin: M.sigmaMin, jumpLambdaMin: LIMITS.jumpLambdaMin, jumpLambdaMax: LIMITS.jumpLambdaMax }
       : null,
     optim: { ...stats, gain: info.ok && Number.isFinite(info.gain) ? info.gain : null },
+    meanTargeting: targetable
+      ? { applied: meanTargeted, muJoint: meanTargeted ? muJoint : null, uBar: uStats.mean, sdU: uStats.sd, threshold: LIMITS.meanTargetThreshold }
+      : null,
   };
 }
