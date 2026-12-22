@@ -999,6 +999,9 @@ test('C12 · nunca lanza error: series vacías, cortas, constantes, con NaN, sin
       assert.ok(d.notes.length > 0, `${name}: debe explicarse en notes`);
     }
   }
+  // opciones nulas o sin sentido: como si no se hubieran pasado
+  assert.doesNotThrow(() => diagnose(cases.lineal, null));
+  assert.deepEqual(diagnose(cases.escalon, { scale: 'otra', maxAcfLag: -3, maxTestObs: 'x' }).flags, diagnose(cases.escalon).flags);
   // mensajes
   assert.ok(diagnose(cases.sinDatos).notes.some((n) => n.includes('ningún valor numérico')));
   assert.ok(diagnose(cases.nueve).notes.some((n) => n.includes('solo tiene 9 observaciones')));

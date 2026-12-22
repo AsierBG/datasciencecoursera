@@ -89,6 +89,28 @@ function shape(a) {
   };
 }
 
+/**
+ * Forma media por tramos consecutivos de longitud `block` (la de una trayectoria). Con
+ * volatilidad cambiante, las colas de todo el histórico mezclan épocas tranquilas y
+ * agitadas; una trayectoria solo recorre un tramo. Medir ambos en tramos iguales compara
+ * lo comparable. Con tramos de menos de 40 puntos se mide el conjunto.
+ */
+function shapeByBlocks(a, block) {
+  const n = a.length;
+  if (block < 40 || n < 2 * block) return shape(a);
+  let tail = 0;
+  let skew = 0;
+  let k = 0;
+  const maxBlocks = 400;
+  const nBlocks = Math.floor(n / block);
+  const stride = Math.max(1, Math.floor(nBlocks / maxBlocks));
+  for (let b = 0; b < nBlocks; b += stride) {
+    const sh = shape(a.subarray(b * block, (b + 1) * block));
+    if (Number.isFinite(sh.tail) && Number.isFinite(sh.skew)) { tail += sh.tail; skew += sh.skew; k++; }
+  }
+  return k ? { tail: tail / k, skew: skew / k } : shape(a);
+}
+
 function corr(a, b) {
   const n = Math.min(a.length, b.length);
   if (n < 3) return NaN;
@@ -204,6 +226,26 @@ export function checkSimulation(recipe, summary, { series = {}, fitted = {} } = 
       }
     }
     if (!s || s.y.length < 20) continue;
+
+    // Nivel al final del horizonte (solo con reversión a la media): ¿a dónde vuelven?
+    if (v.phi < 1) {
+      const end = new Float64Array(P);
+      for (let p = 0; p < P; p++) end[p] = paths[p * nSteps + nSteps - 1];
+      end.sort();
+      const simMed = quantileOf(end, 0.5);
+      const hs = Float64Array.from(s.y).sort();
+      const lo = quantileOf(hs, 0.05);
+      const hi = quantileOf(hs, 0.95);
+      const hMed = quantileOf(hs, 0.5);
+      const okL = simMed >= lo && simMed <= hi;
+      checks.push({
+        id: `level:${v.id}`, group: 'nivel', variableId: v.id, label: `${name}: nivel típico al final del horizonte (mediana)`,
+        target: hMed, simulated: simMed, format: 'num', ok: okL,
+        detail: okL ? 'Las trayectorias terminan en torno a niveles que el histórico ha visitado con normalidad.'
+          : `Las trayectorias tienden a un nivel (${n2(simMed)}) que el histórico casi nunca alcanzó (el 90 % de sus valores está entre ${n2(lo)} y ${n2(hi)}). Revisa el nivel de largo plazo del modelo: con una reversión lenta se estima con poca precisión. Puedes fijarlo a mano o anclar la senda central a una curva.`,
+      });
+    }
+
     const hInc = historyIncrements(s, v.transform);
     if (hInc.length < 20) continue;
     const mh = moments(hInc);
@@ -227,8 +269,8 @@ export function checkSimulation(recipe, summary, { series = {}, fitted = {} } = 
     checks.push({ id: `vol:${v.id}`, group: 'volatilidad', variableId: v.id, label: `${name}: volatilidad por paso`, target: mh.std, simulated: ms.std, format: 'num', ok: okVol, detail: detVol });
 
     // Colas (medida robusta por cuantiles)
-    const sh = shape(hInc);
-    const ss = shape(inc);
+    const sh = shapeByBlocks(hInc, blk);
+    const ss = shapeByBlocks(inc, blk);
     const dT = ss.tail / sh.tail - 1;
     const okT = Math.abs(dT) <= 0.25;
     let detT;

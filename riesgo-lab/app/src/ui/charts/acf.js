@@ -3,7 +3,7 @@
 // (p. ej. lo simulado frente a lo histórico).
 
 import {
-  html, useMemo, EChart, tipEl, axisTickFormatter, niceScale, len, seriesColor, alpha, textWidth, numFont, textEl,
+  html, useMemo, useStable, EChart, tipEl, axisTickFormatter, niceScale, len, seriesColor, alpha, textWidth, numFont, textEl,
   unitGraphic, xTitle, int, num,
 } from './core.js';
 
@@ -14,9 +14,10 @@ import {
  */
 export function AcfChart(props) {
   const {
-    acf, n, compare, name = 'Histórico', maxLag = 60, lagUnit,
+    n, name = 'Histórico', maxLag = 60, lagUnit,
     title, subtitle, caption, height, compactHeight, ariaLabel,
   } = props;
+  const acf = useStable(props.acf), compare = useStable(props.compare);
 
   const model = useMemo(() => {
     const K = Math.min(len(acf) - 1, Math.max(1, Math.floor(maxLag)));

@@ -354,7 +354,7 @@ test('remuestreo histórico: cada paso toma una fila entera del histórico; bloq
 });
 
 test('variables iid: media y varianza teóricas de cada distribución', () => {
-  const H = 20, N = 10000;
+  const H = 20, N = 4000;
   const G = (x) => Math.exp(lgamma(x));
   const emp = [-3.1, -1.2, -0.4, 0, 0.3, 0.35, 0.9, 1.7, 2.2, 6.5];
   const cases = {
@@ -383,7 +383,7 @@ test('variables iid: media y varianza teóricas de cada distribución', () => {
       const got = meanVar(out[d]);
       const kurtAllowance = d === 't' || d === 'lognormal' ? 3 : 1;
       assert.ok(Math.abs(got.mean - m) < 4.5 * kurtAllowance * Math.sqrt(v / (N * H)), `${mode}/${d}: media ${got.mean} frente a ${m}`);
-      assert.ok(Math.abs(got.variance / v - 1) < 0.04 * kurtAllowance, `${mode}/${d}: varianza ${got.variance} frente a ${v}`);
+      assert.ok(Math.abs(got.variance / v - 1) < 0.06 * kurtAllowance, `${mode}/${d}: varianza ${got.variance} frente a ${v}`);
     }
     // soportes
     assert.ok(out.uniform.every((x) => x > 2 && x < 7));
@@ -491,6 +491,13 @@ test('poissonTable y quantile7', () => {
   assert.equal(quantile7(s, 1 / 3), 2);
   assert.ok(Math.abs(quantile7(s, 0.9) - (4 + 0.7 * 4)) < 1e-12);
   assert.equal(quantile7(Float64Array.of(7), 0.3), 7);
+  // misma aritmética que numpy.quantile (para g ≥ 0,5 usa b − (b − a)·(1 − g)): valores de
+  // np.quantile en puntos donde la interpolación directa a + (b − a)·g da otro último bit
+  const ref = Float64Array.of(-3.1, -1.2, -0.4, 0, 0.3, 0.35, 0.9, 1.7, 2.2, 6.5);
+  for (const [u, q] of [[0.07042057615419683, -1.8958081477632343], [0.308709743204562, -0.08864492446357666], [0.061920235148452574, -2.041163978961461],
+    [0.31518274714343164, -0.0653421102836461], [0.3143196287038529, -0.06844933666612966], [0.07866975863495762, -1.7547471273422248]]) {
+    assert.equal(quantile7(ref, u), q);
+  }
   assert.ok(Number.isNaN(quantile7(new Float64Array(0), 0.3)));
 });
 

@@ -3,7 +3,7 @@
 // en cada celda y celdas pulsables.
 
 import {
-  html, useMemo, EChart, tipEl, useChartTheme, len, mix, inkOn, textWidth, uiFont, numFont, num, int,
+  html, useMemo, useStable, EChart, tipEl, useChartTheme, len, mix, inkOn, textWidth, uiFont, numFont, num, int,
 } from './core.js';
 
 const GAP = 2;
@@ -14,8 +14,8 @@ function valueAt(matrix, i, j) {
   return Number.isFinite(v) ? v : NaN;
 }
 
-/** Geometría de la matriz para un ancho de lienzo dado. */
-function layout(pal, labels, width, maxCell) {
+/** Geometría de la matriz para un ancho de lienzo dado (y, al exportar, también un alto máximo). */
+function layout(pal, labels, width, maxCell, maxHeight) {
   const N = labels.length;
   const font = uiFont(pal, 11);
   let maxLabel = 0;
@@ -24,7 +24,12 @@ function layout(pal, labels, width, maxCell) {
   const yLabelW = yText + 10;
   // la celda mínima deja escribir la cifra con un decimal; si no caben todas, la matriz se desplaza
   const minCell = Math.max(26, Math.ceil(textWidth('−0,0', numFont(pal, 10))) + GAP + 6);
-  const cell = Math.max(minCell, Math.min(maxCell, Math.floor((width - yLabelW - 4) / N)));
+  let cell = Math.max(minCell, Math.min(maxCell, Math.floor((width - yLabelW - 4) / N)));
+  if (maxHeight) {
+    // imagen de tamaño fijo: la matriz entera tiene que caber, aunque las celdas queden pequeñas
+    const head = Math.ceil(Math.min(maxLabel, 96) * 0.71) + 16;
+    cell = Math.max(8, Math.min(cell, Math.floor((maxHeight - head - 40) / N), Math.floor((width - yLabelW - 4) / N)));
+  }
   // rótulos de columna: horizontales si caben; si no, inclinados, y verticales como último recurso
   const xText = Math.ceil(Math.min(maxLabel, 96)) + 2;
   const fits = maxLabel <= cell - 6;
@@ -41,9 +46,10 @@ function layout(pal, labels, width, maxCell) {
  */
 export function Heatmap(props) {
   const {
-    labels, matrix, onCellClick, selected, valueName = 'Correlación', maxCell = 56,
+    onCellClick, valueName = 'Correlación', maxCell = 56,
     title, subtitle, caption, ariaLabel,
   } = props;
+  const labels = useStable(props.labels), matrix = useStable(props.matrix), selected = useStable(props.selected);
   const pal0 = useChartTheme();
 
   const model = useMemo(() => {
@@ -75,8 +81,8 @@ export function Heatmap(props) {
     const sel = Array.isArray(selected) && selected.length === 2 ? selected : null;
     const isSel = (i, j) => !!sel && ((sel[0] === i && sel[1] === j) || (sel[0] === j && sel[1] === i));
     return (ctx) => {
-      const { pal, width } = ctx;
-      const L = layout(pal, names, width, maxCell);
+      const { pal } = ctx;
+      const L = layout(pal, names, ctx.inner.width, maxCell, ctx.static ? ctx.inner.height : 0);
       const colorOf = (v) => (!Number.isFinite(v) ? pal.grid : v >= 0 ? mix(pal.div.mid, pal.div.pos, Math.min(1, v)) : mix(pal.div.mid, pal.div.neg, Math.min(1, -v)));
       const fontSize = L.cell < 34 ? 10 : 11;
       const font = numFont(pal, fontSize);

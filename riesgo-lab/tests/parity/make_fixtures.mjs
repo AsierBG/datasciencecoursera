@@ -298,6 +298,29 @@ const N = 64, H = 40;
   vars = [dyn('a', 30, { mean: 'rw', d0: 0.4 }, rng), dyn('b', 30, { mean: 'ar1', phi: -0.6, d0: -0.3, vol: 'garch' }, rng), dyn('c', 30, { volBlock: { type: 'const', sigma: 0, omega: null, alpha: null, beta: null, gamma: null, lambda: null, absZMean: null, sigma2Next: 0 } }, rng), dyn('d', 30, { volBlock: { type: 'const', sigma: 0.03, omega: null, alpha: null, beta: null, gamma: null, lambda: null, absZMean: null, sigma2Next: 0.01 } }, rng)];
   fixtures.push(['edge_misc', recipe('edge_misc', settings(30, N, 'semilla de texto'), vars, dependence('historical', vars, rng, { rows: 9, blockLength: 9 }))]);
 }
+{ // 12 bis. t de Student con grados de libertad enteros (ν = 4 exacto incluido) y muchas tiradas:
+  // scipy.special.stdtrit pierde precisión justo ahí (errores de hasta 1e-5 con ν = 4), así que
+  // estas recetas vigilan que nucleo.py no dependa de esa función. Y cópula t con ν = 1 y 2
+  // (scipy.special.stdtr falla cerca de 0 con ν = 1).
+  const Ht = 40;
+  const build = (rng) => [
+    ...[3, 4, 5, 6, 8, 10].map((nu) => dyn(`t${nu}`, Ht, { dist: 't', nu, vol: 'const', mean: nu % 2 ? 'ar1' : 'rw' }, rng)),
+    iid('s_t4', 't', { nu: 4, loc: 0, scale: 1 }),
+    iid('s_t1', 't', { nu: 1, loc: 10, scale: 0.01 }),
+    iid('p_t4', 't', { nu: 4, loc: 2, scale: 3 }, 'perPath'),
+  ];
+  let rng = createRng('fx', 121);
+  let vars = build(rng);
+  fixtures.push(['t_int_gauss', recipe('t_int_gauss', settings(Ht, 1500, 44), vars, dependence('gaussian', vars, rng))]);
+  rng = createRng('fx', 121);
+  vars = build(rng);
+  fixtures.push(['t_int_indep', recipe('t_int_indep', settings(Ht, 1500, 45), vars, dependence('independent', vars, rng))]);
+  for (const nu of [1, 2]) {
+    rng = createRng('fx', 122 + nu);
+    vars = [dyn('n', Ht, { vol: 'const' }, rng), dyn('t4', Ht, { dist: 't', nu: 4, vol: 'garch' }, rng), dyn('e', Ht, { dist: 'empirical', transform: 'none' }, rng), iid('s_exp', 'exponential', { rate: 2 }), iid('s_t1', 't', { nu: 1, loc: 0, scale: 1 })];
+    fixtures.push([`t${nu}_copula`, recipe(`t${nu}_copula`, settings(Ht, 800, 46 + nu), vars, dependence('t', vars, rng, { nu }))]);
+  }
+}
 { // 13. tirada grande: 7 variables GARCH-t con cópula gaussiana (el caso de rendimiento)
   const rng = createRng('fx', 13);
   const Hb = 90;

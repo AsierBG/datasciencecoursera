@@ -280,14 +280,14 @@ def t_cola(x, nu):
 
     Se obtiene de la función beta incompleta I (scipy.special.betainc). Primero la
     probabilidad central, P(|T| ≤ |x|) = I(½, ν/2; x²/(ν + x²)); la cola es la mitad de su
-    complemento. Cuando ese complemento es pequeño (menos del 1 %) se calcula
-    directamente, P(|T| > |x|) = I(ν/2, ½; ν/(ν + x²)), para no perder precisión al
-    restar de 1.
+    complemento. Lejos del centro (x² > ν, o un complemento menor del 1 %) ese complemento
+    se calcula directamente, P(|T| > |x|) = I(ν/2, ½; ν/(ν + x²)), para no perder
+    precisión al restar de 1.
     """
     x2 = np.asarray(x, dtype=np.float64) ** 2
     central = sc.betainc(0.5, 0.5 * nu, x2 / (nu + x2))
     doble = 1.0 - central                                  # P(|T| > |x|)
-    lejos = central > 0.99
+    lejos = (x2 > nu) | (central > 0.99)
     doble[lejos] = sc.betainc(0.5 * nu, 0.5, nu / (nu + x2[lejos]))
     return 0.5 * doble
 

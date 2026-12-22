@@ -178,6 +178,7 @@ export function manualDynamic(spec, { freq, lastT, lastValue } = {}) {
     seasonal,
     sigma2Init: null,
     fixed: names.slice(),
+    modelKey: null,
   };
   // Varianza del primer paso: nivel incondicional (con saltos, solo la parte difusiva).
   let sigma2Next;

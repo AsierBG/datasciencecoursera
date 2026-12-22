@@ -47,6 +47,7 @@ import {
 } from './store.js';
 import { saveFile } from './platform.js';
 import { adoptProject, createProject } from './storage.js';
+import { toast } from './components.js';
 
 // ── Especificaciones por defecto ─────────────────────────────────────────────
 
@@ -320,7 +321,15 @@ export async function ensureFitView(variableId) {
   return value;
 }
 
-/** Adopta la propuesta del consejero y calibra. */
+const blocksKey = (m) => JSON.stringify([m.transform, m.seasonality, m.mean, m.vol, m.dist, m.jumps]);
+
+/**
+ * Adopta la propuesta del consejero y calibra. Red de seguridad: si la propuesta no se
+ * puede calibrar con garantías (el optimizador no converge o un parámetro queda pegado a
+ * su límite), se calibran los modelos comparables y se adopta el de mejor BIC entre los
+ * que sí convergen. El cambio queda anotado en el registro de decisiones y en
+ * `variable.advice.fallback = { from, to, reason }`.
+ */
 export async function applyRecommendation(variableId) {
   const v = variableById(variableId);
   const out = await ensureDiagnostics(variableId);
@@ -333,7 +342,30 @@ export async function applyRecommendation(variableId) {
       detail: rec.steps.map((s) => `${BLOCK_LABELS[s.decision] || s.decision}: ${s.label}.`).join(' '),
     },
   });
-  return fitVariable(variableId);
+  const summary = await fitVariable(variableId);
+  if (!summary || summary.converged !== false) return summary;
+  let list = [];
+  try { list = await fitCandidates(variableId); } catch { list = []; }
+  const best = list.find((c) => c.summary && c.summary.converged !== false);
+  if (!best || blocksKey(best.spec) === blocksKey(rec.primary.spec)) return summary;
+  const reason = summary.message || 'la calibración no ha convergido';
+  updateVariable(variableId, (x) => {
+    x.model = structuredClone(best.spec);
+    x.model.drift = structuredClone(rec.primary.spec.drift);
+    x.model.params = best.summary.params;
+    x.model.paramsSource = 'fit';
+    x.fit = best.summary;
+    if (x.advice) x.advice.fallback = { from: rec.primary.name, to: best.name, reason };
+  }, {
+    decision: {
+      scope: `variable:${variableId}`, key: 'modelo', choice: best.presetId || 'custom', source: 'consejero',
+      title: `«${v.name}» · La propuesta inicial no se pudo calibrar con garantías; se adopta ${best.name}`,
+      detail: `${rec.primary.name}: ${reason} Entre los modelos comparables que sí convergen, ${best.name} es el de mejor BIC.`,
+    },
+  });
+  setRuntimeItem('fits', variableId, null);
+  toast(`${v.name}: la propuesta inicial no calibraba bien y se ha adoptado ${best.name}. Tienes el porqué en la pestaña Modelo.`);
+  return best.summary;
 }
 
 /** Calibra los modelos candidatos para compararlos. */

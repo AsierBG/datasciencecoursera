@@ -3,7 +3,7 @@
 // segunda serie dibujada como marcadores.
 
 import {
-  html, useMemo, EChart, tipEl, axisTickFormatter, valueFormat, len, seriesColor, seriesVar, alpha, textWidth, numFont,
+  html, useMemo, useStable, EChart, tipEl, axisTickFormatter, valueFormat, len, seriesColor, seriesVar, alpha, textWidth, numFont,
   unitGraphic, int,
 } from './core.js';
 
@@ -16,10 +16,12 @@ import {
  */
 export function BarChart(props) {
   const {
-    categories, values, horizontal = false, unit = '', percent = false, errorLow, errorHigh, highlight, compare,
+    horizontal = false, unit = '', percent = false,
     name = 'Valor', color = 1, labels = 'auto', xLabel,
     title, subtitle, caption, height, compactHeight, ariaLabel,
   } = props;
+  const categories = useStable(props.categories), values = useStable(props.values), compare = useStable(props.compare);
+  const errorLow = useStable(props.errorLow), errorHigh = useStable(props.errorHigh), highlight = useStable(props.highlight);
 
   const model = useMemo(() => {
     const n = Math.min(len(categories), len(values));
@@ -44,7 +46,7 @@ export function BarChart(props) {
     return { n, cats, v, hasErr, cmp, hl, iMax, iMin };
   }, [categories, values, errorLow, errorHigh, highlight, compare]);
 
-  const vf = useMemo(() => valueFormat({ unit, percent }), [unit, percent]);
+  const vf = useMemo(() => valueFormat({ unit, percent, ref: model ? Math.max(Math.abs(model.v[model.iMax]), Math.abs(model.v[model.iMin])) : undefined }), [unit, percent, model]);
 
   const option = useMemo(() => {
     if (!model) return null;

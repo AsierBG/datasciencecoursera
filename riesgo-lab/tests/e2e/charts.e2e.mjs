@@ -318,7 +318,7 @@ async function perfCheck(page, tag) {
     return { zoom: a.reduce((s, v) => s + v, 0) / a.length, w: Math.round(r.width) };
   });
   ok(`[${tag}] abanico de 2.160 pasos: repintar tras un zoom ≈ ${Math.round(upd.zoom)} ms (lienzo de ${upd.w} px)`);
-  // coste de mover el paso seleccionado (clic → repintado completo) en el abanico de la galería
+  // coste de mover el paso seleccionado en el abanico de la galería: de la pulsación al último repintado
   const fan = page.locator('#fan .chart-plot').first();
   await fan.scrollIntoViewIfNeeded();
   const fb = await fan.boundingBox();
@@ -326,22 +326,21 @@ async function perfCheck(page, tag) {
   for (const f of [0.5, 0.62, 0.7, 0.8]) {
     await fan.evaluate((plot) => {
       const inst = window.echarts.getInstanceByDom(plot);
-      window.__selT = null;
-      const t0 = performance.now();
       const zr = inst.getZr();
-      const onClick = () => { window.__selT0 = performance.now(); zr.off('click', onClick); };
+      window.__sel = { t0: 0, last: 0 };
+      const onClick = () => { window.__sel.t0 = performance.now(); zr.off('click', onClick); };
       zr.on('click', onClick);
-      const done = () => { if (window.__selT0) { inst.off('finished', done); window.__selT = performance.now() - window.__selT0; window.__selT0 = 0; } };
+      const done = () => { if (window.__sel.t0) window.__sel.last = performance.now() - window.__sel.t0; };
       inst.on('finished', done);
-      void t0;
+      setTimeout(() => inst.off('finished', done), 700);
     });
     if (page.viewportSize().width < 600) await page.touchscreen.tap(fb.x + fb.width * f, fb.y + fb.height * 0.4); else await page.mouse.click(fb.x + fb.width * f, fb.y + fb.height * 0.4);
-    await page.waitForFunction(() => window.__selT !== null, null, { timeout: 5000 }).catch(() => {});
-    const v = await page.evaluate(() => window.__selT);
-    if (v !== null) sel.push(v);
+    await page.waitForTimeout(750);
+    const v = await page.evaluate(() => window.__sel.last);
+    if (v > 0) sel.push(v);
   }
   if (!sel.length) fail(`[${tag}] no se pudo medir el cambio de paso`);
-  else ok(`[${tag}] abanico de 90 pasos: de pulsar a repintado con el nuevo paso ≈ ${Math.round(sel.reduce((a, c) => a + c, 0) / sel.length)} ms`);
+  else ok(`[${tag}] abanico de 90 pasos: de pulsar a quedar repintado con el nuevo paso ≈ ${Math.round(sel.reduce((a, c) => a + c, 0) / sel.length)} ms (máx. ${Math.round(Math.max(...sel))} ms)`);
   await page.locator('#fan .card').first().screenshot({ path: join(outDir, `charts-${tag}-fan-selected.png`) });
   await page.locator('#perf').screenshot({ path: join(outDir, `charts-${tag}-perf.png`) });
   return rows;

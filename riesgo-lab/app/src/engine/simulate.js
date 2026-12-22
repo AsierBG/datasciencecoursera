@@ -39,8 +39,11 @@
  *     marginal normal (innovación normal, iid normal o lognormal) con cópula gaussiana: z = g
  *     marginal t con cópula t de los mismos grados de libertad:                          z = x·escala
  * Marginal t en JS: se evalúa con una tabla de g ↦ T_ν⁻¹(Φ(g)) (interpolación de Hermite
- * de 5.º grado con derivadas exactas, error < 1e-12 relativo frente a la evaluación
- * directa; fuera de |g| < 8,5 se evalúa directamente). Python llama a scipy.
+ * de 5.º grado con derivadas exactas, error < 1e-11 relativo frente a la evaluación
+ * directa; fuera de |g| < 8,5 se evalúa directamente). Python calcula T_ν y T_ν⁻¹ con la
+ * beta incompleta de scipy (betainc / betaincinv) y no con stdtr / stdtrit, que pierden
+ * precisión para algunos grados de libertad (stdtrit con ν = 4 falla hasta en 1e-5).
+ * Cuantil empírico: tipo 7 con la misma aritmética que numpy.quantile (bit a bit).
  * Poisson (saltos e iid): n = menor entero con F(n) ≥ u, con F tabulada por recurrencia
  * desde la moda y normalizada (solo sumas, productos y cocientes: bit a bit igual en
  * Python).

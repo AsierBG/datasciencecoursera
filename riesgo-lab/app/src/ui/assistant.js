@@ -66,7 +66,8 @@ function describeFit(fit) {
   if (!fit) return 'sin calibrar';
   const d = fit.derived || {};
   const bits = [];
-  if (Number.isFinite(d.annualVol)) bits.push(`volatilidad anualizada ${pct(d.annualVol, 1)}`);
+  const isLog = fit.spec?.transform === 'log';
+  if (Number.isFinite(d.annualVol)) bits.push(isLog ? `volatilidad anualizada ${pct(d.annualVol, 1)}` : `volatilidad anualizada ${fx(d.annualVol, 3)} (en unidades de la variable, el modelo trabaja en niveles)`);
   if (Number.isFinite(d.halfLife)) bits.push(`semivida ${fx(d.halfLife, 3)} pasos`);
   if (Number.isFinite(d.longRunLevel)) bits.push(`nivel de largo plazo ${fx(d.longRunLevel)}`);
   if (Number.isFinite(d.persistence)) bits.push(`persistencia ${fx(d.persistence, 3)}`);

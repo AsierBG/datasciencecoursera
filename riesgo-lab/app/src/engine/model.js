@@ -22,7 +22,9 @@
  * ───────────
  *   { spec,                       // la especificación usada, con params y paramsSource
  *     params,                     // { c, phi, sigma, omega, alpha, beta, gamma, lambda, nu, jump, seasonal,
- *                                 //   sigma2Init, fixed }  (por paso, espacio transformado; null = no aplica)
+ *                                 //   sigma2Init, fixed, modelKey }  (por paso, espacio transformado; null = no aplica)
+ *                                 //   sigma2Init = b, arranque de la varianza · fixed = parámetros no estimados ·
+ *                                 //   modelKey = firma del modelo al que pertenecen
  *     stderr,                     // mismos nombres; null si no hay (fijo, en una cota o hessiana no definida)
  *     nObs, nParams,              // nObs = n − 1 residuos; nParams = dinámicos estimados + coeficientes estacionales
  *     logLik,                     // log-verosimilitud de x (espacio transformado): la que dan arch/statsmodels
@@ -40,12 +42,18 @@
  *     derived: { ppy, halfLife, longRunLevel, longRunMeanX, stationarySd, longRunVol, persistence,
  *                volHalfLife, annualVol, annualVolNow, annualDrift, jumpsPerYear, jumpMean, jumpStd },
  *     residualDiagnostics: { jb, lbZ, lbZ2, archLM } }       // cada uno { name, stat, pValue, reject, df, lags }
+ *                                 // jb lleva además skew, kurt (exceso) y relevant (false si dist ≠ 'normal':
+ *                                 // con colas t o empíricas, que z no sea normal es lo esperado)
+ *                                 // Ljung–Box con 10 retardos sobre z (gl − 1 si ar1) y z² (gl − nº de
+ *                                 // parámetros dinámicos de la volatilidad); ARCH-LM de Engle con 5 retardos
  *   FitSummary = lo mismo sin `fitted`, `seasonalFit` ni `innov.sample`, con todo en JSON puro.
  *
  * Notas
  *   · `fixedParams` completo (p. ej. `spec.params` de un proyecto guardado) no optimiza:
  *     filtra con esos parámetros y devuelve exactamente lo mismo que el ajuste original.
  *     Parcial (p. ej. `{ lambda: 0.94 }`, la λ de RiskMetrics) fija esos y estima el resto.
+ *     Si `fixedParams.modelKey` no corresponde a la especificación actual (los parámetros
+ *     son de otro modelo), se ignoran, se recalibra y se avisa en `warnings`.
  *   · `withStderr: false` omite la hessiana (errores estándar a null): útil cuando se
  *     refiltra muchas veces, como en la validación fuera de muestra.
  *   · Todo es determinista: mismos datos y misma especificación → mismo resultado.
@@ -55,7 +63,7 @@ import { periodsPerYear, detectFreq } from './core/time.js';
 import { chi2Sf } from './core/special.js';
 import { ols } from './core/linalg.js';
 import {
-  fitDynamic, validateDynamicSpec, unconditionalVariance, volPersistence,
+  fitDynamic, validateDynamicSpec, unconditionalVariance, volPersistence, LIMITS,
 } from './models/dynamic.js';
 import {
   fitSeasonal, evalSeasonal, seasonalShape, normalizeSeasonality, seasonalWarnings,
@@ -152,7 +160,9 @@ function residualDiagnostics(z, spec, fixed) {
   const z2 = new Float64Array(m);
   for (let i = 0; i < m; i++) z2[i] = z[i] * z[i];
   return {
-    jb: jarqueBera(z),
+    // Jarque–Bera contrasta la normalidad de z: solo es un fallo del modelo si las
+    // innovaciones se han supuesto normales (con colas t o empíricas, rechazar es lo esperado).
+    jb: { ...jarqueBera(z), relevant: spec.dist === 'normal' },
     lbZ: ljungBox(z, lags, dfMean, 'Ljung–Box (residuos)'),
     lbZ2: ljungBox(z2, lags, volDyn, 'Ljung–Box (residuos al cuadrado)'),
     archLM: archLM(z, arLags),
@@ -179,21 +189,25 @@ function computeDerived(spec, params, freq, state, sigmaSeries) {
     longRunLevel: null,      // nivel de largo plazo en unidades originales (con 'log' es una mediana)
     longRunMeanX: null,      // el mismo nivel en el espacio transformado
     stationarySd: null,      // desviación estacionaria de u: σ/√(1−φ²)
-    longRunVol: null,        // desviación incondicional de ε por paso
+    longRunVol: null,        // desviación incondicional de ε por paso (null con EWMA o persistencia en la cota)
     persistence: null,       // persistencia de la volatilidad (garch α+β · gjr α+γ/2+β · egarch β · ewma 1)
     volHalfLife: null,       // pasos que tarda en deshacerse la mitad de un shock de volatilidad
-    annualVol: null,         // longRunVol·√ppy (ewma: media muestral de σ²_t)
+    annualVol: null,         // longRunVol·√ppy (sin nivel de largo plazo: raíz de la media muestral de σ²_t)
     annualVolNow: null,      // volatilidad con la que arranca la simulación, anualizada
     annualDrift: null,       // rw: (c + λ_J·μ_J)·ppy
     jumpsPerYear: null,
     jumpMean: jump ? jump.mu : null,
     jumpStd: jump ? jump.sigma : null,
   };
-  const uncond = unconditionalVariance(spec, params);
+  const pers = volPersistence(spec, params);
+  // Con la persistencia en su cota (modelo integrado) la varianza de largo plazo no es
+  // fiable (ω/(1−persistencia) con un denominador de 1e-5): se trata como EWMA.
+  const integrated = pers !== null && Math.abs(pers) >= LIMITS.persistenceMax * (1 - 1e-9);
+  const uncond = integrated ? null : unconditionalVariance(spec, params);
   if (uncond !== null && uncond > 0 && Number.isFinite(uncond)) {
     d.longRunVol = Math.sqrt(uncond);
     d.annualVol = d.longRunVol * Math.sqrt(ppy);
-  } else if (spec.vol === 'ewma') {
+  } else if (spec.vol !== 'const') {
     let v = NaN;
     if (sigmaSeries && sigmaSeries.length) {
       let s = 0;
@@ -202,7 +216,6 @@ function computeDerived(spec, params, freq, state, sigmaSeries) {
     } else if (params.sigma > 0) v = params.sigma * params.sigma;
     if (v > 0) d.annualVol = Math.sqrt(v * ppy);
   }
-  const pers = volPersistence(spec, params);
   if (pers !== null) {
     d.persistence = pers;
     if (pers > 0 && pers < 1) d.volHalfLife = Math.log(0.5) / Math.log(pers);
@@ -250,6 +263,14 @@ function normalizeSpec(spec) {
   return s;
 }
 
+/** Firma de la estructura del modelo: los parámetros guardados solo valen para ella. */
+function modelKeyOf(sp, seasonalCfg) {
+  const seas = seasonalCfg
+    ? `${seasonalCfg.components.join('+')}${seasonalCfg.trend ? '+trend' : ''}${seasonalCfg.interactHodDow ? '+hodxdow' : ''}`
+    : '-';
+  return [sp.transform, sp.mean, sp.vol, sp.dist, sp.jumps ? 'jumps' : '-', seas].join('|');
+}
+
 function empiricalSample(z) {
   const m = z.length;
   let mean = 0;
@@ -291,13 +312,20 @@ export function fitModel(series, spec, opts = {}) {
     throw fail('LOG_NONPOSITIVE', `La serie tiene ${nonPos} ${nonPos === 1 ? 'valor' : 'valores'} menor o igual que cero (mínimo ${fmt(minY)}): no admite la transformación logarítmica. Modeliza el nivel sin transformar ('none').`);
   }
   const freq = series.freq || detectFreq(t).freq || null;
-  const fixedParams = opts.fixedParams && typeof opts.fixedParams === 'object' ? opts.fixedParams : null;
+  const warnings = [];
+  const seasonalCfg = normalizeSeasonality(sp.seasonality, freq, t);
+  // Unos parámetros guardados solo valen para el modelo con el que se estimaron: si la
+  // estructura ha cambiado (otra volatilidad, otra transformación…), se recalibra.
+  const modelKey = modelKeyOf(sp, seasonalCfg);
+  let fixedParams = opts.fixedParams && typeof opts.fixedParams === 'object' ? opts.fixedParams : null;
+  if (fixedParams && typeof fixedParams.modelKey === 'string' && fixedParams.modelKey !== modelKey) {
+    fixedParams = null;
+    warnings.push('Los parámetros guardados eran de otro modelo: se ha vuelto a calibrar con la especificación actual.');
+  }
 
   const x = sp.transform === 'log' ? Float64Array.from(y, Math.log) : y;
 
   // ── 1) estacionalidad (OLS) ──
-  const warnings = [];
-  const seasonalCfg = normalizeSeasonality(sp.seasonality, freq, t);
   let seasonal = null;
   let seasonalFit = null;
   let u = x;
@@ -319,7 +347,7 @@ export function fitModel(series, spec, opts = {}) {
   // ── 2) dinámica (máxima verosimilitud) ──
   const dyn = fitDynamic(u, sp, { fixedParams, withStderr: opts.withStderr !== false });
   warnings.push(...dyn.warnings);
-  const params = { ...dyn.params, seasonal };
+  const params = { ...dyn.params, seasonal, modelKey };
   const m = dyn.nObs;
   const nParams = dyn.nParams + (seasonal ? seasonal.nCoef : 0);
   let jac = 0;

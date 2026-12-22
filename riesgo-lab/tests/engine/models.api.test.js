@@ -153,6 +153,15 @@ test('fitModel: magnitudes derivadas', () => {
   let s2 = 0;
   for (const s of ew.fitted.sigma) s2 += s * s;
   assert.ok(relDiff(ew.derived.annualVol, Math.sqrt((s2 / ew.fitted.sigma.length) * 252)) < 1e-12);
+  // Persistencia en la cota (GARCH integrado): sin volatilidad de largo plazo; la anual es la muestral.
+  const ig = fitModel(spot, spec({ transform: 'log', vol: 'garch', dist: 't' }));
+  assert.equal(ig.converged, false);
+  assert.ok(ig.onBound.includes('beta'));
+  assert.equal(ig.derived.longRunVol, null);
+  assert.ok(ig.derived.persistence > 0.9999);
+  let v2 = 0;
+  for (const sg of ig.fitted.sigma) v2 += sg * sg;
+  assert.ok(relDiff(ig.derived.annualVol, Math.sqrt((v2 / ig.fitted.sigma.length) * 365)) < 1e-12);
   const j = fitModel(S.sim_jump, spec({ transform: 'none', mean: 'ar1', jumps: true }));
   const pj = j.params.jump;
   assert.ok(relDiff(j.derived.jumpsPerYear, pj.lambda * 365) < 1e-14);
@@ -185,11 +194,14 @@ test('fitModel: contrastes sobre los residuos estandarizados', () => {
   assert.equal(rd.lbZ2.reject, false);
   assert.equal(rd.archLM.reject, false);
   assert.equal(rd.jb.reject, true, 'los residuos t(6) no son normales');
+  assert.equal(rd.jb.relevant, false, 'con colas t, que z no sea normal es lo esperado');
+  assert.ok(rd.jb.kurt > 0);
   // El paseo aleatorio con volatilidad constante deja efectos ARCH sin explicar.
   const c = fitModel(elec, spec());
   assert.equal(c.residualDiagnostics.lbZ2.reject, true);
   assert.equal(c.residualDiagnostics.archLM.reject, true);
   assert.equal(c.residualDiagnostics.lbZ2.df, 10);
+  assert.equal(c.residualDiagnostics.jb.relevant, true);
   // AR(1): un grado de libertad menos en Ljung–Box.
   const a = fitModel(spot, spec({ transform: 'none', mean: 'ar1' }));
   assert.equal(a.residualDiagnostics.lbZ.df, 9);
@@ -288,6 +300,19 @@ test('fixedParams reproduce el ajuste completo bit a bit (como al reabrir un pro
   assert.equal(e2.logLik, e.logLik);
   assert.deepEqual(e2.stderr, e.stderr);
   assert.equal(e2.aic, e.aic);
+  // Parámetros guardados de OTRO modelo (el usuario cambió GARCH por GJR): se recalibra y se avisa.
+  const garch = fitModel(elec, spec({ vol: 'garch', dist: 't' }));
+  assert.equal(garch.params.modelKey, 'log|rw|garch|t|-|-');
+  const gjr = fitModel(elec, spec({ vol: 'gjr', dist: 't' }), { fixedParams: garch.params });
+  const gjrFresh = fitModel(elec, spec({ vol: 'gjr', dist: 't' }));
+  assert.equal(gjr.estimator, 'mv');
+  assert.equal(gjr.logLik, gjrFresh.logLik);
+  assert.deepEqual(gjr.params.fixed, []);
+  assert.ok(gjr.warnings.some((w) => /eran de otro modelo/.test(w)));
+  assert.ok(!gjrFresh.warnings.some((w) => /eran de otro modelo/.test(w)));
+  const none = fitModel(elec, spec({ transform: 'none', vol: 'garch', dist: 't' }), { fixedParams: garch.params });
+  assert.equal(none.estimator, 'mv');
+  assert.equal(fitModel(spot, spec({ transform: 'none', mean: 'ar1', seasonality: { components: ['dow'], trend: true } })).params.modelKey, 'none|ar1|const|normal|-|dow+trend');
   // withStderr: false → mismos números sin hessiana.
   const fast = fitModel(elec, spec({ vol: 'garch', dist: 't' }), { fixedParams: fitModel(elec, spec({ vol: 'garch', dist: 't' })).params, withStderr: false });
   assert.equal(fast.stderr.alpha, null);

@@ -26,26 +26,32 @@
  *   }
  *   Block =
  *     | { type: 'heading', level: 3 | 4, text }                       texto llano
- *     | { type: 'p', text }
- *     | { type: 'list', items: [text] }
- *     | { type: 'kv', items: [[label, value]] }                       label: texto llano
- *     | { type: 'table', caption?, columns: [{ label, align? }], rows: [[celda]] }
- *     | { type: 'math', tex }
- *     | { type: 'note', tone: 'info' | 'warn', text }
- *     | { type: 'figure', id, caption }
+ *     | { type: 'p', text }                                           con marcado en línea
+ *     | { type: 'list', items: [text] }                               con marcado en línea
+ *     | { type: 'kv', items: [[label, value]] }                       texto llano
+ *     | { type: 'table', caption?, columns: [{ label, align: 'left' | 'right' }], rows: [[celda]] }   texto llano
+ *     | { type: 'math', tex }                                         TeX sin delimitadores
+ *     | { type: 'note', tone: 'info' | 'warn', text }                 con marcado en línea
+ *     | { type: 'figure', id, caption }                               texto llano
  *
  *   renderMarkdown(model) → string                                    Markdown (GFM), mates con $…$ / $$…$$
  *   renderHtml(model, { figures = {}, mathToHtml = null } = {}) → string     documento HTML autónomo
+ *   inlineTokens(text) → [{ t: 'text', v } | { t: 'b' | 'i', c: tokens } | { t: 'math', v }]
+ *                                                                     trozos de un texto con marcado en línea
  *
- * Texto enriquecido
- * ─────────────────
- * Los campos `text`, los elementos de lista, las celdas, los valores de `kv` y los pies de
- * tabla y figura usan el marcado en línea de content/markup.js: **negrita**, *cursiva* y
- * matemáticas $…$. Los enlaces al glosario [[id]] / [[id|texto]] se sustituyen por su texto
- * visible al construir el modelo. Además se admite el escape con barra invertida de los
- * cuatro caracteres con significado (\\ \* \$ \[): todo texto que viene del usuario
- * (nombres, unidades, notas, nombres de archivo) se inserta escapado así, de modo que
- * nunca se interpreta como marcado. Los títulos y encabezados son texto llano.
+ * Texto enriquecido y texto llano
+ * ────────────────────────────────
+ * Llevan el marcado en línea de content/markup.js (**negrita**, *cursiva*, matemáticas $…$)
+ * los campos `text` de `p` y `note` y los elementos de `list`. Todo lo demás es TEXTO LLANO
+ * y se pinta tal cual: títulos, encabezados, etiquetas y valores de `kv`, rótulos de columna,
+ * celdas y pies de tabla y de figura (los símbolos van ahí en Unicode: ϕ, σ, λ_J…).
+ * Los enlaces al glosario [[id]] / [[id|texto]] se sustituyen por su texto visible al
+ * construir el modelo.
+ * El texto que viene del usuario (nombres, unidades, notas, nombres de archivo) nunca se
+ * interpreta como marcado: en los campos con marcado, sus caracteres con significado se
+ * guardan seguidos de la marca invisible U+2060 ("$\u2060", "[\u2060" y, para el asterisco,
+ * "∗\u2060"), que `inlineTokens` y los dos volcados deshacen. Quien pinte el modelo por su
+ * cuenta puede usar `inlineTokens(text)` para obtener los mismos trozos que usa el informe.
  *
  * Los textos largos salen de content/index.js (REPORT_TEXT, LIMITATIONS, PARAMS, TESTS,
  * GLOSSARY…). Si ese módulo o alguno de sus textos no está disponible, se usa una
@@ -77,9 +83,14 @@ const longStr = (x) => (typeof x === 'string' && x.trim() ? x : '');
 const seq = (x) => (x && typeof x.length === 'number' ? x : []);
 const DAY = 86_400_000;
 
-/** Texto del usuario listo para insertarse en texto enriquecido (una línea, sin marcado). */
+/**
+ * Marca invisible (U+2060) que acompaña a los caracteres del usuario que, sin ella, serían
+ * marcado. Es invisible también para quien pinte el texto sin conocer el convenio.
+ */
+const WJ = '\u2060';
+/** Texto del usuario listo para insertarse en texto con marcado (una línea, nunca se interpreta). */
 function lit(text) {
-  return str(text).replace(/\s+/g, ' ').replace(/[\\*$[]/g, '\\$&');
+  return str(text).replace(/\u2060/g, '').replace(/\s+/g, ' ').replace(/\*/g, `\u2217${WJ}`).replace(/[$[]/g, `$&${WJ}`);
 }
 const quote = (text) => `«${lit(text)}»`;
 /** Cita que cierra una frase: el punto va fuera de las comillas. */
@@ -317,6 +328,7 @@ const FB = {
     sin_historico: { title: 'Variables sin histórico', text: 'Alguna variable se ha definido por parámetros, sin datos. Sus parámetros proceden del juicio experto y no han podido contrastarse ni validarse estadísticamente; su dependencia con las demás variables tampoco se ha estimado.' },
     horizonte_largo: { title: 'Horizonte largo frente al histórico', text: 'El horizonte simulado es largo en comparación con el histórico disponible. La incertidumbre de los parámetros, en particular la de la deriva y la del nivel de largo plazo, pesa más cuanto más lejos se simula.' },
     medida_real: { title: 'Medida de probabilidad real', text: 'Los modelos se calibran con precios históricos y describen la dinámica bajo la medida de probabilidad real (salvo en el nivel central, cuando se ancla a una curva de mercado). No son, por construcción, modelos de valoración neutral al riesgo.' },
+    media_log_colas_t: { title: 'Media no finita con colas t en logaritmos', text: 'En un modelo en logaritmos con innovaciones t de Student, la esperanza teórica de la variable simulada no es finita. La media de las trayectorias es un estadístico muestral dominado por unas pocas trayectorias extremas, y lo mismo ocurre con la corrección de convexidad cuando se ancla la media a una curva. La mediana y los percentiles no se ven afectados.' },
     empirica_acotada: { title: 'Remuestreo acotado por el histórico', text: 'Las innovaciones empíricas y el remuestreo histórico conjunto solo reproducen shocks ya observados: en un paso no se generan movimientos más extremos que los del histórico.' },
   },
   params: {
@@ -371,7 +383,7 @@ const OPTION_LABEL = {
 const COMPONENT_LABEL = { hod: 'hora del día', dow: 'día de la semana', moy: 'mes del año' };
 const KIND_LABEL = { historical: 'Histórico', parametric: 'Por parámetros', deterministic: 'Determinista' };
 const SOURCE_LABEL = { usuario: 'Usuario', consejero: 'Consejero', claude: 'Claude' };
-const SOURCE_AGENT = { usuario: 'el usuario', consejero: 'el consejero de la aplicación', claude: 'Claude, el asistente integrado' };
+const SOURCE_AGENT = { usuario: 'el usuario', consejero: 'el usuario, a propuesta del consejero de la aplicación', claude: 'el usuario, a sugerencia de Claude (el asistente integrado)' };
 const METHOD_LABEL = { pearson: 'Pearson', spearman: 'Spearman', kendall: 'Kendall' };
 const IID_NAMES = {
   normal: 'Normal', lognormal: 'Lognormal', t: 't de Student', uniform: 'Uniforme', triangular: 'Triangular', pert: 'PERT',
@@ -394,16 +406,18 @@ const h3 = (text) => ({ type: 'heading', level: 3, text: str(text) });
 const h4 = (text) => ({ type: 'heading', level: 4, text: str(text) });
 const para = (text) => ({ type: 'p', text: str(text) });
 const list = (items) => ({ type: 'list', items: arr(items).map(str).filter(Boolean) });
-const kv = (items) => ({ type: 'kv', items: arr(items).filter((it) => it && str(it[0]) && str(it[1])).map((it) => [str(it[0]), str(it[1])]) });
+// Los valores de kv, las celdas y los pies son texto llano: se escriben como el resto (con
+// `lit` para el texto del usuario) y aquí se les quita el marcado.
+const kv = (items) => ({ type: 'kv', items: arr(items).filter((it) => it && str(it[0]) && str(it[1])).map((it) => [str(it[0]), plainOf(it[1])]) });
 const table = (caption, columns, rows) => ({
   type: 'table',
-  caption: str(caption),
+  caption: plainOf(caption),
   columns: columns.map((c) => (typeof c === 'string' ? { label: c, align: 'left' } : { label: str(c.label), align: c.align === 'right' ? 'right' : 'left' })),
-  rows: arr(rows).map((r) => columns.map((_, i) => str(r[i]))),
+  rows: arr(rows).map((r) => columns.map((_, i) => plainOf(r[i]))),
 });
 const math = (tex) => ({ type: 'math', tex: str(tex) });
 const note = (tone, text) => ({ type: 'note', tone: tone === 'warn' ? 'warn' : 'info', text: str(text) });
-const figure = (id, caption) => ({ type: 'figure', id: str(id), caption: str(caption) });
+const figure = (id, caption) => ({ type: 'figure', id: str(id), caption: plainOf(caption) });
 const R = (label) => ({ label, align: 'right' });
 
 /** ¿Tiene contenido el bloque? (los vacíos no entran en el documento) */
@@ -729,8 +743,8 @@ function paramReading(x, key, d) {
     case 'c':
       if (spec.mean === 'ar1') {
         return isNum(d.theta)
-          ? `Junto con $\\phi$ fija el nivel de largo plazo de la parte no estacional: $\\theta = ${spec.jumps ? '(c + \\lambda_J\\,\\mu_J)' : 'c'}/(1-\\phi)$ = ${fx(d.theta)} ${scale}.`
-          : 'Junto con $\\phi$ fija el nivel de largo plazo.';
+          ? `Junto con ϕ fija el nivel de largo plazo de la parte no estacional: θ = ${spec.jumps ? '(c + λ_J·μ_J)' : 'c'}/(1 − ϕ) = ${fx(d.theta)} ${scale}.`
+          : 'Junto con ϕ fija el nivel de largo plazo.';
       }
       return `Deriva por paso, ${scale}${isNum(d.annualDrift) ? `; al año, ${x.isLog ? pct(d.annualDrift, 1) : withUnit(d.annualDrift, x.unit)}` : ''}.${driftMode === 'hist' ? '' : ' No interviene en la simulación: la senda central se ha fijado por otra vía.'}`;
     case 'phi':
@@ -1042,7 +1056,7 @@ function secEnfoque(ctx) {
     out.push(h3('Saltos'));
     out.push(para(`En ${joinEs(dyn.filter((x) => x.spec.jumps).map((x) => lit(x.symbol)))} el shock incluye un proceso de Poisson compuesto, independiente de la innovación ordinaria:`));
     out.push(math(TEX.jumps));
-    out.push(para('En la simulación los saltos se compensan con su media, $\\lambda_J\\,\\mu_J$, que pasa a formar parte de la senda central.'));
+    out.push(para('La aplicación solo combina los saltos con volatilidad constante e innovaciones ordinarias normales: los movimientos extremos los aportan los saltos y el resto del tiempo el shock es gaussiano. En la simulación los saltos se compensan con su media, $\\lambda_J\\,\\mu_J$, que pasa a formar parte de la senda central; los saltos de variables distintas son independientes entre sí.'));
   }
   if (dyn.length) {
     out.push(h3('Estimación'));
@@ -1177,7 +1191,7 @@ function modelDecision(ctx, x) {
   const when = ctx.day(whole.ts);
   const on = when ? `El ${when}` : 'En su momento,';
   if (whole.source === 'consejero') return `${on} el usuario adoptó la propuesta completa del consejero.`;
-  return `${on} ${SOURCE_AGENT[whole.source] || 'el usuario'} eligió el modelo completo${str(whole.detail) ? `: ${quoteEnd(whole.detail)}` : '.'}`;
+  return `${on} el usuario eligió el modelo completo${whole.source === 'claude' ? ' a sugerencia de Claude (el asistente integrado)' : ''}${str(whole.detail) ? `: ${quoteEnd(whole.detail)}` : '.'}`;
 }
 
 function evidenceItems(step) {
@@ -1304,7 +1318,7 @@ function calibratedBlocks(ctx, x) {
     let seCell = isNum(err) ? fx(err, 2) : '—';
     if (manual || fixed.includes(key)) seCell = 'fijado';
     else if (onBound.includes(key)) seCell = 'en la cota';
-    return [`$${meta.symbol}$`, lit(meta.name), fx(value, 4), seCell, paramReading(x, key, d)];
+    return [texToText(meta.symbol), lit(meta.name), fx(value, 4), seCell, paramReading(x, key, d)];
   });
   out.push(table(manual ? `Parámetros de ${x.label}, fijados por el usuario` : `Parámetros estimados de ${x.label} (por paso, ${x.isLog ? 'en logaritmos' : 'en niveles'})`,
     ['Símbolo', 'Parámetro', R(manual ? 'Valor' : 'Estimación'), R('Error estándar'), 'Lectura'], rows));
@@ -1467,7 +1481,10 @@ function detBlocks(ctx, x) {
     out.push(para(`La variable es determinista y constante: vale ${isNum(det.value) ? withUnit(det.value, x.unit) : 'el valor indicado por el usuario'} en todos los pasos de todas las trayectorias.`));
   }
   const values = x.rv ? Array.from(seq(x.rv.values)).filter(isNum) : [];
-  if (values.length > 1) out.push(para(`En el periodo simulado va de ${withUnit(values[0], x.unit)} (primer punto) a ${withUnit(values[values.length - 1], x.unit)} (último punto).`));
+  if (values.length > 1 && values.some((v) => v !== values[0])) {
+    const dec = decimalsFor(maxAbs(values));
+    out.push(para(`En el periodo simulado va de ${num(values[0], dec)} en el primer punto a ${num(values[values.length - 1], dec)}${x.unit ? ` ${lit(x.unit)}` : ''} en el último.`));
+  }
   return out;
 }
 
@@ -1723,7 +1740,7 @@ function secDependencia(ctx) {
     const used = mode === 'gaussian' || mode === 't';
     out.push(table(`Matriz de correlaciones de los shocks${used ? ' utilizada en la simulación' : ' (informativa: el mecanismo elegido no la utiliza)'}`,
       ['', ...M.ids.map((id) => R(ctx.byId.get(id).symbol))],
-      M.ids.map((id, i) => [`**${ctx.sym(id)}**`, ...M.matrix[i].map((v) => (isNum(v) ? num(v, 2) : '—'))])));
+      M.ids.map((id, i) => [ctx.sym(id), ...M.matrix[i].map((v) => (isNum(v) ? num(v, 2) : '—'))])));
     if (dep.manual) {
       const changes = [];
       if (Array.isArray(est.matrix) && Array.isArray(dep.order)) {
@@ -1788,7 +1805,9 @@ function secDependencia(ctx) {
   }
   if (isNum(tc.nu)) {
     const gain = isNum(tc.logLik) && isNum(tc.logLikGaussian) ? tc.logLik - tc.logLikGaussian : NaN;
-    const ci = isNum(tc.nuLow) && isNum(tc.nuHigh) ? ` (intervalo del 95 %: de ${fx(tc.nuLow, 3)} a ${tc.nuHigh >= 100 ? 'sin cota superior' : fx(tc.nuHigh, 3)})` : '';
+    const ci = isNum(tc.nuLow) && isNum(tc.nuHigh)
+      ? (tc.nuHigh >= 100 ? ` (intervalo del 95 %: a partir de ${fx(tc.nuLow, 3)}, sin cota superior, es decir, compatible con la cópula gaussiana)` : ` (intervalo del 95 %: de ${fx(tc.nuLow, 3)} a ${fx(tc.nuHigh, 3)})`)
+      : '';
     out.push(para(`El ajuste por máxima verosimilitud de una cópula t a los residuos da ${fx(tc.nu, 3)} grados de libertad${ci}${isNum(gain) ? `, con una mejora de la log-verosimilitud de ${num(gain, 1)} frente a la cópula gaussiana` : ''}${isNum(tc.pValue) ? ` (p-valor del contraste de razón de verosimilitudes: ${pval(tc.pValue)})` : ''}. ${typeof tc.prefersT === 'boolean' ? (tc.prefersT ? 'Los datos prefieren la cópula t.' : 'Los datos no distinguen con claridad la cópula t de la gaussiana.') : ''}`));
   }
 
@@ -1861,7 +1880,13 @@ function secGeneracion(ctx) {
       const ok = list0.filter((c) => c.ok === true).length;
       const bad = list0.filter((c) => c.ok === false).length;
       const exp = list0.length - ok - bad;
-      out.push(para(`En total, ${int(list0.length)} ${pl(list0.length, 'comprobación', 'comprobaciones')}: ${int(ok)} ${pl(ok, 'cuadra', 'cuadran')}, ${int(exp)} ${pl(exp, 'presenta una diferencia esperable', 'presentan diferencias esperables')} y ${int(bad)} ${pl(bad, 'conviene revisarla', 'conviene revisarlas')}.${bad ? ' Las que conviene revisar se recogen de nuevo en la sección 7.' : ''}`));
+      const parts = [];
+      if (ok) parts.push(`${int(ok)} ${pl(ok, 'cuadra', 'cuadran')}`);
+      if (exp) parts.push(`${int(exp)} ${pl(exp, 'presenta una diferencia esperable', 'presentan diferencias esperables')}`);
+      if (bad) parts.push(`${int(bad)} ${pl(bad, 'conviene revisarla', 'conviene revisarlas')}`);
+      out.push(para(ok === list0.length
+        ? (ok === 1 ? 'La única comprobación realizada cuadra con el histórico.' : `Las ${int(ok)} comprobaciones realizadas cuadran con el histórico.`)
+        : `En total, ${int(list0.length)} ${pl(list0.length, 'comprobación', 'comprobaciones')}: ${joinEs(parts)}.${bad ? ` ${pl(bad, 'La que conviene revisar se recoge', 'Las que conviene revisar se recogen')} de nuevo en la sección 7.` : ''}`));
     } else {
       out.push(para('No se dispone de comprobaciones automáticas para esta generación (requieren variables con histórico y al menos tres puntos por trayectoria).'));
     }
@@ -1914,6 +1939,8 @@ function selectLimitations(ctx) {
     add('horizonte_largo', `En este proyecto se simulan ${int(ctx.nSteps)} pasos y el histórico más corto tiene ${int(Math.min(...lens))} observaciones.`);
   }
   add('medida_real');
+  const logT = dyn.filter((x) => x.spec.transform === 'log' && x.spec.dist === 't');
+  if (logT.length) add('media_log_colas_t', `Afecta a ${joinEs(logT.map((x) => lit(x.symbol)))}.`);
   const empirical = dyn.filter((x) => x.spec.dist === 'empirical');
   if (empirical.length || mode === 'historical') {
     add('empirica_acotada', [empirical.length ? `Usan innovaciones empíricas ${joinEs(empirical.map((x) => lit(x.symbol)))}.` : '', mode === 'historical' ? 'La dependencia se simula por remuestreo histórico conjunto.' : ''].filter(Boolean).join(' '));
@@ -2067,18 +2094,22 @@ export function buildReport(input, { strict = false } = {}) {
 // Marcado en línea
 // ═════════════════════════════════════════════════════════════════════════════════════
 
-/** Posición de la siguiente aparición de `delim` no escapada con barra invertida, o −1. */
+/** Posición de la siguiente aparición de `delim` que cierra un tramo de marcado, o −1. */
 function findClose(s, delim, from) {
   for (let i = from; i < s.length; i++) {
-    if (s[i] === '\\') { i++; continue; }
+    if (s[i] === '\\') { i++; continue; }                         // \$ y demás órdenes de TeX
     if (s[i] === '\n') return -1;
-    if (s.startsWith(delim, i)) return i;
+    if (s.startsWith(delim, i) && s[i + delim.length] !== WJ) return i;
   }
   return -1;
 }
 
-/** Texto enriquecido en línea → [{ t: 'text', v } | { t: 'b' | 'i', c: tokens } | { t: 'math', v }]. */
-function tokenize(text) {
+/**
+ * Trozos de un texto con marcado en línea:
+ *   [{ t: 'text', v } | { t: 'b' | 'i', c: trozos } | { t: 'math', v: TeX }]
+ * Deshace las marcas del texto del usuario (ver `lit`), de modo que `v` es ya el texto final.
+ */
+export function inlineTokens(text) {
   const s = String(text ?? '');
   const out = [];
   let buf = '';
@@ -2086,7 +2117,9 @@ function tokenize(text) {
   let i = 0;
   while (i < s.length) {
     const ch = s[i];
-    if (ch === '\\' && i + 1 < s.length && '\\*$['.includes(s[i + 1])) { buf += s[i + 1]; i += 2; continue; }
+    if (ch === WJ) { i++; continue; }
+    if ((ch === '$' || ch === '[') && s[i + 1] === WJ) { buf += ch; i += 2; continue; }
+    if (ch === '\u2217' && s[i + 1] === WJ) { buf += '*'; i += 2; continue; }
     if (ch === '$') {
       const dbl = s[i + 1] === '$';
       const open = dbl ? i + 2 : i + 1;
@@ -2097,10 +2130,10 @@ function tokenize(text) {
       if (j > i + 2) { const inner = s.slice(i + 2, j); const k = inner.indexOf('|'); buf += k >= 0 ? inner.slice(k + 1) : inner.replace(/_/g, ' '); i = j + 2; continue; }
     } else if (ch === '*' && s[i + 1] === '*') {
       const j = findClose(s, '**', i + 2);
-      if (j > i + 2) { flush(); out.push({ t: 'b', c: tokenize(s.slice(i + 2, j)) }); i = j + 2; continue; }
+      if (j > i + 2) { flush(); out.push({ t: 'b', c: inlineTokens(s.slice(i + 2, j)) }); i = j + 2; continue; }
     } else if (ch === '*' && i + 1 < s.length && !/\s/.test(s[i + 1])) {
       const j = findClose(s, '*', i + 1);
-      if (j > i + 1 && !/\s/.test(s[j - 1])) { flush(); out.push({ t: 'i', c: tokenize(s.slice(i + 1, j)) }); i = j + 1; continue; }
+      if (j > i + 1 && !/\s/.test(s[j - 1])) { flush(); out.push({ t: 'i', c: inlineTokens(s.slice(i + 1, j)) }); i = j + 1; continue; }
     }
     buf += ch;
     i++;
@@ -2109,10 +2142,32 @@ function tokenize(text) {
   return out;
 }
 
-/** Texto llano de un texto enriquecido (para atributos alt y títulos). */
+const TEX_PLAIN = {
+  phi: 'ϕ', varphi: 'φ', theta: 'θ', kappa: 'κ', sigma: 'σ', omega: 'ω', alpha: 'α', beta: 'β', gamma: 'γ', lambda: 'λ', nu: 'ν', mu: 'μ', tau: 'τ',
+  rho: 'ρ', pi: 'π', xi: 'ξ', varepsilon: 'ε', epsilon: 'ϵ', lt: '<', gt: '>', le: '≤', ge: '≥', sim: '∼', cdot: '·', times: '×', infty: '∞',
+  dots: '…', ldots: '…', lvert: '|', rvert: '|', quad: ' ', qquad: ' ', left: '', right: '',
+};
+
+/** Aproximación en texto llano de una fórmula corta (símbolos y expresiones sencillas). */
+function texToText(tex) {
+  return str(tex)
+    .replace(/\\(?:text|operatorname|mathrm|mathbf|mathcal|mathbb)\s*\{([^{}]*)\}/g, '$1')
+    .replace(/\\bar\s*\{?\s*\\?([a-zA-Z]+)\s*\}?/g, (_, name) => `${TEX_PLAIN[name] ?? name}\u0304`)
+    .replace(/\\[td]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '($1)/($2)')
+    .replace(/\\sqrt\s*\{([^{}]*)\}/g, '√($1)')
+    .replace(/\\[,;:! ]/g, ' ')
+    .replace(/\\([a-zA-Z]+)\s?/g, (_, name) => TEX_PLAIN[name] ?? name)
+    .replace(/\^\{?2\}?/g, '²')
+    .replace(/[{}]/g, '')
+    .replace(/-/g, '−')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Texto llano de un texto con marcado: sin negritas ni cursivas, con las fórmulas en Unicode. */
 function plainOf(text) {
-  const walk = (toks) => toks.map((k) => (k.t === 'text' ? k.v : k.t === 'math' ? k.v : walk(k.c))).join('');
-  return walk(tokenize(text));
+  const walk = (toks) => toks.map((k) => (k.t === 'text' ? k.v : k.t === 'math' ? texToText(k.v) : walk(k.c))).join('');
+  return walk(inlineTokens(str(text))).replace(/\s+/g, ' ').trim();
 }
 
 // ═════════════════════════════════════════════════════════════════════════════════════
@@ -2126,17 +2181,15 @@ function mdEscape(text, cell) {
   return s;
 }
 
-function mdInline(text, cell = false) {
+function mdInline(text) {
   const walk = (toks) => toks.map((k) => {
-    if (k.t === 'text') return mdEscape(k.v, cell);
-    if (k.t === 'math') return `$${cell ? k.v.replace(/\|/g, '\\vert ') : k.v}$`;
+    if (k.t === 'text') return mdEscape(k.v, false);
+    if (k.t === 'math') return `$${k.v}$`;
     const inner = walk(k.c);
     return k.t === 'b' ? `**${inner}**` : `*${inner}*`;
   }).join('');
-  let s = walk(tokenize(text));
   // Un párrafo que empiece como una lista o una cita no debe convertirse en una.
-  if (!cell) s = s.replace(/^(\s*)([-+])(\s)/, '$1\\$2$3').replace(/^(\s*\d+)([.)])(\s)/, '$1\\$2$3');
-  return s;
+  return walk(inlineTokens(text)).replace(/^(\s*)([-+])(\s)/, '$1\\$2$3').replace(/^(\s*\d+)([.)])(\s)/, '$1\\$2$3');
 }
 
 function mdBlock(b, counters) {
@@ -2144,18 +2197,18 @@ function mdBlock(b, counters) {
     case 'heading': return `${'#'.repeat(b.level)} ${mdEscape(b.text)}`;
     case 'p': return mdInline(b.text);
     case 'list': return b.items.map((it) => `- ${mdInline(it)}`).join('\n');
-    case 'kv': return b.items.map(([k, v]) => `- **${mdEscape(k)}:** ${mdInline(v)}`).join('\n');
+    case 'kv': return b.items.map(([k, v]) => `- **${mdEscape(k)}:** ${mdEscape(v)}`).join('\n');
     case 'table': {
       const lines = [];
-      if (b.caption) { counters.table++; lines.push(`**Tabla ${counters.table}.** ${mdInline(b.caption)}`, ''); }
+      if (b.caption) { counters.table++; lines.push(`**Tabla ${counters.table}.** ${mdEscape(b.caption)}`, ''); }
       lines.push(`| ${b.columns.map((c) => mdEscape(c.label, true) || ' ').join(' | ')} |`);
       lines.push(`| ${b.columns.map((c) => (c.align === 'right' ? '---:' : ':---')).join(' | ')} |`);
-      for (const r of b.rows) lines.push(`| ${r.map((c) => mdInline(c, true) || ' ').join(' | ')} |`);
+      for (const r of b.rows) lines.push(`| ${r.map((c) => mdEscape(c, true) || ' ').join(' | ')} |`);
       return lines.join('\n');
     }
     case 'math': return `$$\n${b.tex}\n$$`;
     case 'note': return `> **${b.tone === 'warn' ? 'Aviso' : 'Nota'}.** ${mdInline(b.text)}`;
-    case 'figure': counters.figure++; return `*Figura ${counters.figure}. ${mdInline(b.caption)} (La imagen se incluye en la versión HTML del informe.)*`;
+    case 'figure': counters.figure++; return `*Figura ${counters.figure}. ${mdEscape(b.caption)} (La imagen se incluye en la versión HTML del informe.)*`;
     default: return '';
   }
 }
@@ -2214,7 +2267,7 @@ function htmlInline(text, mathToHtml) {
     if (k.t === 'math') return mathHtml(k.v, false, mathToHtml);
     return k.t === 'b' ? `<strong>${walk(k.c)}</strong>` : `<em>${walk(k.c)}</em>`;
   }).join('');
-  return walk(tokenize(text));
+  return walk(inlineTokens(text));
 }
 
 const CSS = `
@@ -2327,13 +2380,13 @@ export function renderHtml(model, { figures = {}, mathToHtml = null } = {}) {
           break;
         case 'p': parts.push(`<p>${inl(b.text)}</p>`); break;
         case 'list': parts.push(`<ul>${b.items.map((it) => `<li>${inl(it)}</li>`).join('')}</ul>`); break;
-        case 'kv': parts.push(`<dl class="kv">${b.items.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${inl(v)}</dd></div>`).join('')}</dl>`); break;
+        case 'kv': parts.push(`<dl class="kv">${b.items.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`); break;
         case 'table': {
           let cap0 = '';
-          if (b.caption) { counters.table++; cap0 = `<caption><strong>Tabla ${counters.table}.</strong> ${inl(b.caption)}</caption>`; }
+          if (b.caption) { counters.table++; cap0 = `<caption><strong>Tabla ${counters.table}.</strong> ${esc(b.caption)}</caption>`; }
           const cls = (c) => (c.align === 'right' ? ' class="r"' : '');
           const head = `<thead><tr>${b.columns.map((c) => `<th scope="col"${cls(c)}>${esc(c.label)}</th>`).join('')}</tr></thead>`;
-          const rows = b.rows.map((r) => `<tr>${r.map((c, i) => `<td${cls(b.columns[i])}>${inl(c)}</td>`).join('')}</tr>`).join('');
+          const rows = b.rows.map((r) => `<tr>${r.map((c, i) => `<td${cls(b.columns[i])}>${esc(c)}</td>`).join('')}</tr>`).join('');
           parts.push(`<div class="table-wrap"><table>${cap0}${head}<tbody>${rows}</tbody></table></div>`);
           break;
         }
@@ -2343,7 +2396,7 @@ export function renderHtml(model, { figures = {}, mathToHtml = null } = {}) {
           const src = figs[b.id];
           if (typeof src === 'string' && /^data:image\/[a-z0-9.+-]+[;,]/i.test(src)) {
             counters.figure++;
-            parts.push(`<figure><img src="${esc(src)}" alt="${esc(plainOf(b.caption))}"><figcaption><strong>Figura ${counters.figure}.</strong> ${inl(b.caption)}</figcaption></figure>`);
+            parts.push(`<figure><img src="${esc(src)}" alt="${esc(b.caption)}"><figcaption><strong>Figura ${counters.figure}.</strong> ${esc(b.caption)}</figcaption></figure>`);
           }
           break;
         }

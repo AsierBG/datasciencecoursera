@@ -20,8 +20,8 @@
 // última receta, para no reenviar arrays grandes en cada llamada.
 
 import { diagnose as runDiagnose } from '../engine/diagnostics.js';
-import { recommend, rankFits, specName, presetOf } from '../engine/advisor.js';
-import { candidateSpecs, fitModel, manualModel, summarizeFit } from '../engine/model.js';
+import { candidateList, recommend, rankFits, specName, presetOf } from '../engine/advisor.js';
+import { fitModel, manualModel, summarizeFit } from '../engine/model.js';
 import {
   alignResiduals, correlationStability, estimateCorrelation, fitTCopula, rollingCorrelation, tailDependence,
 } from '../engine/dependence.js';
@@ -45,6 +45,19 @@ function needSeries(id) {
   const s = seriesStore.get(id);
   if (!s) throw new Error('El motor no tiene cargado el histórico de esta variable. Vuelve a abrir el proyecto.');
   return s;
+}
+
+/**
+ * Diagnóstico de una serie en la escala en la que conviene modelizarla: si es positiva pero
+ * roza el cero, el propio diagnóstico aconseja niveles y se repite en esa escala para que la
+ * evidencia (rendimientos, colas, saltos) corresponda al modelo que se va a proponer.
+ */
+function diagnoseSeries(s) {
+  let d = runDiagnose(s, {});
+  if (d && d.canLog && d.scale === 'log' && d.transform && d.transform.suggested === 'level') {
+    try { d = runDiagnose(s, { scale: 'level' }); } catch { /* se queda con el primero */ }
+  }
+  return d;
 }
 
 function fitView(fitted) {
@@ -84,7 +97,7 @@ const methods = {
 
   diagnose({ seriesId, meta }) {
     const s = needSeries(seriesId);
-    const diagnostics = runDiagnose(s, {});
+    const diagnostics = diagnoseSeries(s);
     const recommendation = recommend({ ...meta, freq: s.freq }, diagnostics);
     return { diagnostics, recommendation };
   },
@@ -104,11 +117,17 @@ const methods = {
 
   async fitCandidates({ seriesId, meta, diagnostics, extra = [] }, hooks) {
     const s = needSeries(seriesId);
-    const d = diagnostics || runDiagnose(s, {});
-    const list = [...candidateSpecs(d, { ...meta, freq: s.freq })];
+    const d = diagnostics || diagnoseSeries(s);
+    const rec = recommend({ ...meta, freq: s.freq }, d);
+    // Candidatos comparables: la propuesta del consejero, sus alternativas y una rejilla de
+    // volatilidades e innovaciones, todos con la misma transformación. El modelo actual del
+    // usuario entra también si usa esa misma transformación.
+    const list = candidateList(rec, d);
+    const keyOf = (sp) => JSON.stringify([sp.transform, sp.seasonality, sp.mean, sp.vol, sp.dist, sp.jumps]);
     for (const e of extra) {
-      const k = JSON.stringify([e.spec.transform, e.spec.seasonality, e.spec.mean, e.spec.vol, e.spec.dist, e.spec.jumps]);
-      if (!list.some((c) => JSON.stringify([c.spec.transform, c.spec.seasonality, c.spec.mean, c.spec.vol, c.spec.dist, c.spec.jumps]) === k)) list.push(e);
+      if (!e.spec || e.spec.family !== 'dynamic' || e.spec.transform !== rec.primary.spec.transform) continue;
+      const hit = list.find((c) => keyOf(c.spec) === keyOf(e.spec));
+      if (hit) hit.current = true; else list.push({ ...e, role: 'actual', current: true });
     }
     const out = [];
     for (let i = 0; i < list.length; i++) {
@@ -118,9 +137,9 @@ const methods = {
       await hooks.tick();
       try {
         const fitted = fitModel(s, c.spec, {});
-        out.push({ presetId: c.presetId ?? presetOf(c.spec), name: c.name || specName(c.spec), spec: { ...c.spec, params: fitted.params }, summary: summarizeFit(fitted) });
+        out.push({ presetId: c.presetId ?? presetOf(c.spec), name: specName(c.spec), role: c.role, current: !!c.current, spec: { ...c.spec, params: fitted.params }, summary: summarizeFit(fitted) });
       } catch (e) {
-        out.push({ presetId: c.presetId ?? presetOf(c.spec), name: c.name || specName(c.spec), spec: c.spec, summary: null, error: e.message });
+        out.push({ presetId: c.presetId ?? presetOf(c.spec), name: specName(c.spec), role: c.role, current: !!c.current, spec: c.spec, summary: null, error: e.message });
       }
     }
     const ranked = rankFits(out.filter((o) => o.summary));

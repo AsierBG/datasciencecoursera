@@ -150,6 +150,7 @@ button.chart-legend__item.is-off { text-decoration: line-through; opacity: 0.55;
     linear-gradient(var(--k), var(--k)) 50% 100% / 2px 9px no-repeat;
 }
 .chart-key--none { width: 0; }
+.chart-tip__row > .chart-key { justify-self: center; }
 
 .chart-body { min-width: 0; }
 .chart-measure { min-width: 0; }
@@ -268,7 +269,7 @@ button.chart-legend__item.is-off { text-decoration: line-through; opacity: 0.55;
 }
 .chart-tip__row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 6px;
   padding: 1px 0;

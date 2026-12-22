@@ -3,7 +3,7 @@
 // las dos variables caen a la vez en su 5 % más bajo o más alto.
 
 import {
-  html, useMemo, useRef, EChart, tipEl, overlaySeries, hiddenAxis, axisTickFormatter, valueFormat, niceScale, gridRect,
+  html, useMemo, useRef, useStable, EChart, tipEl, overlaySeries, hiddenAxis, axisTickFormatter, valueFormat, niceScale, gridRect,
   sortedFinite, quantileSorted, spreadIndices, tableNote, len, seriesColor, alpha, unitGraphic, xTitle, int, num, pct,
 } from './core.js';
 
@@ -15,9 +15,10 @@ import {
  */
 export function ScatterChart(props) {
   const {
-    x, y, xLabel = 'x', yLabel = 'y', unit = '', percent = false, fitLine, highlightTails = false, tailLevel = 0.05, maxPoints = 3000,
+    x, y, xLabel = 'x', yLabel = 'y', unit = '', percent = false, highlightTails = false, tailLevel = 0.05, maxPoints = 3000,
     title, subtitle, caption, height, compactHeight, ariaLabel,
   } = props;
+  const fitLine = useStable(props.fitLine);
 
   const model = useMemo(() => {
     const n0 = Math.min(len(x), len(y));
@@ -68,7 +69,9 @@ export function ScatterChart(props) {
     return { n, pts, r, fit, tails, xMin, xMax, yMin, yMax };
   }, [x, y, fitLine, highlightTails, tailLevel, maxPoints]);
 
-  const vf = useMemo(() => valueFormat({ unit, percent }), [unit, percent]);
+  const vf = useMemo(() => valueFormat({
+    unit, percent, ref: model ? Math.max(Math.abs(model.xMin), Math.abs(model.xMax), Math.abs(model.yMin), Math.abs(model.yMax)) : undefined,
+  }), [unit, percent, model]);
   const hit = useRef(null);       // geometría para buscar el punto más cercano al puntero
 
   const option = useMemo(() => {

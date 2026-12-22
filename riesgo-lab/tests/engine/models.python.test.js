@@ -126,7 +126,8 @@ test('calibracion.py en vivo: recalibrar(receta, csv) reproduce la calibración 
       '           "difMaxRelativa": r["difMaxRelativa"], "converge": r["converge"], "sigma2Next": r["ajuste"]["sigma2Next"]} for s, r in res.items()}',
       'print("@@JSON@@" + json.dumps(out))',
     ].join('\n');
-    const run = spawnSync(PYTHON, ['-c', code, join(dir, 'receta.json'), join(dir, 'historicos.csv')], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    // -B: sin __pycache__ dentro de app/python (esa carpeta se publica tal cual).
+    const run = spawnSync(PYTHON, ['-B', '-c', code, join(dir, 'receta.json'), join(dir, 'historicos.csv')], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     assert.equal(run.status, 0, `Python falló:\n${run.stderr}`);
     const [table, json] = run.stdout.split('@@JSON@@');
     const py = JSON.parse(json);

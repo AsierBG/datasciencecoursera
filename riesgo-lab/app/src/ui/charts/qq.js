@@ -55,7 +55,7 @@ export function QQPlot(props) {
     return { n, m, x, y, p, slope, intercept, name, isNormal: !theo && dist === 'normal', s, qOf };
   }, [sample, theoretical, dist, distName]);
 
-  const vf = useMemo(() => valueFormat({ unit, percent }), [unit, percent]);
+  const vf = useMemo(() => valueFormat({ unit, percent, ref: model ? Math.max(Math.abs(model.y[0]), Math.abs(model.y[model.m - 1])) : undefined }), [unit, percent, model]);
 
   const option = useMemo(() => {
     if (!model) return null;

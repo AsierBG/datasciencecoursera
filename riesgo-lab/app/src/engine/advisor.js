@@ -3,6 +3,7 @@
 //
 //   recommend(meta, diagnostics) → Recommendation     (ver ARCHITECTURE.md §8)
 //   rankFits(fits) → [{ …fit, rank, deltaAic, deltaBic, residualsOk, note }]
+//   candidateList(rec, diagnostics) → modelos comparables entre sí (misma transformación)
 //   PRESETS → { [id]: { name, spec } }                 nombres clásicos = combinaciones de bloques
 //   presetOf(spec) → id | null,  specName(spec) → nombre legible
 //   baseSpec(overrides) → ModelSpec dinámico completo
@@ -122,6 +123,8 @@ export function recommend(meta, d) {
 
   // 1 · Transformación
   const nonPos = d.quality?.nonPositive ?? 0;
+  const tr = d.transform || {};
+  const nearZero = d.canLog !== false && !flags.hasNonPositive && (tr.suggested === 'level' || d.scale === 'level');
   let transform;
   if (flags.hasNonPositive || d.canLog === false || meta?.nature?.canBeNegative === true) {
     transform = 'none';
@@ -132,6 +135,17 @@ export function recommend(meta, d) {
         : 'Has indicado que la variable puede tomar valores negativos: se modeliza el nivel, no su logaritmo, para que las trayectorias también puedan cruzar el cero.',
       evidence: [{ label: 'Valores ≤ 0 en el histórico', value: String(nonPos), verdict: nonPos > 0 ? 'warn' : 'info' }],
     });
+  } else if (nearZero) {
+    transform = 'none';
+    steps.push({
+      decision: 'transform', choice: 'none', label: 'Sin transformar (niveles)',
+      why: 'Todos los valores son positivos, pero la serie llega a rozar el cero y sus variaciones no crecen con el nivel. En logaritmos, un movimiento pequeño cerca de cero se convierte en un rendimiento enorme y deforma la volatilidad y las colas: se modeliza el nivel.',
+      evidence: [
+        { label: 'Mínimo frente a la mediana', value: Number.isFinite(tr.minOverMedian) ? pc(tr.minOverMedian, 1) : n(d.level?.describe?.min, 2), verdict: 'warn' },
+        { label: 'Relación entre el tamaño de las variaciones y el nivel', value: n(tr.volLevelCorr?.diff, 2), verdict: 'info' },
+      ],
+    });
+    warnings.push({ level: 'info', text: 'Al modelizar el nivel, alguna trayectoria puede cruzar el cero. Si la variable no puede ser negativa, revisa las comprobaciones de la pantalla Trayectorias y, si hace falta, elige logaritmos.' });
   } else {
     transform = 'log';
     steps.push({
@@ -140,6 +154,10 @@ export function recommend(meta, d) {
       evidence: [{ label: 'Mínimo del histórico', value: n(d.level?.describe?.min, 2), verdict: 'good' }],
     });
   }
+
+  // Los indicadores de estacionariedad se leen en la escala en la que trabajará el modelo.
+  const stationary = transform === 'log' ? (flags.stationaryLog ?? flags.stationary) : (flags.stationaryLevel ?? flags.stationary);
+  const revertsFlag = transform === 'log' ? (flags.meanRevertingLog ?? flags.meanReverting) : (flags.meanRevertingLevel ?? flags.meanReverting);
 
   // 2 · Media: paseo aleatorio o reversión
   const lev = (transform === 'log' && d.levelLog) ? d.levelLog : d.level || {};
@@ -156,17 +174,17 @@ export function recommend(meta, d) {
   let mean;
   let meanWhy;
   const halfShort = Number.isFinite(half) && half > 0 && half < nObs / 4;
-  if (flags.stationary === 'yes' && halfShort && !(cat === 'future' && half > nObs / 10)) {
+  if (stationary === 'yes' && halfShort && !(cat === 'future' && half > nObs / 10)) {
     mean = 'ar1';
     meanWhy = 'Los dos contrastes coinciden en que la serie vuelve a un nivel: ADF rechaza la raíz unitaria y KPSS no rechaza la estacionariedad. Con reversión a la media, la incertidumbre deja de crecer a partir de cierto horizonte.';
-  } else if (flags.stationary === 'ambiguous' && halfShort && flags.meanReverting && ['spot', 'spread', 'rate', 'volume'].includes(cat)) {
+  } else if (stationary === 'ambiguous' && halfShort && revertsFlag && ['spot', 'spread', 'rate', 'volume'].includes(cat)) {
     mean = 'ar1';
     meanWhy = 'Los contrastes no son concluyentes, pero la semivida estimada es corta frente a la longitud del histórico y este tipo de variable suele volver a un nivel. Se propone reversión a la media; compárala con el paseo aleatorio antes de decidir.';
     warnings.push({ level: 'warn', text: 'ADF y KPSS no coinciden sobre si la serie es estacionaria. Calibra también la alternativa de paseo aleatorio y compara los abanicos: a horizontes largos son muy distintos.' });
   } else {
     mean = 'rw';
-    if (flags.stationary === 'no') meanWhy = 'ADF no rechaza la raíz unitaria y KPSS rechaza la estacionariedad: la serie no muestra un nivel al que vuelva. Se modelizan sus variaciones (paseo aleatorio), y la incertidumbre crece con el horizonte.';
-    else if (cat === 'future' && flags.stationary === 'yes') {
+    if (stationary === 'no') meanWhy = 'ADF no rechaza la raíz unitaria y KPSS rechaza la estacionariedad: la serie no muestra un nivel al que vuelva. Se modelizan sus variaciones (paseo aleatorio), y la incertidumbre crece con el horizonte.';
+    else if (cat === 'future' && stationary === 'yes') {
       meanWhy = 'Los contrastes sugieren cierta reversión, pero es lenta y se trata de un futuro, cuyo precio no debería ser predecible a partir de su nivel. Se propone paseo aleatorio; la reversión queda como alternativa.';
       warnings.push({ level: 'info', text: 'Los contrastes detectan algo de reversión en este futuro. Suele deberse a la ventana elegida; si tienes motivos para creer en un nivel de equilibrio, prueba la alternativa con reversión.' });
     } else meanWhy = 'No hay evidencia clara de que la serie vuelva a un nivel en un plazo corto frente al histórico disponible. Se propone el paseo aleatorio, que no supone ningún nivel de equilibrio.';
@@ -180,7 +198,7 @@ export function recommend(meta, d) {
   for (const [k, label] of [['hod', 'Perfil horario'], ['dow', 'Perfil semanal'], ['moy', 'Perfil anual (meses)']]) {
     const c = seas[k];
     if (!c) continue;
-    const sig = c.pValue < 0.01 && c.strength >= 0.02;
+    const sig = typeof c.significant === 'boolean' ? c.significant : (c.pValue < 0.01 && c.strength >= 0.02);
     evSeas.push({ label: `${label}: explica`, value: `${pc(c.strength, 1)} (p ${pv(c.pValue)})`, verdict: sig ? 'good' : 'info' });
     if (!sig) continue;
     if (k === 'moy' && !(spanYears >= 2)) {
@@ -214,6 +232,8 @@ export function recommend(meta, d) {
   const skew = r.describe?.skew;
   const nu = r.tFit?.nu;
   const jumps = r.jumps || {};
+  const nRet = r.describe?.n ?? Math.max(1, nObs - 1);
+  const jumpShare = Number.isFinite(jumps.count) ? jumps.count / nRet : NaN;
   const evVol = [
     { label: 'ARCH-LM (H0: sin efectos ARCH), p-valor', value: pv(r.archLM?.pValue), verdict: r.archLM?.pValue < 0.05 ? 'warn' : 'good' },
     { label: 'Ljung-Box sobre rendimientos², p-valor', value: pv(r.squared?.ljungBox?.pValue), verdict: r.squared?.ljungBox?.pValue < 0.05 ? 'warn' : 'good' },
@@ -228,10 +248,16 @@ export function recommend(meta, d) {
   const evJumps = [
     { label: 'Movimientos extremos detectados', value: String(jumps.count ?? '—'), verdict: flags.jumps ? 'warn' : 'info' },
     { label: 'Esperados si fueran normales', value: n(jumps.expected, 1), verdict: 'info' },
-    { label: 'Frecuencia', value: Number.isFinite(jumps.perYear) ? `${n(jumps.perYear, 1)} al año` : '—', verdict: 'info' },
+    { label: 'Frecuencia', value: Number.isFinite(jumps.perYear) ? `${n(jumps.perYear, 1)} al año (${pc(jumpShare, 1)} de los pasos)` : '—', verdict: 'info' },
+    ...(Number.isFinite(jumps.varShare) ? [{ label: 'Parte de la varianza que explican', value: pc(jumps.varShare, 0), verdict: 'info' }] : []),
   ];
 
-  const useJumps = !!flags.jumps && cat === 'spot' && !flags.shortSample;
+  // Saltos: solo cuando son sucesos raros y con peso propio. Si los "saltos" detectados son
+  // frecuentes, lo que hay son colas gruesas o rachas de volatilidad, y un proceso de saltos
+  // se calibra mal (acaba funcionando como una segunda volatilidad).
+  const jumpsRare = jumpShare <= 0.015;
+  const jumpsHeavy = !Number.isFinite(jumps.varShare) || jumps.varShare >= 0.15;
+  const useJumps = !!flags.jumps && cat === 'spot' && !flags.shortSample && jumpsRare && jumpsHeavy;
   let vol;
   let volWhy;
   if (flags.shortSample) {
@@ -243,6 +269,9 @@ export function recommend(meta, d) {
   } else if (flags.archEffects && lv.significant && lv.corr < 0) {
     vol = 'gjr';
     volWhy = 'La volatilidad viene en rachas y además sube más tras las caídas que tras las subidas. GJR-GARCH recoge las dos cosas.';
+  } else if (flags.archEffects && lv.significant && lv.corr > 0) {
+    vol = 'egarch';
+    volWhy = 'La volatilidad viene en rachas y además sube más tras las subidas que tras las caídas, como ocurre con los picos de precio. EGARCH admite esa asimetría en cualquiera de los dos sentidos.';
   } else if (flags.archEffects) {
     vol = 'garch';
     volWhy = 'La volatilidad viene en rachas: a los días agitados les siguen días agitados. GARCH(1,1) hace que la volatilidad simulada también se agrupe y parta del nivel actual, no de la media histórica.';
@@ -273,6 +302,8 @@ export function recommend(meta, d) {
     decision: 'jumps', choice: useJumps ? 'on' : 'off', label: useJumps ? 'Con saltos' : 'Sin saltos',
     why: useJumps
       ? 'Hay muchos más movimientos extremos de los que explica una normal y la variable es un precio spot, donde los picos son un rasgo propio. Se modelizan aparte: con qué frecuencia llegan y qué tamaño tienen.'
+      : flags.jumps && cat === 'spot' && !jumpsRare
+        ? 'Hay muchos movimientos extremos, pero son demasiado frecuentes para tratarlos como sucesos aislados: se recogen mejor con colas gruesas y volatilidad cambiante. Un proceso de saltos tan activo se calibra mal.'
       : flags.jumps
         ? 'Hay movimientos extremos, pero se recogen mejor con colas gruesas (y, si procede, volatilidad cambiante) que con un proceso de saltos aparte.'
         : 'No hay un exceso de movimientos extremos que justifique un proceso de saltos.',
@@ -303,11 +334,13 @@ export function recommend(meta, d) {
 
   // Avisos generales
   if (flags.shortSample) warnings.push({ level: 'warn', text: `Solo hay ${nObs} datos. Los parámetros tendrán mucha incertidumbre: usa un modelo sencillo y toma los resultados como un orden de magnitud.` });
-  const out = d.quality?.outliers?.length ?? 0;
+  const out = d.quality?.outlierCount ?? d.quality?.outliers?.length ?? 0;
   if (out > 0) warnings.push({ level: 'info', text: `Hay ${out} ${out === 1 ? 'dato atípico' : 'datos atípicos'} en el histórico. Comprueba en la pantalla Datos que son reales y no errores de carga: un solo dato erróneo cambia la volatilidad estimada.` });
   if ((d.quality?.gaps ?? 0) > 0) warnings.push({ level: 'info', text: `El histórico tiene ${d.quality.gaps} ${d.quality.gaps === 1 ? 'hueco' : 'huecos'} respecto a su frecuencia. Los rendimientos que cruzan un hueco cubren más tiempo que un paso normal.` });
   if (kurt > 20 && !useJumps) warnings.push({ level: 'info', text: 'La curtosis es extrema. Suele deberse a unos pocos episodios; compara el modelo con la simulación histórica filtrada para ver si las colas dependen de ellos.' });
   if (mean === 'ar1' && Number.isFinite(half) && nObs > 0 && half > nObs / 8) warnings.push({ level: 'info', text: 'La semivida estimada es larga respecto al histórico: el nivel de largo plazo está estimado con poca precisión.' });
+
+  if (meta?.freq === 'H' || meta?.freq === 'QH' || d.freq === 'H' || d.freq === 'QH') warnings.push({ level: 'info', text: 'En series horarias o cuartohorarias suele quedar dependencia entre horas consecutivas que un modelo de un solo retardo no recoge del todo: compruébalo en la pestaña Validación. Si lo que necesitas son valores diarios, remuestrea la serie a diaria en Datos: el modelo ajusta mejor.' });
 
   // Alternativas
   const alternatives = [];
@@ -323,7 +356,7 @@ export function recommend(meta, d) {
   };
   alt({ vol: 'const', dist: 'normal', jumps: false, seasonality: mean === 'ar1' ? seasonality : null }, 'La referencia más simple: si un modelo más complejo no la mejora con claridad, quédate con esta.');
   if (mean === 'ar1') alt({ mean: 'rw' }, 'Sin reversión: útil para ver cuánto depende el abanico de suponer un nivel de equilibrio.');
-  else if (flags.stationary !== 'no') alt({ mean: 'ar1' }, 'Con reversión a la media: los contrastes no la descartan del todo.');
+  else if (stationary !== 'no') alt({ mean: 'ar1' }, 'Con reversión a la media: los contrastes no la descartan del todo.');
   if (!flags.shortSample) {
     if (vol !== 'garch' && !useJumps) alt({ vol: 'garch', jumps: false }, 'Con volatilidad cambiante, por si el agrupamiento es débil pero real.');
     if (dist !== 't' && !useJumps) alt({ dist: 't' }, 'Con colas gruesas, por si los extremos pesan más de lo que parece.');
@@ -331,6 +364,7 @@ export function recommend(meta, d) {
     if (flags.jumps && !useJumps) alt({ jumps: true, vol: 'const', dist: 'normal' }, 'Con un proceso de saltos explícito en lugar de colas gruesas.');
     if (useJumps) alt({ jumps: false, vol: flags.archEffects ? 'garch' : 'const', dist: 't' }, 'Sin saltos, con colas t: más simple de calibrar y a menudo suficiente.');
     if (vol === 'garch') alt({ vol: 'gjr' }, 'Permite que las caídas suban la volatilidad más que las subidas.');
+    if (vol !== 'const' && vol !== 'ewma') alt({ vol: 'ewma' }, 'Versión más sencilla de la volatilidad cambiante, con un solo parámetro: útil si la persistencia de GARCH sale pegada a 1.');
   }
   for (const a of alternatives) delete a.key;
 
@@ -340,6 +374,39 @@ export function recommend(meta, d) {
     alternatives: alternatives.slice(0, 5),
     warnings,
   };
+}
+
+/**
+ * Modelos que merece la pena comparar para una serie: la propuesta, sus alternativas y una
+ * rejilla de combinaciones de volatilidad e innovaciones sobre la misma estructura. Todos
+ * comparten la transformación de la propuesta, así que sus verosimilitudes (y por tanto AIC
+ * y BIC) son comparables entre sí.
+ * @returns {Array<{ presetId, name, spec, role: 'propuesta' | 'alternativa' | 'rejilla' }>}
+ */
+export function candidateList(rec, d) {
+  const base = rec.primary.spec;
+  const short = !!d?.flags?.shortSample;
+  const out = [];
+  const seen = new Set();
+  const key = (s) => JSON.stringify([s.transform, s.seasonality, s.mean, s.vol, s.dist, s.jumps]);
+  const add = (spec, role) => {
+    const s = baseSpec({ ...spec, drift: { ...spec.drift }, params: null, paramsSource: 'fit' });
+    if (s.jumps) { s.vol = 'const'; s.dist = 'normal'; }
+    if (s.mean === 'rw') s.seasonality = null;
+    if (s.transform !== base.transform) return;
+    const k = key(s);
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ presetId: presetOf(s), name: specName(s), spec: s, role });
+  };
+  add(base, 'propuesta');
+  for (const a of rec.alternatives || []) add(a.spec, 'alternativa');
+  const grid = short
+    ? [['const', 'normal'], ['const', 't']]
+    : [['const', 'normal'], ['const', 't'], ['garch', 'normal'], ['garch', 't'], ['gjr', 't'], ['egarch', 't'], ['ewma', 'normal'], ['garch', 'empirical']];
+  for (const [vol, dist] of grid) add({ ...base, vol, dist, jumps: false }, 'rejilla');
+  if (!short) add({ ...base, vol: 'const', dist: 'normal', jumps: true }, 'rejilla');
+  return out;
 }
 
 /** Versión reducida de una recomendación, para guardarla con la variable (informe). */

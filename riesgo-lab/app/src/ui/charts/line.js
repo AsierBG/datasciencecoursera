@@ -2,7 +2,7 @@
 // MultiLine — pequeños múltiplos: una serie por panel cuando comparten poco rango.
 
 import {
-  html, useState, useMemo, EChart, tipEl, overlaySeries, hiddenAxis, zoomX, ZOOM_SLIDER_SPACE,
+  html, useState, useMemo, useStable, EChart, tipEl, overlaySeries, hiddenAxis, zoomX, ZOOM_SLIDER_SPACE,
   axisTickFormatter, timeTickFormatter, timeSplits, estimateYLabelWidth, valueFormat, extent, lowerBound, nearestIndex, lastFinite, spreadIndices, tableNote, len,
   seriesColor, seriesVar, alpha, textWidth, uiFont, numFont, fitText, textEl, flagElements, estimateFlagRows,
   FLAG_ROW_H, unitGraphic, dateFor, int, auto,
@@ -47,9 +47,10 @@ function logTicks(lo, hi) {
  */
 export function LineChart(props) {
   const {
-    series, freq = 'D', unit = '', percent = false, marks, bandsY, logScale = false, zoom = true, endLabels = 'auto',
+    freq = 'D', unit = '', percent = false, logScale = false, zoom = true, endLabels = 'auto',
     title, subtitle, caption, height, compactHeight, ariaLabel, tools,
   } = props;
+  const series = useStable(props.series), marks = useStable(props.marks), bandsY = useStable(props.bandsY);
   const [hidden, setHidden] = useState(() => new Set());
 
   const model = useMemo(() => {
@@ -75,7 +76,7 @@ export function LineChart(props) {
     return { S, yMin, yMax, tMin, tMax, anyEmphasis };
   }, [series]);
 
-  const vf = useMemo(() => valueFormat({ unit, percent }), [unit, percent]);
+  const vf = useMemo(() => valueFormat({ unit, percent, ref: model ? Math.max(Math.abs(model.yMin), Math.abs(model.yMax)) : undefined }), [unit, percent, model]);
   const log = !!(logScale && model && model.yMin > 0 && model.yMax > model.yMin);
 
   const option = useMemo(() => {

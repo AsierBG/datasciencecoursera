@@ -1302,6 +1302,7 @@ function transformEvidence(y, canLog) {
  *   deseasonalize?: boolean }} [opts]
  */
 export function diagnose(series, opts = {}) {
+  if (!opts || typeof opts !== 'object') opts = {};
   const notes = [];
   const maxLag = Number.isInteger(opts.maxAcfLag) && opts.maxAcfLag > 0 ? opts.maxAcfLag : TH.acfMaxLag;
   const maxTestObs = Number.isInteger(opts.maxTestObs) && opts.maxTestObs >= 100 ? opts.maxTestObs : TH.maxTestObs;

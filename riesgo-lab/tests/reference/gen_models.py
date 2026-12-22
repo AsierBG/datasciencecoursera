@@ -598,6 +598,7 @@ def main():
     # ── app/python/calibracion.py sobre los mismos casos (si ya existe) ──
     cal_path = os.path.join(ROOT, 'app', 'python', 'calibracion.py')
     if os.path.exists(cal_path):
+        sys.dont_write_bytecode = True          # sin __pycache__ dentro de app/ (se publica tal cual)
         sys.path.insert(0, os.path.dirname(cal_path))
         import calibracion as cal
         cal_out = []

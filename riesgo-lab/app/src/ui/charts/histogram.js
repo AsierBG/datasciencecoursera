@@ -3,7 +3,7 @@
 // rótulo y una segunda muestra en escalón para comparar (p. ej. simulado frente a histórico).
 
 import {
-  html, useMemo, useRef, EChart, tipEl, overlaySeries, hiddenAxis, axisTickFormatter, formatTick, valueFormat, niceScale, tickValues,
+  html, useMemo, useRef, useStable, EChart, tipEl, overlaySeries, hiddenAxis, axisTickFormatter, formatTick, valueFormat, niceScale, tickValues,
   sortedFinite, quantileSorted, len, seriesColor, seriesVar, mix, flagElements, estimateFlagRows, FLAG_ROW_H,
   unitGraphic, xTitle, int, pct, auto,
 } from './core.js';
@@ -76,9 +76,10 @@ const BIN_CAPS = [12, 16, 20, 24, 32, 40, 48, 64, 80, 120, 160];
  */
 export function Histogram(props) {
   const {
-    values, bins, curves, markers, compare, name = 'Muestra', unit = '', percent = false, xLabel, range = 'auto', density,
+    values, name = 'Muestra', unit = '', percent = false, xLabel, range = 'auto', density,
     maxBins = 80, color = 1, title, subtitle, caption, height, compactHeight, ariaLabel,
   } = props;
+  const bins = useStable(props.bins), curves = useStable(props.curves), markers = useStable(props.markers), compare = useStable(props.compare);
 
   const base = useMemo(() => {
     const cmpSorted = compare && len(compare.values) ? sortedFinite(compare.values) : null;

@@ -383,14 +383,19 @@ export function axisTickFormatter(getChart, axisKind = 'yAxis', axisIndex = 0, {
   };
 }
 
-/** Formateadores de valor para tooltip y tabla. */
-export function valueFormat({ unit = '', percent = false, sig = 5 } = {}) {
-  const base = (v, s) => (percent ? pct(v, 2) : auto(v, s));
+/**
+ * Formateadores de valor para tooltip y tabla. Con `ref` (el mayor valor absoluto de lo
+ * dibujado) todos los números llevan los mismos decimales —unas cuatro cifras significativas
+ * para el mayor— y así se alinean en columna.
+ */
+export function valueFormat({ unit = '', percent = false, sig = 5, ref } = {}) {
+  const dec = Number.isFinite(ref) && ref > 0 ? Math.max(0, Math.min(7, 3 - Math.floor(Math.log10(ref)))) : null;
+  const base = (v, extra) => (percent ? pct(v, 2) : dec !== null ? num(v, Math.min(8, dec + extra)) : auto(v, sig + extra));
   return {
-    tip: (v) => (Number.isFinite(v) ? `${base(v, sig)}${unit && !percent ? ` ${unit}` : ''}` : '—'),
-    plain: (v) => (Number.isFinite(v) ? base(v, sig) : '—'),
+    tip: (v) => (Number.isFinite(v) ? `${base(v, 0)}${unit && !percent ? ` ${unit}` : ''}` : '—'),
+    plain: (v) => (Number.isFinite(v) ? base(v, 0) : '—'),
     short: (v) => (Number.isFinite(v) ? (percent ? pct(v, Math.abs(v) >= 0.1 ? 1 : 2) : auto(v, 3)) : '—'),
-    table: (v) => (Number.isFinite(v) ? base(v, sig + 1) : '—'),
+    table: (v) => (Number.isFinite(v) ? base(v, 1) : '—'),
     unitLabel: percent ? (unit || '%') : unit,
   };
 }
@@ -823,8 +828,7 @@ function staticHeader(pal, width, { title, subtitle, legend }) {
 const numOr = (v, d) => (typeof v === 'number' ? v : d);
 
 /** Adapta una opción al render estático: sin interacción, con márgenes y cabecera dentro del lienzo. */
-function prepareStatic(option, pal, width, header) {
-  const head = staticHeader(pal, width, header || {});
+function prepareStatic(option, head) {
   const inset = { left: STATIC_PAD, right: STATIC_PAD, top: STATIC_PAD + head.height, bottom: STATIC_PAD };
   if (!option.grid) option.grid = {};
   for (const g of [].concat(option.grid)) {
@@ -847,6 +851,36 @@ function prepareStatic(option, pal, width, header) {
 }
 
 // ───────────────────────────── componentes ─────────────────────────────
+
+const STABLE_MAX = 5000;
+function sameShallow(a, b, depth) {
+  if (a === b) return true;
+  if (typeof a === 'number' && typeof b === 'number') return Number.isNaN(a) && Number.isNaN(b);
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) return false;       // arrays tipados: solo por identidad
+  if (depth <= 0 || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length || a.length > STABLE_MAX) return false;
+    for (let i = 0; i < a.length; i++) if (!sameShallow(a[i], b[i], depth - 1)) return false;
+    return true;
+  }
+  if (Object.getPrototypeOf(a) !== Object.prototype || Object.getPrototypeOf(b) !== Object.prototype) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  for (const k of ka) if (!sameShallow(a[k], b[k], depth - 1)) return false;
+  return true;
+}
+
+/**
+ * Devuelve la referencia anterior mientras el contenido sea el mismo (objetos y listas
+ * pequeñas se comparan por dentro; los arrays tipados, por identidad). Así un literal
+ * escrito en el JSX —series=${[{ name, t, y }]}— no reconstruye el gráfico en cada render.
+ */
+export function useStable(value, depth = 3) {
+  const ref = useRef(value);
+  if (ref.current !== value && !sameShallow(ref.current, value, depth)) ref.current = value;
+  return ref.current;
+}
 
 let idSeq = 0;
 function useId(prefix) {
@@ -1000,8 +1034,12 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
       chart.resize({ width: w, height: h });
     }
     let option;
+    // En estático la cabecera (título y leyenda) y los márgenes van dentro del lienzo:
+    // `inner` es lo que queda para el gráfico.
+    const head = env ? staticHeader(pal, w, header || {}) : null;
+    const inner = head ? { width: w - 2 * STATIC_PAD, height: h - 2 * STATIC_PAD - head.height } : { width: w, height: h };
     try {
-      option = build({ pal, compact, width: w, height: h, chart: () => inst.current, static: !!env });
+      option = build({ pal, compact, width: w, height: h, inner, chart: () => inst.current, static: !!env });
     } catch (err) {
       console.error('[charts] no se pudo construir el gráfico:', err);
       if (env && env.onError) env.onError(err);
@@ -1009,7 +1047,7 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
     }
     if (!option) return undefined;
     if (env) {
-      prepareStatic(option, pal, w, header);
+      prepareStatic(option, head);
       let done = false;
       const fire = () => { if (!done) { done = true; if (env.onReady) env.onReady(chart); } };
       chart.on('finished', fire);
@@ -1104,7 +1142,8 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
 /**
  * Gráfico de ECharts dentro del marco común. Sirve para gráficos sueltos:
  *   <EChart title="…" option=${(ctx) => ({ xAxis: …, series: … })} table=${…} />
- * `option` puede ser un objeto o una función de ctx = { pal, compact, width, height, chart(), static }.
+ * `option` puede ser un objeto o una función de ctx = { pal, compact, width, height, inner, chart(), static }
+ * (`inner` es el espacio útil: en pantalla, todo el lienzo; al exportar, sin márgenes ni cabecera).
  * El tema (ejes, rejilla, tipografía, tooltip, paleta categórica) ya viene aplicado.
  * `height` admite un número o una función del ancho disponible.
  * `refreshKey`: al cambiar, repinta sin reconstruir la opción (para capas que leen un valor vivo).

@@ -4,7 +4,7 @@
 // seleccionable (para enseñar al lado la distribución en ese punto del horizonte).
 
 import {
-  html, useState, useMemo, useRef, EChart, tipEl, overlaySeries, hiddenAxis, zoomX, ZOOM_SLIDER_SPACE, gridRect,
+  html, useState, useMemo, useRef, useStable, EChart, tipEl, overlaySeries, hiddenAxis, zoomX, ZOOM_SLIDER_SPACE, gridRect,
   axisTickFormatter, timeTickFormatter, timeSplits, estimateYLabelWidth, valueFormat, extent, lowerBound, nearestIndex, lastFinite, spreadIndices, tableNote, len,
   alpha, textWidth, uiFont, textEl, unitGraphic, dateFor, int, auto,
 } from './core.js';
@@ -72,11 +72,12 @@ const coverLabel = (a, b) => `${b - a} %${b - a === 50 ? ' central' : ''}`;
  */
 export function FanChart(props) {
   const {
-    times, bands, mean, central, samplePaths, history, freq = 'D', unit = '', percent = false,
+    times, mean, central, freq = 'D', unit = '', percent = false,
     selectedStep, onStepSelect,
     showPaths = false, historyFraction = 0.6, zoom = true, maxPaths = 30,
     title, subtitle, caption, height, compactHeight, ariaLabel,
   } = props;
+  const bands = useStable(props.bands), history = useStable(props.history), samplePaths = useStable(props.samplePaths, 1);
   const [paths, setPaths] = useState(!!showPaths);
 
   const model = useMemo(() => {
@@ -111,7 +112,7 @@ export function FanChart(props) {
     return { n, P, V, by, pairs, colors, median, t0, t1, hist, origin, lo, hi };
   }, [times, bands, history, historyFraction]);
 
-  const vf = useMemo(() => valueFormat({ unit, percent }), [unit, percent]);
+  const vf = useMemo(() => valueFormat({ unit, percent, ref: model ? Math.max(Math.abs(model.lo), Math.abs(model.hi)) : undefined }), [unit, percent, model]);
   const hasPaths = Array.isArray(samplePaths) && samplePaths.length > 0;
   const sel = model && Number.isInteger(selectedStep) && selectedStep >= 0 && selectedStep < model.n ? selectedStep : null;
   const selectable = typeof onStepSelect === 'function';
@@ -276,7 +277,7 @@ export function FanChart(props) {
         for (const q of model.P.filter((x) => !done.has(x)).sort((a, b) => a - b)) rows.push({ name: `P${q}`, value: vf.plain(by.get(q)[i]) });
         if (meanOk) rows.push({ name: 'Media', value: vf.plain(meanOk[i]), color: cMedian, key: 'dash' });
         if (centralOk) rows.push({ name: 'Senda central', value: vf.plain(centralOk[i]), color: pal.history, key: 'dash' });
-        return tipEl({ title: `${dateFor(T[i], freq)} · paso ${int(i + 1)} de ${int(n)}`, rows, note: vf.unitLabel ? `Valores en ${vf.unitLabel}` : undefined });
+        return tipEl({ title: `${dateFor(T[i], freq)} · paso ${int(i + 1)} de ${int(n)}`, rows, note: vf.unitLabel && !compact ? `Valores en ${vf.unitLabel}` : undefined });
       };
 
       const slider = zoom && !compact && !ctx.static;

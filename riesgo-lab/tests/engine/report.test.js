@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import katex from 'katex';
 
-import { buildReport, renderHtml, renderMarkdown } from '../../app/src/engine/report.js';
+import { buildReport, inlineTokens, renderHtml, renderMarkdown } from '../../app/src/engine/report.js';
 import { int, num } from '../../app/src/ui/fmt.js';
 import { bareProject, futuresProject, parametricProject, spotProject } from '../fixtures/report/fixtures.js';
 
@@ -302,9 +302,9 @@ test('variables: diagnóstico, decisiones, modelo calibrado, validación y senda
 
   const params = gas.find((b) => b.type === 'table' && b.caption.startsWith('Parámetros estimados'));
   assert.deepEqual(params.columns.map((c) => c.label), ['Símbolo', 'Parámetro', 'Estimación', 'Error estándar', 'Lectura']);
-  assert.deepEqual(params.rows.map((r) => r[0]), ['$c$', '$\\omega$', '$\\alpha$', '$\\beta$', '$\\nu$']);
-  assert.deepEqual(params.rows.find((r) => r[0] === '$\\alpha$').slice(2, 4), ['0,071', '0,018']);
-  assert.match(params.rows.find((r) => r[0] === '$\\beta$')[4], /persistencia es 0,983/);
+  assert.deepEqual(params.rows.map((r) => r[0]), ['c', 'ω', 'α', 'β', 'ν']);
+  assert.deepEqual(params.rows.find((r) => r[0] === 'α').slice(2, 4), ['0,071', '0,018']);
+  assert.match(params.rows.find((r) => r[0] === 'β')[4], /persistencia es 0,983/);
   const tex = gas.find((b) => b.type === 'math' && b.tex.includes('aligned')).tex;
   assert.ok(tex.includes('\\ln y_t &= u_t') && tex.includes('u_t &= u_{t-1} + c') && tex.includes('t_{\\nu}') && tex.includes('\\sigma_t^2 &= \\omega'));
   const derived = textOf(gas.filter((b) => b.type === 'kv'));
@@ -349,7 +349,8 @@ test('spot con estacionalidad y saltos: ecuaciones, parámetros de saltos y perf
   const tex = blocks.find((b) => b.type === 'math' && b.tex.includes('aligned')).tex;
   assert.ok(tex.includes('y_t &= s(\\tau_t) + u_t') && tex.includes('c + \\phi\\,u_{t-1}') && tex.includes('\\sigma\\,z_t + J_t') && tex.includes('Poisson'));
   const params = blocks.find((b) => b.type === 'table' && b.caption.startsWith('Parámetros estimados'));
-  assert.deepEqual(params.rows.map((r) => r[0]), ['$c$', '$\\phi$', '$\\sigma$', '$\\lambda_J$', '$\\mu_J$', '$\\sigma_J$']);
+  assert.deepEqual(params.rows.map((r) => r[0]), ['c', 'ϕ', 'σ', 'λ_J', 'μ_J', 'σ_J']);
+  assert.match(params.rows[0][4], /θ = \(c \+ λ_J·μ_J\)\/\(1 − ϕ\) = /);
   assert.equal(params.rows[5][3], 'en la cota');
   assert.match(params.rows[1][4], /semivida de un shock es de 9,7 horas/);
   assert.match(md, /Saltos por año:\*\* 36/);
@@ -374,7 +375,7 @@ test('variables sin histórico: distribución, determinista y modelo manual como
   assert.match(md, /La variable es determinista: sigue los 2 puntos indicados/);
   assert.match(md, /determinista y constante: vale 1,5/);
   assert.match(md, /Parámetros de Gas mensual \(hipótesis\) \(GASM\), fijados por el usuario/);
-  assert.match(md, /\| \$\\phi\$ \| Coeficiente autorregresivo \| 0,9 \| fijado \|/);
+  assert.match(md, /\| ϕ \| Coeficiente autorregresivo \| 0,9 \| fijado \|/);
   assert.match(md, /Curva de anclaje de Gas mensual/);
   assert.match(md, /m_k = \\ln F\(\\tau_k\)/);
   assert.match(md, /4\.000 trayectorias piloto/);
@@ -385,7 +386,7 @@ test('variables sin histórico: distribución, determinista y modelo manual como
   const dep = sectionOf(model, 'dependencia').blocks;
   const matrix = dep.find((b) => b.type === 'table');
   assert.deepEqual(matrix.columns.map((c) => c.label), ['', 'DEM', 'GASM']);
-  assert.deepEqual(matrix.rows, [['**DEM**', '1,00', '−0,30'], ['**GASM**', '−0,30', '1,00']]);
+  assert.deepEqual(matrix.rows, [['DEM', '1,00', '−0,30'], ['GASM', '−0,30', '1,00']]);
   assert.match(textOf(dep), /introducidas a mano por el usuario/);
   assert.match(textOf(dep), /no era semidefinida positiva/);
   assert.match(textOf(dep), /quedan fuera por ser deterministas o sortearse una sola vez por trayectoria/);
@@ -400,11 +401,11 @@ test('dependencia: estimación, matriz, mecanismo, colas, cópula t y estabilida
   assert.match(all, /no los precios/);
   const tables = dep.filter((b) => b.type === 'table');
   assert.deepEqual(tables[0].columns.map((c) => c.label), ['', 'PWR', 'GAS', 'CO2']);
-  assert.deepEqual(tables[0].rows[1], ['**GAS**', '0,61', '1,00', '0,31']);
+  assert.deepEqual(tables[0].rows[1], ['GAS', '0,61', '1,00', '0,31']);
   assert.deepEqual(tables[1].rows[0], ['PWR – GAS', '0,610', '0,56 a 0,66', '779', '< 0,001']);
   assert.match(all, /\*\*Cópula t\.\*\*/);
   assert.match(all, /\["Grados de libertad de la cópula \(ν\)","6"\]/);
-  assert.match(all, /Decisión registrada el 20 dic 2026 por el consejero de la aplicación/);
+  assert.match(all, /Decisión registrada el 20 dic 2026 por el usuario, a propuesta del consejero de la aplicación: «Los movimientos extremos/);
   assert.match(tables[2].rows[0][4], /Más coincidencia de extremos/);
   assert.match(tables[2].rows[1][4], /En línea con la gaussiana/);
   assert.match(all, /6,3 grados de libertad \(intervalo del 95 %: de 4,4 a 10,2\)/);
@@ -465,7 +466,7 @@ test('reproducibilidad y registro de decisiones', () => {
 // ── Limitaciones ──────────────────────────────────────────────────────────────
 
 const LIMIT_IDS = ['muestra_corta', 'parametros_constantes', 'riesgo_de_modelo', 'saltos_independientes', 'copula_gaussiana_colas', 'correlacion_constante',
-  'estacionalidad_determinista', 'deriva_historica', 'sin_cambios_de_regimen', 'sin_historico', 'horizonte_largo', 'medida_real', 'empirica_acotada', 'frecuencia_remuestreada'];
+  'estacionalidad_determinista', 'deriva_historica', 'sin_cambios_de_regimen', 'sin_historico', 'horizonte_largo', 'medida_real', 'media_log_colas_t', 'empirica_acotada', 'frecuencia_remuestreada'];
 const MARKED = { LIMITATIONS: Object.fromEntries(LIMIT_IDS.map((id) => [id, { title: `LIM-${id}`, text: `Texto de ${id}.` }])) };
 const ALWAYS = ['parametros_constantes', 'riesgo_de_modelo', 'sin_cambios_de_regimen', 'medida_real'];
 
@@ -477,7 +478,7 @@ function limitations(input) {
 
 test('limitaciones: se seleccionan por regla', () => {
   assert.deepEqual(limitations(bareProject()), ALWAYS);
-  assert.deepEqual(limitations(futuresProject()), ['parametros_constantes', 'riesgo_de_modelo', 'correlacion_constante', 'sin_cambios_de_regimen', 'medida_real']);
+  assert.deepEqual(limitations(futuresProject()), ['parametros_constantes', 'riesgo_de_modelo', 'correlacion_constante', 'sin_cambios_de_regimen', 'medida_real', 'media_log_colas_t']);
   assert.deepEqual(limitations(spotProject()), ['parametros_constantes', 'riesgo_de_modelo', 'estacionalidad_determinista', 'sin_cambios_de_regimen', 'horizonte_largo', 'medida_real', 'frecuencia_remuestreada']);
   assert.deepEqual(limitations(parametricProject()), ['parametros_constantes', 'riesgo_de_modelo', 'copula_gaussiana_colas', 'correlacion_constante', 'sin_cambios_de_regimen', 'sin_historico', 'medida_real']);
 
@@ -505,6 +506,10 @@ test('limitaciones: se seleccionan por regla', () => {
   assert.ok(vary((x) => { x.recipe.settings.nSteps = 261; }).includes('horizonte_largo'));
   // Remuestreo: solo si la serie lo registra.
   assert.ok(vary((x) => { x.series.v_gas = { ...x.series.v_gas, source: { ...x.series.v_gas.source, resampled: { from: 'H', to: 'B', agg: 'mean' } } }; }).includes('frecuencia_remuestreada'));
+  // Logaritmos con colas t: la media teórica no es finita.
+  assert.ok(!vary((x) => { for (const v of x.project.variables) v.model.dist = 'normal'; }).includes('media_log_colas_t'));
+  assert.ok(!vary((x) => { for (const v of x.project.variables) v.model.transform = 'none'; }).includes('media_log_colas_t'));
+  assert.ok(vary((x) => { x.project.variables[0].model.dist = 'normal'; x.project.variables[1].model.transform = 'none'; }).includes('media_log_colas_t'));
   // Variable por parámetros.
   assert.ok(vary((x) => { x.project.variables.push({ id: 'v_x', name: 'Extra', symbol: 'EXT', unit: '', kind: 'parametric', model: { family: 'iid', iid: { dist: 'uniform', params: { min: 0, max: 1 }, draw: 'perStep' } }, notes: {} }); }).includes('sin_historico'));
 });
@@ -526,7 +531,7 @@ test('limitaciones: la cópula gaussiana cita la evidencia de colas del proyecto
   assert.match(md, /no se ha realizado validación fuera de muestra/);
   // Cada limitación lleva título y texto (del catálogo de contenidos o propios).
   const titles = lim.filter((b) => b.type === 'p' && /^\*\*\d+\. /.test(b.text));
-  assert.equal(titles.length, 6);
+  assert.equal(titles.length, 7);
   for (const b of titles) assert.ok(b.text.length > 120, `limitación sin texto: ${b.text}`);
 });
 
@@ -557,35 +562,89 @@ test('el texto del usuario se escapa en HTML y en Markdown', () => {
   assert.ok(!par.seen.some((m) => /t fijado|por tonelada/.test(m.tex)), 'un $ del usuario se ha interpretado como fórmula');
 });
 
-test('marcado en línea: negrita, cursiva, matemáticas, glosario y escapes', () => {
+test('marcado en línea: solo en párrafos, listas y notas; el resto es texto llano', () => {
   const model = {
     title: 'T', subtitle: '', generatedAt: 0, generatedAtLabel: '', project: { name: 'P', description: '' }, request: { label: '' },
     sections: [{ id: 'x', number: 1, title: 'S', blocks: [
       { type: 'p', text: 'Una **negrita con $a_1$ dentro**, una *cursiva* y un [[garch|enlace]] a [[paseo_aleatorio]].' },
-      { type: 'p', text: 'Escapes: 5 \\$ y 3 \\$, \\*no cursiva\\*, \\[\\[no enlace]], barra \\\\ y 2 * 3 * 4.' },
+      { type: 'p', text: 'Sin marcado: 2 * 3 * 4, un solo $ y \\barra.' },
       { type: 'p', text: '- no es una lista' },
       { type: 'p', text: '1. tampoco' },
-      { type: 'table', caption: 'Con |barras|', columns: [{ label: 'a|b', align: 'left' }, { label: 'n', align: 'right' }], rows: [['$\\lvert z\\rvert$ y $|z|$', 'x|y']] },
-      { type: 'kv', items: [['Etiqueta <b>', 'valor con $x^2$']] },
-      { type: 'note', tone: 'warn', text: 'Ojo & cuidado' },
+      { type: 'list', items: ['Uno con $x^2$', '**dos**'] },
+      { type: 'table', caption: 'Con |barras| y $no mates$', columns: [{ label: 'a|b', align: 'left' }, { label: 'n', align: 'right' }], rows: [['**no negrita** y $x$', 'x|y']] },
+      { type: 'kv', items: [['Etiqueta <b>', 'valor con *asteriscos* y 5 $ y 3 $']] },
+      { type: 'note', tone: 'warn', text: 'Ojo & *cuidado*' },
     ] }],
   };
   const html = renderHtml(model);
   assert.ok(html.includes('<p>Una <strong>negrita con <code class="tex">a_1</code> dentro</strong>, una <em>cursiva</em> y un enlace a paseo aleatorio.</p>'));
-  assert.ok(html.includes('<p>Escapes: 5 $ y 3 $, *no cursiva*, [[no enlace]], barra \\ y 2 * 3 * 4.</p>'));
-  assert.ok(html.includes('<dt>Etiqueta &lt;b&gt;</dt><dd>valor con <code class="tex">x^2</code></dd>'));
-  assert.ok(html.includes('<aside class="note warn"><p><span class="tag">Aviso</span>Ojo &amp; cuidado</p></aside>'));
-  assert.ok(html.includes('<caption><strong>Tabla 1.</strong> Con |barras|</caption>'));
+  assert.ok(html.includes('<p>Sin marcado: 2 * 3 * 4, un solo $ y \\barra.</p>'));
+  assert.ok(html.includes('<ul><li>Uno con <code class="tex">x^2</code></li><li><strong>dos</strong></li></ul>'));
+  assert.ok(html.includes('<td>**no negrita** y $x$</td><td class="r">x|y</td>'));
+  assert.ok(html.includes('<dt>Etiqueta &lt;b&gt;</dt><dd>valor con *asteriscos* y 5 $ y 3 $</dd>'));
+  assert.ok(html.includes('<aside class="note warn"><p><span class="tag">Aviso</span>Ojo &amp; <em>cuidado</em></p></aside>'));
+  assert.ok(html.includes('<caption><strong>Tabla 1.</strong> Con |barras| y $no mates$</caption>'));
   assert.ok(html.includes('<th scope="col" class="r">n</th>'));
   parseHtml(html);
   const md = renderMarkdown(model);
   assert.ok(md.includes('Una **negrita con $a_1$ dentro**, una *cursiva* y un enlace a paseo aleatorio.'));
-  assert.ok(md.includes('Escapes: 5 \\$ y 3 \\$, \\*no cursiva\\*, \\[\\[no enlace\\]\\], barra \\\\ y 2 \\* 3 \\* 4.'));
+  assert.ok(md.includes('Sin marcado: 2 \\* 3 \\* 4, un solo \\$ y \\\\barra.'));
   assert.ok(md.includes('\n\\- no es una lista\n'));
   assert.ok(md.includes('\n1\\. tampoco\n'));
-  assert.ok(md.includes('| a\\|b | n |\n| :--- | ---: |\n| $\\lvert z\\rvert$ y $\\vert z\\vert $ | x\\|y |'));
-  assert.ok(md.includes('- **Etiqueta \\<b\\>:** valor con $x^2$'));
-  assert.ok(md.includes('> **Aviso.** Ojo &amp; cuidado'));
+  assert.ok(md.includes('- Uno con $x^2$\n- **dos**'));
+  assert.ok(md.includes('**Tabla 1.** Con |barras| y \\$no mates\\$'));
+  assert.ok(md.includes('| a\\|b | n |\n| :--- | ---: |\n| \\*\\*no negrita\\*\\* y \\$x\\$ | x\\|y |'));
+  assert.ok(md.includes('- **Etiqueta \\<b\\>:** valor con \\*asteriscos\\* y 5 \\$ y 3 \\$'));
+  assert.ok(md.includes('> **Aviso.** Ojo &amp; *cuidado*'));
+});
+
+test('inlineTokens: el texto del usuario nunca se interpreta como marcado', () => {
+  assert.deepEqual(inlineTokens('a **b $c$** *d*'), [{ t: 'text', v: 'a ' }, { t: 'b', c: [{ t: 'text', v: 'b ' }, { t: 'math', v: 'c' }] }, { t: 'text', v: ' ' }, { t: 'i', c: [{ t: 'text', v: 'd' }] }]);
+  // En el modelo, el texto del usuario que cae en un campo con marcado lleva la marca invisible U+2060.
+  const input = futuresProject();
+  input.project.variables[1].name = 'Gas **TTF** $x$ [[garch]] *y* $';
+  input.project.variables[1].notes = { mean: '**negrita** $a_b$ [[media|enlace]] *cursiva*' };
+  const model = buildReport(input, { strict: true });
+  const flat = (toks) => toks.map((k) => (k.t === 'text' ? k.v : `<${k.t}>`)).join('');
+  let seenName = 0;
+  let seenNote = 0;
+  let seenPlain = 0;
+  for (const s of model.sections) {
+    for (const b of s.blocks) {
+      const rich = b.type === 'p' || b.type === 'note' ? [b.text] : b.type === 'list' ? b.items : [];
+      for (const text of rich) {
+        const out = flat(inlineTokens(text));
+        if (out.includes('(GAS)')) { seenName++; assert.ok(out.includes('Gas **TTF** $x$ [[garch]] *y* $ (GAS)'), `nombre alterado: ${out}`); }
+        if (out.includes('negrita')) { seenNote++; assert.ok(out.includes('**negrita** $a_b$ [[media|enlace]] *cursiva*'), `nota alterada: ${out}`); }
+      }
+      // Los campos llanos no llevan marcas ni marcado.
+      const plain = b.type === 'kv' ? b.items.flat() : b.type === 'table' ? [b.caption, ...b.columns.map((c) => c.label), ...b.rows.flat()] : b.type === 'figure' ? [b.caption] : b.type === 'heading' ? [b.text] : [];
+      for (const text of plain) {
+        assert.ok(!text.includes('\u2060'), `marca invisible en un campo llano: ${text}`);
+        if (text.includes('(GAS)')) { seenPlain++; assert.ok(text.includes('Gas **TTF** $x$ [[garch]] *y* $ (GAS)'), `nombre alterado en un campo llano: ${text}`); }
+      }
+    }
+  }
+  assert.ok(seenName >= 2 && seenNote === 1 && seenPlain > 5, `${seenName} ${seenNote} ${seenPlain}`);
+  const html = renderHtml(model, { mathToHtml: strictMath() });
+  assert.ok(html.includes('4.2 Gas **TTF** $x$ [[garch]] *y* $ (GAS)'));
+  assert.ok(html.includes('«**negrita** $a_b$ [[media|enlace]] *cursiva*».'));
+  assert.ok(renderMarkdown(model).includes('«\\*\\*negrita\\*\\* \\$a\\_b\\$ \\[\\[media|enlace\\]\\] \\*cursiva\\*».'));
+});
+
+test('campos llanos: valores de kv, celdas y pies no llevan marcado (los pinta tal cual el visor de la aplicación)', () => {
+  for (const make of Object.values(FIXTURES)) {
+    const model = buildReport(make(), { strict: true });
+    for (const s of model.sections) {
+      for (const b of s.blocks) {
+        const plain = b.type === 'kv' ? b.items.flat() : b.type === 'table' ? [b.caption, ...b.rows.flat()] : b.type === 'figure' ? [b.caption] : [];
+        for (const text of plain) {
+          assert.ok(!/\*\*|\\[a-zA-Z]+|\u2060|\[\[/.test(text), `marcado en un campo llano: ${text}`);
+          assert.ok(!/\$[^$]*\\|\$[a-z]_|\$\S[^$]*\S\$(?!\/)/.test(text.replace(/\$\/t/g, '')), `fórmula en un campo llano: ${text}`);
+        }
+      }
+    }
+  }
 });
 
 test('figuras: se incrustan si hay imagen y se omiten en silencio si no', () => {
@@ -663,7 +722,7 @@ test('sin textos de contenidos se usan las redacciones propias', () => {
   }
   const md = renderMarkdown(buildReport({ ...futuresProject(), content: {} }));
   assert.match(md, /\*\*Volatilidad: GJR-GARCH\.\*\* La varianza condicional sigue un GJR-GARCH/);
-  assert.match(md, /\| \$\\omega\$ \| Constante de la varianza \|/);
+  assert.match(md, /\| ω \| Constante de la varianza \|/);
   assert.match(md, /Dickey-Fuller[^|]*\| −1,61 \| 0,478 \| No se rechaza la raíz unitaria\. \|/);
   // Y con contenidos parciales, lo que falta se completa.
   const partial = renderMarkdown(buildReport({ ...futuresProject(), content: { REPORT_TEXT: { intro: 'Introducción **propia** con [[garch|un enlace]].', blocks: { vol: { gjr: { statement: 'Enunciado propio.' } } } } } }));
