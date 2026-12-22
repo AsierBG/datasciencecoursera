@@ -8,6 +8,7 @@
 //   · Con datos insuficientes (serie vacía, n ≤ ddof, varianza nula…) se devuelve NaN, no
 //     se lanza error. Solo se lanza Error (err.code = 'DIMENSION' | 'ARGUMENT') cuando los
 //     argumentos son incoherentes (longitudes distintas, ventana no válida…).
+//   · Módulo puro y sin dependencias (no importa ningún otro módulo del motor).
 //
 // ───────────────────────────── API pública ─────────────────────────────
 //
@@ -82,9 +83,11 @@
 //        (1,059·…). range por defecto [min − 3·bw, max + 3·bw]. method: 'exact' | 'binned'
 //        (agrupación lineal, error relativo ~1e-4) | 'auto' (exacto si n·points ≤ 5e5).
 //
-// Ventanas móviles (O(n); salida de longitud n con NaN en las w−1 primeras posiciones)
+// Ventanas móviles (O(n); salida de longitud n con NaN en las w−1 primeras posiciones;
+// out[i] resume x[i−w+1 … i] y solo depende de esos w valores: un pico o un salto de nivel
+// deja de influir en cuanto sale de la ventana)
 //   rollingMean(x, w) → Float64Array
-//   rollingStd(x, w, ddof = 1) → Float64Array
+//   rollingStd(x, w, ddof = 1) → Float64Array       0 exacto si la ventana es constante
 //   rollingCorr(x, y, w) → Float64Array             NaN si alguna ventana tiene varianza nula
 //   ewmaVariance(x, lambda = 0.94, { init = 'mean', demean = false } = {}) → Float64Array(n)
 //        Recursión de RiskMetrics sobre los cuadrados SIN centrar (demean: true resta antes

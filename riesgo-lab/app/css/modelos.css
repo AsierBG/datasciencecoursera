@@ -1,1 +1,14 @@
-/* modelos */
+/* Modelos: selector de variable (marco de la pantalla). Las pestañas añaden lo suyo más abajo. */
+
+.varpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--sp-2); }
+.varpick-item { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); text-align: left; cursor: pointer; color: var(--ink); min-width: 0; }
+.varpick-item:hover { border-color: var(--ink-3); }
+.varpick-item[aria-selected="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.varpick-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.varpick-meta { font-size: var(--fs-0); color: var(--ink-3); }
+.varpick-model { font-size: var(--fs-1); color: var(--ink-2); margin-bottom: 2px; }
+
+@media (max-width: 860px) {
+  .varpick { grid-auto-flow: column; grid-auto-columns: minmax(200px, 70vw); grid-template-columns: none; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .varpick::-webkit-scrollbar { display: none; }
+}

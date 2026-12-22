@@ -18,6 +18,7 @@ import json
 import math
 import os
 from decimal import Decimal, getcontext
+from fractions import Fraction
 
 import numpy as np
 import scipy
@@ -91,22 +92,30 @@ def ppnd16(p):
     return -v if q < 0 else v
 
 
-# ═════════════════════════ árbitro decimal (gamma y beta incompletas) ═════════════════════════
+# ═════════════════════════ árbitro decimal (gamma, beta, normal) ═════════════════════════
+# Todo lo de este bloque trabaja con `decimal` a 60 dígitos o más y solo suma series de
+# términos positivos (o usa lnΓ por Stirling con desplazamiento), de modo que es una
+# verdad independiente de scipy con ~40 dígitos correctos.
 
-def _dec_gamma_half_int(a2):
-    """Γ(a) exacta en Decimal para a = a2/2 (a2 entero ≥ 1)."""
-    if a2 % 2 == 0:
-        n = a2 // 2
-        g = Decimal(1)
-        for k in range(2, n):
-            g *= k
-        return g
-    # Γ(n + 1/2) = (2n−1)!!/2^n · √π
-    n = (a2 - 1) // 2
-    g = _dec_pi().sqrt()
-    for k in range(n):
-        g *= Decimal(2 * k + 1) / 2
-    return g
+_BERN = None
+
+
+def _bernoulli(m):
+    """B_0 … B_m exactos (Fraction), por la recurrencia clásica."""
+    global _BERN
+    if _BERN is not None and len(_BERN) > m:
+        return _BERN
+    B = [Fraction(0)] * (m + 1)
+    B[0] = Fraction(1)
+    for n in range(1, m + 1):
+        acc = Fraction(0)
+        c = 1  # C(n+1, k)
+        for k in range(n):
+            acc += c * B[k]
+            c = c * (n + 1 - k) // (k + 1)
+        B[n] = -acc / (n + 1)
+    _BERN = B
+    return B
 
 
 def _dec_pi():
@@ -129,16 +138,65 @@ def _dec_pi():
     return 16 * atan_inv(5) - 4 * atan_inv(239)
 
 
-def dec_gamma_pq(a2, x):
-    """(P, Q) de la gamma incompleta regularizada con a = a2/2, por la serie de términos positivos."""
-    getcontext().prec = 700
+def dec_lgamma(x):
+    """lnΓ(x) para x > 0 (Decimal o número), con la precisión del contexto (pensado para ≤ 80 dígitos)."""
+    x = Decimal(x)
+    prec = getcontext().prec
+    shift = 0
+    acc = Decimal(0)
+    z = x
+    target = Decimal(prec + 10)
+    if z < target:
+        shift = int((target - z).to_integral_value(rounding="ROUND_CEILING"))
+        for j in range(shift):
+            acc += (x + j).ln()
+        z = x + shift
+    B = _bernoulli(80)
+    ssum = Decimal(0)
+    zi = 1 / z
+    z2 = zi * zi
+    zp = zi
+    eps = Decimal(10) ** (-(prec + 8))
+    for k in range(1, 41):
+        b = B[2 * k]
+        term = Decimal(b.numerator) / Decimal(b.denominator) / (2 * k * (2 * k - 1)) * zp
+        ssum += term
+        if abs(term) < eps:
+            break
+        zp *= z2
+    half_ln_2pi = (2 * _dec_pi()).ln() / 2
+    return (z - Decimal(1) / 2) * z.ln() - z + half_ln_2pi + ssum - acc
+
+
+def _dec_gamma_half_int(a2):
+    """Γ(a) exacta en Decimal para a = a2/2 (a2 entero ≥ 1)."""
+    if a2 % 2 == 0:
+        n = a2 // 2
+        g = Decimal(1)
+        for k in range(2, n):
+            g *= k
+        return g
+    # Γ(n + 1/2) = (2n−1)!!/2^n · √π
+    n = (a2 - 1) // 2
+    g = _dec_pi().sqrt()
+    for k in range(n):
+        g *= Decimal(2 * k + 1) / 2
+    return g
+
+
+def dec_gamma_pq(a2, x, q_hint=1.0):
+    """(P, Q) de la gamma incompleta regularizada con a = a2/2 (Γ exacta), serie de términos positivos.
+
+    q_hint: orden de magnitud esperado de Q, para fijar los dígitos de trabajo.
+    """
+    digits = 60 + (int(-math.log10(q_hint)) if 0 < q_hint < 1 else 0)
+    getcontext().prec = digits + 10
     a = Decimal(a2) / 2
-    X = Decimal(repr(float(x))) if not isinstance(x, Decimal) else x
     X = Decimal(float(x))  # valor binario exacto del double
     term = Decimal(1)
     s = Decimal(1)
     n = 0
-    eps = Decimal(10) ** (-690)
+    eps = Decimal(10) ** (-digits)
     while True:
         n += 1
         term *= X / (a + n)
@@ -147,16 +205,36 @@ def dec_gamma_pq(a2, x):
             break
     lnpref = a * X.ln() - X
     p = lnpref.exp() * s / (a * _dec_gamma_half_int(a2))
-    return p, 1 - p
+    out = (float(p), float(1 - p))
+    getcontext().prec = 60
+    return out
 
 
-def _dec_beta_series(a2, b2, X):
-    a = Decimal(a2) / 2
-    b = Decimal(b2) / 2
+def dec_gamma_p_general(a, x):
+    """P(a, x) con a real cualquiera (lnΓ por Stirling en Decimal), 60 dígitos."""
+    getcontext().prec = 70
+    A = Decimal(float(a))
+    X = Decimal(float(x))
     term = Decimal(1)
     s = Decimal(1)
     n = 0
-    eps = Decimal(10) ** (-390)
+    eps = Decimal(10) ** (-60)
+    while True:
+        n += 1
+        term *= X / (A + n)
+        s += term
+        if term < eps * s:
+            break
+    p = (A * X.ln() - X - dec_lgamma(A + 1)).exp() * s
+    getcontext().prec = 60
+    return p
+
+
+def _dec_beta_series(a, b, X, lnB):
+    term = Decimal(1)
+    s = Decimal(1)
+    n = 0
+    eps = Decimal(10) ** (-(getcontext().prec - 10))
     while True:
         term *= (a + b + n) / (a + 1 + n) * X
         n += 1
@@ -165,22 +243,79 @@ def _dec_beta_series(a2, b2, X):
             break
         if n > 3_000_000:
             raise RuntimeError("serie beta sin converger")
-    lnB = _dec_gamma_half_int(a2).ln() + _dec_gamma_half_int(b2).ln() - _dec_gamma_half_int(a2 + b2).ln()
     return (a * X.ln() + b * (1 - X).ln() - lnB).exp() * s / a
 
 
-def dec_beta_i(a2, b2, x):
-    """I_x(a, b) con a = a2/2, b = b2/2 (Decimal), por la serie hipergeométrica de términos positivos
+def dec_beta_i(a, b, x):
+    """I_x(a, b) en Decimal (70 dígitos) por la serie hipergeométrica de términos positivos
 
         I_x(a,b) = x^a (1−x)^b / (a B(a,b)) · Σ_{n≥0} [(a+b)_n / (a+1)_n] x^n
 
-    aplicada a x o, por simetría, a 1 − x (lo que quede por debajo de la media).
+    aplicada a x o, por simetría, a 1 − x (se elige la variable más pequeña).
     """
-    getcontext().prec = 400
-    X = Decimal(float(x))
-    if X * (a2 + b2) <= a2:
-        return _dec_beta_series(a2, b2, X)
-    return 1 - _dec_beta_series(b2, a2, 1 - X)
+    getcontext().prec = 70
+    A, Bv, X = Decimal(float(a)), Decimal(float(b)), Decimal(float(x))
+    lnB = dec_lgamma(A) + dec_lgamma(Bv) - dec_lgamma(A + Bv)
+    if X <= Decimal(1) / 2:
+        r = _dec_beta_series(A, Bv, X, lnB)
+    else:
+        r = 1 - _dec_beta_series(Bv, A, 1 - X, lnB)
+    getcontext().prec = 60
+    return r
+
+
+def dec_norm_cdf(x):
+    """Φ(x) para x < 0 en Decimal: ½·erfc(|x|/√2), con erf por su serie de términos positivos."""
+    assert x < 0
+    getcontext().prec = 420
+    z = Decimal(float(-x)) / Decimal(2).sqrt()
+    # erf(z) = 2/√π · e^{−z²} · Σ 2^n z^{2n+1} / (2n+1)!!
+    term = z
+    s = z
+    n = 0
+    eps = Decimal(10) ** (-410)
+    z2 = z * z
+    while True:
+        n += 1
+        term *= 2 * z2 / (2 * n + 1)
+        s += term
+        if term < eps * s:
+            break
+    erf = 2 / _dec_pi().sqrt() * (-z2).exp() * s
+    out = float((1 - erf) / 2)
+    getcontext().prec = 60
+    return out
+
+
+def dec_lbeta(a, b):
+    getcontext().prec = 60
+    A, Bv = Decimal(float(a)), Decimal(float(b))
+    return float(dec_lgamma(A) + dec_lgamma(Bv) - dec_lgamma(A + Bv))
+
+
+def dec_log_pois(x, lam):
+    """ln[λ^x e^{−λ}/Γ(x+1)] en Decimal."""
+    getcontext().prec = 60
+    X, L = Decimal(float(x)), Decimal(float(lam))
+    return X * L.ln() - L - dec_lgamma(X + 1)
+
+
+def dec_stirlerr(n):
+    getcontext().prec = 60
+    N = Decimal(float(n))
+    return float(dec_lgamma(N + 1) - ((2 * _dec_pi() * N).ln() / 2 + N * N.ln() - N))
+
+
+def dec_log_binom(x, n, p):
+    """ln[Γ(n+1)/(Γ(x+1)Γ(n−x+1)) p^x (1−p)^{n−x}] en Decimal (con 0·ln 0 = 0)."""
+    getcontext().prec = 60
+    X, N, P = Decimal(float(x)), Decimal(float(n)), Decimal(float(p))
+    v = dec_lgamma(N + 1) - dec_lgamma(X + 1) - dec_lgamma(N - X + 1)
+    if X > 0:
+        v += X * P.ln()
+    if N - X > 0:
+        v += (N - X) * (1 - P).ln()
+    return float(v)
 
 
 # ═════════════════════════════════ funciones especiales ═════════════════════════════════
@@ -202,6 +337,10 @@ def gen_special():
                           -1, 1, -1.959963984540054, 1.959963984540054, -2.3263478740408408, -8.2, -20.5, -30.25]])
     S["normCdf"] = rows(xs, sc.ndtr(xs))
     S["normPdf"] = rows(xs, st.norm.pdf(xs))
+    # scipy.ndtr pierde ~x²·ε en la cola lejana (divide x entre √2 antes de erfc): árbitro decimal
+    xe = [-37.0, -34.125, -30.25, -25.5, -20.0, -15.0, -12.0, -10.0, -8.2, -7.0, -6.0, -5.7, -5.656854249492381,
+          -5.6, -5.0, -4.0, -3.0, -2.5, -2.0, -1.5, -1.0, -0.7, -0.67448975, -0.6, -0.5, -0.25, -0.1, -1e-3]
+    S["normCdfExact"] = [[x, dec_norm_cdf(x)] for x in xe]
     ps = np.concatenate([10.0 ** -np.arange(1, 301, 7), [1e-300, 1e-308, 5e-324, 2.2250738585072014e-308],
                          1 - 10.0 ** -np.arange(1, 16), [1 - 2.0 ** -53, 2.0 ** -53],
                          np.linspace(0.001, 0.999, 333),
@@ -228,14 +367,20 @@ def gen_special():
         near.append([1.0, d, l1])
         near.append([2.0, d, l2])
     S["lgammaNearZeros"] = near   # [base, delta, lnΓ(base + delta)]; se evalúa en el double base+delta
+    getcontext().prec = 60
+    xe = [1e-300, 1e-10, 1e-3, 0.05, 0.3, 0.5, 0.75, 0.999, 1.001, 1.25, 1.4616321449683623, 1.75, 1.999, 2.001, 2.4999,
+          2.5, 3.3, 5.5, 7.999999, 8, 8.000001, 12.5, 30, 100, 171.5, 1e3, 1e5, 1e8, 1e15, 1e100, 1e300]
+    S["lgammaExact"] = [[x, float(dec_lgamma(Decimal(float(x))))] for x in xe]
 
     xs = np.concatenate([10.0 ** np.linspace(-8, 8, 65), np.linspace(0.05, 12, 120),
-                         [-0.5, -1.5, -2.5, -0.1, -0.9, -3.3, -10.2, -100.5, 1.0, 2.0, 1.4616321449683623, 10, 9.999, 1e15]])
+                         [-0.5, -1.5, -2.5, -0.1, -0.9, -3.3, -10.2, -100.5, 1.0, 2.0, 1.4616321449683623, 10, 9.999, 1e15,
+                          -1e-10, -1e-5, -1 + 1e-9, -2 - 1e-9, -1e5 - 0.25]])
     S["digamma"] = rows(xs, sc.psi(xs))
     S["trigamma"] = rows(xs, sc.polygamma(1, xs))
     ab = [0.1, 0.5, 1, 2.5, 7.9, 8, 30, 1e3, 1e5, 1e8]
     A, B = np.meshgrid(ab, ab)
-    S["lbeta"] = rows(A, B, sc.betaln(A, B))
+    # scipy.betaln pierde hasta 2e-11 con un parámetro grande y otro pequeño: árbitro decimal
+    S["lbeta"] = [[float(a), float(b), dec_lbeta(a, b)] for a, b in zip(A.ravel(), B.ravel())]
 
     # ── gamma incompleta ──
     avals = [0.1, 0.3, 0.5, 1, 1.5, 2, 3.7, 10, 30, 100, 300, 1e3, 3e3, 1e4]
@@ -299,37 +444,139 @@ def gen_special():
     ia, ib, iq = np.array(ia), np.array(ib), np.array(iq)
     S["betaInvQ"] = rows(iq, ia, ib, sc.betainccinv(ia, ib, iq))
 
-    # ── árbitro decimal: gamma y beta con parámetros enteros / semienteros ──
+    # ── árbitro decimal: gamma (a entero o semientero, Γ exacta) y beta (a, b cualesquiera) ──
     exact_g = []
-    for a2 in [1, 2, 3, 5, 20, 61, 200, 2001, 20000]:
+    for a2 in [1, 2, 3, 5, 20, 61, 200, 2001, 6000, 20000]:
         a = a2 / 2
-        xs = list(sc.gammaincinv(a, [1e-12, 1e-6, 0.01, 0.3, 0.5, 0.9])) + list(sc.gammainccinv(a, [1e-3, 1e-9, 1e-30, 1e-100, 1e-250]))
-        xs += [a + 1, a + 0.999, a + 1.001]
-        for x in xs:
-            p, q = dec_gamma_pq(a2, float(x))
-            exact_g.append([a, float(x), float(p), float(q)])
+        xs = [(float(x), 1.0) for x in sc.gammaincinv(a, [1e-12, 1e-6, 0.01, 0.3, 0.5, 0.9])]
+        xs += [(float(sc.gammainccinv(a, q)), q) for q in [1e-3, 1e-9, 1e-30, 1e-100, 1e-250]]
+        xs += [(a + 1, 1.0), (a + 0.999, 1.0), (a + 1.001, 1.0), (0.5 * a, 1.0)]
+        for x, qh in xs:
+            pq = dec_gamma_pq(a2, x, qh)
+            exact_g.append([a, x, pq[0], pq[1]])
     S["gammaExact"] = exact_g   # [a, x, P, Q]
+    exact_gp = []
+    for a in [0.1, 0.3, 3.7, 30.25, 300.1]:
+        for x in sc.gammaincinv(a, [1e-12, 1e-6, 0.01, 0.3, 0.5, 0.9]):
+            exact_gp.append([a, float(x), float(dec_gamma_p_general(a, float(x)))])
+    S["gammaExactP"] = exact_gp  # [a, x, P]
     exact_b = []
-    for a2, b2 in [(1, 1), (1, 4), (4, 1), (3, 7), (11, 40), (200, 200), (2000, 1), (1, 2000), (2000, 2000), (20000, 200), (5, 20000)]:
-        a, b = a2 / 2, b2 / 2
-        xs = list(sc.betaincinv(a, b, [1e-12, 1e-6, 1e-3, 0.1, 0.5, 0.9, 0.999])) + [(a + 1) / (a + b + 2)]
+    for a, b in [(0.5, 0.5), (0.5, 2), (2, 0.5), (1.5, 3.5), (5.5, 20), (100, 100), (1000, 0.5), (0.5, 1000),
+                 (1000, 1000), (1e4, 100), (2.5, 1e4), (0.1, 0.1), (0.1, 1e4), (1e4, 0.1), (5.5, 100), (20, 1e4),
+                 (1e3, 1e4), (1e4, 1e4), (3.3, 0.7)]:
+        xs = list(sc.betaincinv(a, b, [1e-12, 1e-6, 1e-3, 0.1, 0.5, 0.9, 0.999])) + [(a + 1) / (a + b + 2), a / (a + b)]
         for x in xs:
             x = float(x)
-            if not (0 < x < 1):
+            if not (1e-300 < x < 1):
                 continue
-            exact_b.append([x, a, b, float(dec_beta_i(a2, b2, x))])
-    S["betaExact"] = exact_b    # [x, a, b, I_x(a,b)]
+            v = dec_beta_i(a, b, x)
+            exact_b.append([x, a, b, float(v), float(1 - v)])
+    S["betaExact"] = exact_b    # [x, a, b, I_x(a,b), 1 − I_x(a,b)]
 
     # ── t de Student ──
-    nus = [0.5, 1, 2, 2.01, 2.5, 3, 4, 5, 7.3, 10, 30, 100, 1e3, 1e5]
+    # Referencia por la beta incompleta de Boost (scipy.special.betainc/betaincc y sus inversas),
+    # eligiendo siempre la forma bien condicionada.  scipy.special.stdtr y stdtrit se guardan
+    # aparte solo como información: fallan cerca de la mediana (stdtrit(4, 0.499999) tiene un
+    # error relativo de 4e-5) y en colas extremas.
+    def t_cdf_ref(x, nu):
+        if x == 0:
+            return 0.5
+        t2 = x * x
+        if t2 <= nu:
+            tail2 = float(sc.betaincc(0.5, nu / 2, t2 / (nu + t2)))
+        else:
+            tail2 = float(sc.betainc(nu / 2, 0.5, nu / (nu + t2)))
+        return 0.5 * tail2 if x < 0 else 1 - 0.5 * tail2
+
+    def t_inv_ref(p, nu):
+        if p == 0.5:
+            return 0.0
+        lower = p < 0.5
+        two = 2 * p if lower else 2 * (1 - p)
+        cen = 1 - 2 * p if lower else 2 * (p - 0.5)
+        if cen < 0.5:
+            y = float(sc.betaincinv(0.5, nu / 2, cen))
+        else:
+            y = float(sc.betainccinv(0.5, nu / 2, two))
+        if y < 0.5:
+            t = math.sqrt(nu * y / (1 - y))
+        else:
+            x = float(sc.betaincinv(nu / 2, 0.5, two))
+            if x < 1e-290:
+                return None     # la raíz en x subdesborda: ver tInvFar
+            t = math.sqrt(nu * (1 - x) / x)
+        return -t if lower else t
+
+    nus = [0.5, 1, 2, 2.01, 2.5, 3, 4, 5, 7.3, 10, 30, 100, 1e3, 1e5, 1e7]
     tx = [1e-8, 1e-3, 0.1, 0.5, 1, 2, 3, 5, 10, 30, 100, 1e3, 1e5, 1e10]
     tx = [-v for v in tx] + [0.0] + tx
-    N, X = np.meshgrid(nus, tx)
-    S["tCdf"] = rows(X, N, sc.stdtr(N, X))
+    S["tCdf"] = [[x, nu, t_cdf_ref(x, nu)] for nu in nus for x in tx]
+    S["tCdfScipy"] = [[x, nu, float(sc.stdtr(nu, x))] for nu in nus for x in tx]
+    # formas cerradas: nu = 1 (Cauchy) y nu = 2
+    closed = []
+    for x in tx:
+        if x == 0:
+            continue
+        ax = abs(x)
+        tail1 = math.atan2(1.0, ax) / math.pi
+        s2 = math.sqrt(2 + ax * ax)
+        tail2 = 1.0 / (s2 * (s2 + ax))
+        closed.append([x, 1.0, tail1 if x < 0 else 1 - tail1])
+        closed.append([x, 2.0, tail2 if x < 0 else 1 - tail2])
+    S["tCdfClosed"] = closed
+
     tp = [1e-300, 1e-100, 1e-30, 1e-10, 1e-8, 1e-5, 1e-3, 0.01, 0.025, 0.05, 0.1, 0.25, 0.4, 0.5 - 1e-6, 0.5, 0.5 + 1e-6, 0.6,
           0.75, 0.9, 0.95, 0.975, 0.99, 0.999, 1 - 1e-5, 1 - 1e-8, 1 - 1e-10]
-    N, P = np.meshgrid(nus, tp)
-    S["tInv"] = rows(P, N, sc.stdtrit(N, P))
+    tinv, tinv_scipy = [], []
+    for nu in nus:
+        for pp in tp:
+            r = t_inv_ref(pp, nu)
+            if r is not None:
+                tinv.append([pp, nu, r])
+            tinv_scipy.append([pp, nu, float(sc.stdtrit(nu, pp))])
+    S["tInv"] = tinv
+    S["tInvScipy"] = tinv_scipy
+    closed = []
+    for pp in tp:
+        d = pp - 0.5          # exacto
+        if pp < 0.25:
+            t1 = -1.0 / math.tan(math.pi * pp)
+        elif pp > 0.75:
+            t1 = 1.0 / math.tan(math.pi * (1 - pp))
+        else:
+            t1 = math.tan(math.pi * d)
+        closed.append([pp, 1.0, t1])
+        closed.append([pp, 2.0, (2 * d) / math.sqrt(2 * pp * (1 - pp))])
+        if abs(d) >= 0.1:
+            al = 4 * pp * (1 - pp)
+            qq = math.cos(math.acos(math.sqrt(al)) / 3) / math.sqrt(al)
+            closed.append([pp, 4.0, math.copysign(2 * math.sqrt(qq - 1), d)])
+    S["tInvClosed"] = closed
+    # cerca de la mediana: t = u + (nu+1)/(6 nu)·u³ + O(u⁵), u = (p − ½)/f(0)
+    near = []
+    for nu in nus:
+        if nu > 300:
+            f0 = 1 / math.sqrt(2 * math.pi) * math.exp(float(dec_lgamma(Decimal((nu + 1) / 2)) - dec_lgamma(Decimal(nu / 2))
+                                                             - Decimal(nu / 2).ln() / 2))
+        else:
+            f0 = math.exp(math.lgamma((nu + 1) / 2) - math.lgamma(nu / 2)) / math.sqrt(nu * math.pi)
+        for pp in [0.5 - 1e-6, 0.5 + 1e-6, 0.5 - 1e-9, 0.5 + 1e-9, 0.5 + 2.0 ** -40]:
+            u = (pp - 0.5) / f0
+            near.append([pp, nu, u + (nu + 1) / (6 * nu) * u ** 3])
+    S["tInvNearMedian"] = near
+    # cola lejana (la raíz en x = nu/(nu+t²) es < 1e-30): t = √nu · (2p·a·B(a, ½))^{−1/nu}, a = nu/2
+    far = []
+    getcontext().prec = 60
+    for nu in [0.5, 1, 2, 2.01, 2.5, 3, 5, 10]:
+        for pp in [1e-300, 1e-200, 1e-100, 1e-50]:
+            a = Decimal(nu) / 2
+            lnB = dec_lgamma(a) + dec_lgamma(Decimal(1) / 2) - dec_lgamma(a + Decimal(1) / 2)
+            lnx = ((2 * Decimal(pp) * a).ln() + lnB) / a
+            if lnx > Decimal(-70):
+                continue
+            lnt = (Decimal(nu).ln() - lnx) / 2
+            far.append([pp, nu, -float(lnt.exp()) if lnt < 709 else "-inf"])
+    S["tInvFar"] = far
 
     # ── ji-cuadrado ──
     ks = [0.2, 1, 2, 3, 5, 10, 50, 200, 2e3, 2e4]
@@ -372,14 +619,15 @@ def gen_special():
             ll.append(lmb)
     kk, ll = np.array(kk, dtype=float), np.array(ll)
     S["poissonCdf"] = rows(kk, ll, sc.pdtr(kk, ll))
-    S["poissonPmf"] = rows(kk, ll, st.poisson.pmf(kk, ll))
+    # scipy.stats.poisson.pmf pierde hasta 2e-10 con λ grande: árbitro decimal
+    S["poissonPmf"] = [[float(k), float(l), float(dec_log_pois(k, l).exp())] for k, l in zip(kk, ll)]
     S["poissonCdfFrac"] = rows([2.7, 0.999, 10.5], [3.0, 3.0, 7.0], sc.pdtr(np.floor([2.7, 0.999, 10.5]), [3.0, 3.0, 7.0]))
 
     # ── piezas raw ──
     xs = np.array([0.5, 1, 2, 7.5, 8, 15, 100, 1e4, 1e7])
-    S["stirlerr"] = rows(xs, sc.gammaln(xs + 1) - (0.5 * np.log(2 * np.pi * xs) + xs * np.log(xs) - xs))
+    S["stirlerr"] = [[float(x), dec_stirlerr(x)] for x in xs]
     lp_x, lp_l = np.meshgrid([0, 0.5, 1, 3, 10.5, 100, 1e4], [1e-5, 0.1, 1, 3, 10, 100, 1e4, 1e6])
-    S["logPoisRaw"] = rows(lp_x, lp_l, lp_x * np.log(lp_l) - lp_l - sc.gammaln(lp_x + 1))
+    S["logPoisRaw"] = [[float(x), float(l), float(dec_log_pois(x, l))] for x, l in zip(lp_x.ravel(), lp_l.ravel())]
     bx_, bn_, bp_ = [], [], []
     for n in [1, 5, 12.5, 100, 1e4]:
         for frac in [0, 0.1, 0.5, 0.9, 1]:
@@ -388,9 +636,7 @@ def gen_special():
                 bn_.append(n)
                 bp_.append(p)
     bx_, bn_, bp_ = np.array(bx_), np.array(bn_), np.array(bp_)
-    ref = (sc.gammaln(bn_ + 1) - sc.gammaln(bx_ + 1) - sc.gammaln(bn_ - bx_ + 1)
-           + sc.xlogy(bx_, bp_) + sc.xlog1py(bn_ - bx_, -bp_))
-    S["logBinomRaw"] = rows(bx_, bn_, bp_, ref)
+    S["logBinomRaw"] = [[float(x), float(n), float(p_), dec_log_binom(x, n, p_)] for x, n, p_ in zip(bx_, bn_, bp_)]
     return S
 
 

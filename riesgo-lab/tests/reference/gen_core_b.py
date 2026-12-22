@@ -7,10 +7,13 @@ Uso (desde riesgo-lab/):
 Escribe tests/reference/core_b.json. Fuentes de verdad:
   · numpy.linalg (Cholesky, inversa, sistemas, autovalores), statsmodels OLS,
     aritmética racional exacta (fractions) para los casos de OLS mal condicionados.
+  · Cholesky: además de numpy, la recurrencia de Cholesky–Banachiewicz escrita en Python
+    puro con el mismo orden de operaciones que linalg.js (debe coincidir BIT A BIT).
   · Matriz de correlación más cercana: implementación de referencia de Higham (2002)
     escrita aquí en numpy y llevada a convergencia, contrastada con un segundo algoritmo
     independiente (problema dual resuelto con BFGS).
-  · numpy / scipy.stats / pandas / statsmodels para la estadística.
+  · numpy / scipy.stats / pandas / statsmodels para la estadística; ventanas móviles con
+    saltos de nivel y picos: aritmética racional exacta (pandas se guarda solo como dato).
 
 Las series largas (n = 20 000 y el OLS de 5 000 × 12) NO se guardan en el JSON: se
 generan con un generador congruencial exacto (Lehmer 48271 mod 2^31−1) que el test de
@@ -90,6 +93,32 @@ def fingerprint(x):
 
 # ───────────────────────── álgebra lineal ─────────────────────────
 
+def chol_banachiewicz(A):
+    """Cholesky–Banachiewicz en Python puro (dobles IEEE, sin FMA), por filas:
+
+        L[i][j] = (A[i][j] − Σ_{k<j} L[i][k]·L[j][k]) / L[j][j]        j < i
+        L[i][i] = sqrt(A[i][i] − Σ_{k<i} L[i][k]²)
+
+    Las restas se hacen de una en una, con k creciente, partiendo de A[i][j]. Es el
+    mismo orden de operaciones que cholesky() de linalg.js: el resultado es idéntico bit a bit.
+    """
+    n = len(A)
+    L = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i):
+            acc = float(A[i][j])
+            for k in range(j):
+                acc -= L[i][k] * L[j][k]
+            L[i][j] = acc / L[j][j]
+        d = float(A[i][i])
+        for k in range(i):
+            d -= L[i][k] * L[i][k]
+        if not d > 0.0:
+            raise ValueError("matriz no definida positiva")
+        L[i][i] = math.sqrt(d)
+    return L
+
+
 def linalg_reference(rng):
     ref = {}
 
@@ -106,6 +135,7 @@ def linalg_reference(rng):
         mats[name] = {
             "A": A, "b": b, "B": Bm,
             "chol": np.linalg.cholesky(A),
+            "cholExact": chol_banachiewicz(A.tolist()),
             "inv": np.linalg.inv(A),
             "solve_b": np.linalg.solve(A, b),
             "solve_B": np.linalg.solve(A, Bm),
@@ -392,6 +422,81 @@ def moments(x):
 QS = [0, 0.001, 0.01, 0.05, 0.1, 0.25, 1 / 3, 0.5, 0.75, 0.9, 0.95, 0.99, 0.999, 1]
 
 
+QUANTILE_SIZES = [1, 2, 3, 4, 5, 7, 10, 11, 37, 100, 101, 501, 1000]
+
+
+def quantile_exact_reference():
+    """np.quantile (método por defecto, 'linear') sobre muestras del generador compartido.
+
+    La muestra de tamaño n es sorted(scale·gauss12(5000 + n, n)), con una escala distinta
+    por tamaño y, en los tamaños pares, redondeada a 1 decimal para provocar empates.
+    Probabilidades: 101 puntos de rejilla k/100 y 200 uniformes de lehmer(777, 200)
+    (53 bits de mantisa). JavaScript debe dar exactamente los mismos dobles.
+    """
+    ps = [k / 100 for k in range(101)] + lehmer(777, 200)
+    out = {"sizes": QUANTILE_SIZES, "psGrid": 101, "psSeed": 777, "psRandom": 200, "values": {}}
+    for n in QUANTILE_SIZES:
+        scale = 10.0 ** ((n % 7) - 3)
+        z = gauss12(5000 + n, n)
+        if n % 2 == 0:
+            x = sorted(round(v, 1) * scale for v in z)
+        else:
+            x = sorted(v * scale for v in z)
+        out["values"][str(n)] = np.quantile(np.array(x), ps)
+        if n == 37:
+            out["fingerprint37"] = fingerprint(x)
+    return out
+
+
+def rolling_hard_reference():
+    """Ventanas móviles con rangos dinámicos extremos; referencia en aritmética racional.
+
+    x: perfil tipo generación solar (ceros de noche, rampa hasta ~500, residuos de 1e-3 y
+       1e-6 al anochecer), un pico aislado de 3e5 y un salto de nivel a 1e6 con ruido 1e-3.
+    y: serie auxiliar para la correlación (ruido + 0,5·x reescalada, con un tramo constante).
+    """
+    n = 240
+    g = gauss12(4242, n)
+    h = gauss12(4343, n)
+    x = [0.0] * n
+    y = [0.0] * n
+    day = [0.0, 0.0, 0.0, 0.0, 1e-6, 1e-3, 20.0, 100.0, 300.0, 500.0, 480.0, 310.0,
+           120.0, 15.0, 1e-3, 1e-6, 0.0, 0.0, 0.0, 0.0]
+    for i in range(n):
+        if i < 120:
+            x[i] = day[i % 20] * (1.0 + 0.05 * g[i]) if day[i % 20] > 0 else 0.0
+        elif i < 180:
+            x[i] = 50.0 + g[i]
+        else:
+            x[i] = 1e6 + 1e-3 * g[i]
+        y[i] = 10.0 + h[i] + 0.004 * x[i] if i < 180 else 3.0 + h[i] + 400.0 * (x[i] - 1e6)
+    x[150] = 3e5                      # pico aislado
+    for i in range(200, 212):
+        y[i] = 7.5                    # tramo constante (correlación indefinida)
+    w = 8
+    X = [Fraction(v) for v in x]
+    Y = [Fraction(v) for v in y]
+    mean = [None] * n
+    std = [None] * n
+    corr = [None] * n
+    for i in range(w - 1, n):
+        wx, wy = X[i - w + 1:i + 1], Y[i - w + 1:i + 1]
+        mx, my = sum(wx) / w, sum(wy) / w
+        sxx = sum((v - mx) ** 2 for v in wx)
+        syy = sum((v - my) ** 2 for v in wy)
+        sxy = sum((a - mx) * (b - my) for a, b in zip(wx, wy))
+        mean[i] = float(mx)
+        std[i] = math.sqrt(sxx / (w - 1))                 # sqrt de un racional exacto
+        if sxx > 0 and syy > 0:
+            corr[i] = float(sxy) / (math.sqrt(sxx) * math.sqrt(syy))
+    sx, sy = pd.Series(x), pd.Series(y)
+    return {
+        "x": x, "y": y, "w": w, "mean": mean, "std": std, "corr": corr,
+        # solo informativo (pandas arrastra el error de los valores que ya salieron de la ventana)
+        "pandas_std": sx.rolling(w).std().to_numpy(), "pandas_corr": sx.rolling(w).corr(sy).to_numpy(),
+    }
+
+
 def hist_ref(x, bins, rng_=None):
     counts, edges = np.histogram(x, bins=bins, range=rng_)
     dens, _ = np.histogram(x, bins=bins, range=rng_, density=True)
@@ -467,6 +572,7 @@ def stats_reference(rng):
 
     ref["moments"] = {k: moments(v) for k, v in data.items() if k in ("x", "xt", "ar", "price")}
     ref["quantiles"] = {"ps": QS, "x": np.quantile(x, QS), "xt": np.quantile(xt, QS)}
+    ref["quantileExact"] = quantile_exact_reference()
     ref["cumsum_x"] = np.cumsum(x)
     ref["diff1_x"] = np.diff(x)
     ref["diff5_x"] = x[5:] - x[:-5]
@@ -541,6 +647,7 @@ def stats_reference(rng):
         "pandas_std": pd.Series(x).rolling(w).std().to_numpy(),
         "pandas_corr": pd.Series(x).rolling(w).corr(pd.Series(y)).to_numpy(),
     }
+    ref["rollingHard"] = rolling_hard_reference()
     r = np.diff(np.log(price))
     ref["ewma"] = {
         "lambda": 0.94,
@@ -575,6 +682,11 @@ def stats_reference(rng):
     wm, ws = rolling_brute(WK, w)
     rc = rolling_corr_brute(LX, LY, w)
     rct = rolling_corr_brute(TX, WK, w)
+    # Colas muy pesadas (z⁵): Freedman-Diaconis pide miles de intervalos; JavaScript los
+    # limita a 200 salvo que se le pida lo contrario (maxBins).
+    heavy = [z * z * z * z * z for z in zx]
+    HV = np.array(heavy)
+    hv_counts, hv_edges = np.histogram(HV, bins="fd")
     bw_l = float(bw_silverman(LX))
     grid_l = np.linspace(LX.min() - 3 * bw_l, LX.max() + 3 * bw_l, 200)
     ref["long"] = {
@@ -600,6 +712,11 @@ def stats_reference(rng):
         },
         "histogram_auto": hist_ref(LX, "auto"),
         "histogram_walk_auto": hist_ref(WK, "auto"),
+        "histogram_heavy_fd": {
+            "fingerprint": fingerprint(heavy), "bins": int(len(hv_counts)),
+            "checksum": int(np.sum(np.arange(len(hv_counts), dtype=np.int64) * hv_counts)),
+            "maxCount": int(hv_counts.max()), "firstEdges": hv_edges[:4], "lastEdges": hv_edges[-4:],
+        },
         "kde": {"bw": bw_l, "grid": grid_l, "y": kde_ref(LX, bw_l, grid_l)},
     }
     return ref

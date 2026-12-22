@@ -3,7 +3,7 @@
 
 import {
   html, useState, useMemo, EChart, tipEl, overlaySeries, hiddenAxis, zoomX, ZOOM_SLIDER_SPACE,
-  axisTickFormatter, valueFormat, extent, lowerBound, lastFinite, spreadIndices, tableNote, len,
+  axisTickFormatter, timeTickFormatter, valueFormat, extent, lowerBound, nearestIndex, lastFinite, spreadIndices, tableNote, len,
   seriesColor, seriesVar, alpha, textWidth, uiFont, numFont, fitText, textEl, flagElements, estimateFlagRows,
   FLAG_ROW_H, unitGraphic, dateFor, int, auto,
 } from './core.js';
@@ -12,7 +12,7 @@ const xyCache = new WeakMap();
 
 /** [t0, y0, t1, y1, …] en Float64Array (lo que ECharts recorre más rápido); con caché por serie. */
 function interleave(t, y, n, log) {
-  let hit = xyCache.get(y);
+  let hit = y && typeof y === 'object' ? xyCache.get(y) : null;
   if (hit && hit.t === t && hit.n === n && hit.log === log) return hit.data;
   const data = new Float64Array(n * 2);
   for (let i = 0; i < n; i++) {
@@ -23,14 +23,6 @@ function interleave(t, y, n, log) {
   hit = { t, n, log, data };
   if (y && typeof y === 'object') xyCache.set(y, hit);
   return data;
-}
-
-function nearestIn(t, n, x) {
-  if (!n) return -1;
-  const i = lowerBound(t, x, 0, n);
-  if (i <= 0) return 0;
-  if (i >= n) return n - 1;
-  return x - t[i - 1] <= t[i] - x ? i - 1 : i;
 }
 
 /** Marcas «redondas» (1-2-5) para un eje logarítmico entre lo y hi (> 0). */
@@ -78,8 +70,8 @@ export function LineChart(props) {
     if (!S.length) return null;
     const anyEmphasis = S.some((s) => s.emphasis);
     for (const s of S) s.muted = anyEmphasis && !s.emphasis;
-    const yMin = Math.min(...S.map((s) => s.mn)), yMax = Math.max(...S.map((s) => s.mx));
-    const tMin = Math.min(...S.map((s) => s.t0)), tMax = Math.max(...S.map((s) => s.t1));
+    let yMin = Infinity, yMax = -Infinity, tMin = Infinity, tMax = -Infinity;
+    for (const s of S) { yMin = Math.min(yMin, s.mn); yMax = Math.max(yMax, s.mx); tMin = Math.min(tMin, s.t0); tMax = Math.max(tMax, s.t1); }
     return { S, yMin, yMax, tMin, tMax, anyEmphasis };
   }, [series]);
 
@@ -99,9 +91,9 @@ export function LineChart(props) {
       const unitText = [vf.unitLabel, log ? 'escala logarítmica' : ''].filter(Boolean).join(' · ');
       const flags = marksOk.map((m) => ({ x: m.t, text: m.label || '', kind: 'ref' }));
       const span = tMax - tMin || 1;
-      const rows = estimateFlagRows(pal, flags.filter((f) => f.text), (x) => (x - tMin) / span, width, compact);
+      const rows = estimateFlagRows(pal, flags, (x) => (x - tMin) / span, width, { maxRows: compact ? 3 : 4 });
       const topBand = rows * FLAG_ROW_H;
-      const slider = zoom && !compact;
+      const slider = zoom && !compact && !ctx.static;
 
       // Rótulos directos en el extremo derecho: valor (una serie) o nombre (varias, si no convergen).
       const lblFont = vis.length === 1 ? numFont(pal, 11, 500) : uiFont(pal, 11, 500);
@@ -143,7 +135,7 @@ export function LineChart(props) {
           const y0 = Math.max(rect.y, Math.min(a, c)), y1 = Math.min(rect.y + rect.height, Math.max(a, c));
           if (y1 <= y0) continue;
           out.push({ type: 'rect', silent: true, shape: { x: rect.x, y: y0, width: rect.width, height: y1 - y0 }, style: { fill: alpha(pal.text2, 0.1) } });
-          if (b.label && y1 - y0 >= 14) {
+          if (b.label && y1 - y0 >= 16) {
             out.push(textEl(rect.x + 6, y0 + 3, fitText(b.label, uiFont(pal, 11), rect.width - 12), {
               fill: pal.text2, fontSize: 11, fontFamily: pal.fontUi, verticalAlign: 'top', align: 'left',
             }));
@@ -159,8 +151,7 @@ export function LineChart(props) {
           let i = Math.min(s.n, lowerBound(s.t, proj.xMax + 1e-6 * span, 0, s.n)) - 1;
           i = lastFinite(s.y, i + 1);
           if (i < 0) continue;
-          const yv = fy(s.y[i]);
-          const px = proj.x(s.t[i]), py = proj.y(yv);
+          const px = proj.x(s.t[i]), py = proj.y(fy(s.y[i]));
           if (!(px >= rect.x - 1 && px <= rect.x + rect.width + 1 && py >= rect.y - 1 && py <= rect.y + rect.height + 1)) continue;
           ends.push({ s, px, py, v: s.y[i] });
         }
@@ -193,7 +184,7 @@ export function LineChart(props) {
         const rowsTip = [];
         for (const s of vis) {
           if (tv < s.t0 - s.step * 0.75 || tv > s.t1 + s.step * 0.75) continue;
-          const i = nearestIn(s.t, s.n, tv);
+          const i = nearestIndex(s.t, tv, s.n);
           rowsTip.push({ name: s.name, value: vf.tip(s.y[i]), color: colorOf(s), key: s.dashed ? 'dash' : 'line' });
         }
         const near = marksOk.find((m) => Math.abs(m.t - tv) <= (S[0].step || 1) * 0.5 && m.label);
@@ -207,8 +198,12 @@ export function LineChart(props) {
       if (log) {
         const ticks = logTicks(model.yMin, model.yMax);
         if (ticks.length >= 2) {
+          yAxis0.min = Math.min(ticks[0], Math.log10(model.yMin));
+          yAxis0.max = Math.max(ticks[ticks.length - 1], Math.log10(model.yMax));
           yAxis0.axisTick = { show: false, customValues: ticks };
           yAxis0.axisLabel.customValues = ticks;
+          yAxis0.axisLabel.showMinLabel = true;
+          yAxis0.axisLabel.showMaxLabel = true;
         }
       }
       return {
@@ -216,9 +211,9 @@ export function LineChart(props) {
           left: 4, right: 14 + (endMode !== 'none' ? Math.ceil(endWidth) + 6 : 0),
           top: (unitText ? 20 : 8) + topBand + (rows ? 2 : 0), bottom: slider ? ZOOM_SLIDER_SPACE : 4, containLabel: true,
         },
-        xAxis: [{ type: 'time', min: 'dataMin', max: 'dataMax', splitNumber: compact ? 3 : 7, axisLabel: { hideOverlap: true } }, hiddenAxis()],
+        xAxis: [{ type: 'time', min: 'dataMin', max: 'dataMax', splitNumber: compact ? 3 : 7, axisLabel: { formatter: timeTickFormatter(chart) } }, hiddenAxis()],
         yAxis: [yAxis0, hiddenAxis()],
-        dataZoom: zoom ? zoomX(pal, compact) : undefined,
+        dataZoom: zoom && !ctx.static ? zoomX(pal, compact) : undefined,
         tooltip: { trigger: 'axis', formatter: tooltipFormatter },
         graphic: unitGraphic(pal, unitText),
         series: [...lines, bandLayer, noteLayer].filter(Boolean),
@@ -252,7 +247,7 @@ export function LineChart(props) {
           const tv = base.t[i];
           return [dateFor(tv, freq), ...S.map((s) => {
             if (s === base) return vf.table(s.y[i]);
-            const j = nearestIn(s.t, s.n, tv);
+            const j = nearestIndex(s.t, tv, s.n);
             return j >= 0 && Math.abs(s.t[j] - tv) <= (s.step || 1) * 0.5 ? vf.table(s.y[j]) : '—';
           })];
         }),

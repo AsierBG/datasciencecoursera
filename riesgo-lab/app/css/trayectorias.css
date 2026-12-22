@@ -1,1 +1,6 @@
-/* trayectorias */
+/* Trayectorias */
+
+.size-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--surface-2); border-radius: var(--radius); border-left: 2px solid var(--good); }
+.size-line[data-size="warn"] { border-left-color: var(--warn); }
+.size-line[data-size="block"] { border-left-color: var(--critical); }
+.chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }

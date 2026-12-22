@@ -5,7 +5,8 @@
 //   · Vector  = number[] o Float64Array. Las series largas son Float64Array.
 //   · Ninguna función modifica sus argumentos. Se suponen entradas finitas.
 //   · Los errores llevan `err.code` estable: 'DIMENSION', 'SINGULAR', 'RANK_DEFICIENT',
-//     'TOO_FEW_OBS', 'NOT_FINITE', 'NOT_SQUARE'. El mensaje va en castellano.
+//     'TOO_FEW_OBS', 'NOT_FINITE', 'NOT_SQUARE', 'ARGUMENT'. El mensaje va en castellano.
+//   · Módulo puro y sin dependencias (no importa ningún otro módulo del motor).
 //
 // ───────────────────────────── API pública ─────────────────────────────
 //
@@ -25,8 +26,11 @@
 //   isSymmetric(A, tol = 1e-10) → boolean          |a_ij − a_ji| ≤ tol·max(1, max|a|)
 //
 // Factorizaciones y sistemas
-//   cholesky(A) → L (number[][] triangular inferior, A = L·Lᵀ) | null si A no es definida
-//                 positiva (numéricamente). Solo lee el triángulo inferior de A.
+//   cholesky(A) → L (number[][] triangular INFERIOR por filas, A = L·Lᵀ, L[i][j] = 0 si
+//                 j > i) | null si A no es definida positiva (numéricamente). Recurrencia de
+//                 Cholesky–Banachiewicz; solo lee el triángulo inferior de A. Para
+//                 correlacionar shocks: x[i] = Σ_{j≤i} L[i][j]·z[j]. Convenio completo (y
+//                 cómo reproducirlo bit a bit en Python) en el JSDoc de la función.
 //   solveLower(L, b) → x con L·x = b               (sustitución hacia delante)
 //   solveUpper(U, b) → x con U·x = b               (sustitución hacia atrás)
 //   choleskySolve(L, b) → x con (L·Lᵀ)·x = b
@@ -47,6 +51,8 @@
 //        hasta 60×60 y más). Solo lee el triángulo superior de A.
 //   isPSD(A, tol = 1e-10) → boolean                simétrica y λ_min ≥ −tol·max(1, |λ|_max)
 //   isCorrelationMatrix(A, tol = 1e-8) → boolean   simétrica, diagonal 1, |a_ij| ≤ 1 y PSD
+//        Ojo: semidefinida (admite λ_min = 0, p. ej. dos variables con correlación 1). Que
+//        se pueda factorizar se comprueba con cholesky(A) !== null; si no, nearestCorr(A).
 //
 // Correlaciones
 //   nearestCorr(A, { maxIter = 500, tol = 1e-9, minEig = 1e-8 } = {})
@@ -56,6 +62,8 @@
 //        que Cholesky no falle. `matrix` es simétrica, con diagonal exactamente 1 y
 //        definida positiva. `distance` = ‖matrix − (A+Aᵀ)/2‖_F. `changed` = alguna entrada
 //        se movió más de 1e-6 (si A ya era válida se devuelve una copia y changed = false).
+//        `converged` = se alcanzó `tol` antes de `maxIter` (si no, el resultado sigue siendo
+//        una correlación válida y factorizable, pero no necesariamente la más cercana).
 //   covToCorr(S) → number[][]                      alias: corrFromCov
 //   corrToCov(R, sd) → number[][]
 //
@@ -256,11 +264,32 @@ export function isSymmetric(A, tol = 1e-10) {
 // ───────────────────── Cholesky y sistemas triangulares ─────────────────────
 
 /**
- * Factor de Cholesky: L triangular inferior con A = L·Lᵀ.
- * Devuelve `null` si A no es (numéricamente) definida positiva: un pivote es ≤
- * n·ε·a_jj, es decir, el complemento de Schur ha perdido todas sus cifras frente al
- * elemento diagonal original (criterio invariante a cambios de escala de las variables).
- * Solo lee el triángulo inferior de A.
+ * Factor de Cholesky de una matriz simétrica definida positiva: L triangular INFERIOR
+ * con A = L·Lᵀ.
+ *
+ * Convenio (lo consumen el núcleo de simulación y el script de Python):
+ *  · L es number[][] por filas: L[i][j] con i = fila y j = columna; L[i][j] = 0 si j > i
+ *    y L[i][i] > 0. Es la misma matriz que numpy.linalg.cholesky(A) (que también devuelve
+ *    la inferior), salvo redondeo en las últimas cifras.
+ *  · Para correlacionar: si z son normales independientes, x = L·z, es decir
+ *    x[i] = Σ_{j ≤ i} L[i][j]·z[j], tiene covarianza A. La variable i solo usa los shocks
+ *    0…i, así que el orden de las variables forma parte de la receta.
+ *  · Algoritmo: recurrencia de Cholesky–Banachiewicz, fila a fila (i = 0…n−1):
+ *        L[i][j] = (A[i][j] − Σ_{k<j} L[i][k]·L[j][k]) / L[j][j]        para j < i
+ *        L[i][i] = √(A[i][i] − Σ_{k<i} L[i][k]²)
+ *    Las restas se hacen de una en una, con k creciente y partiendo de A[i][j], en doble
+ *    precisión IEEE (sin FMA). Un bucle de Python con floats en ese mismo orden da un L
+ *    idéntico bit a bit (tests/reference/gen_core_b.py: `chol_banachiewicz`); LAPACK
+ *    (numpy/scipy) puede diferir en el último bit, por lo que para reproducir cifras
+ *    exactas hay que pasar L como dato o repetir esta recurrencia.
+ *  · Solo se lee el triángulo inferior de A (A[i][j] con j ≤ i); la simetría no se comprueba.
+ *
+ * Devuelve `null` si A no es (numéricamente) definida positiva: algún pivote
+ * d = A[i][i] − Σ_{k<i} L[i][k]² no es finito o no cumple d > n·ε·A[i][i] (ε = 2,2e-16),
+ * es decir, el complemento de Schur ha perdido todas sus cifras frente al elemento
+ * diagonal original (criterio invariante a cambios de escala de las variables). Una
+ * matriz semidefinida singular (p. ej. correlación 1 entre dos variables) da `null`:
+ * `nearestCorr` la convierte en una factorizable.
  * @param {number[][]} A simétrica n×n
  * @returns {number[][]|null}
  */
@@ -704,6 +733,11 @@ function frobFlat(a) {
  * @param {number[][]} A matriz cuadrada (se simetriza; la diagonal se ignora en la práctica)
  * @param {{ maxIter?: number, tol?: number, minEig?: number }} [opts]
  *   tol: criterio de parada relativo de Higham sobre iteraciones sucesivas.
+ *   minEig: suelo de autovalores en [0, 1). Con 0 el resultado es solo semidefinido
+ *   (λ_min ≈ 0 ± 1e-16) y `cholesky` puede devolver null.
+ * @throws Error code 'NOT_SQUARE' | 'NOT_FINITE' | 'ARGUMENT'
+ *   Coste: una descomposición espectral (Jacobi) por iteración; ~0,05 ms con n = 6,
+ *   ~0,7 ms con n = 30 y ~4,5 ms con n = 60 (decenas de iteraciones en casos normales).
  * @returns {{ matrix: number[][], iterations: number, distance: number, maxAbsDiff: number,
  *             converged: boolean, changed: boolean }}
  *   distance = ‖matrix − (A+Aᵀ)/2‖_F; maxAbsDiff = mayor cambio en una entrada;
@@ -711,6 +745,7 @@ function frobFlat(a) {
  */
 export function nearestCorr(A, { maxIter = 500, tol = 1e-9, minEig = 1e-8 } = {}) {
   const n = assertSquare(A, 'nearestCorr');
+  if (!(minEig >= 0 && minEig < 1)) throw fail('ARGUMENT', 'nearestCorr: minEig debe estar en [0, 1)');
   const a0 = new Float64Array(n * n);
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {

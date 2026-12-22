@@ -11,7 +11,7 @@
 //  · sin animaciones de ECharts: solo un fundido inicial por CSS.
 
 import {
-  html, render, createContext, useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback,
+  html, createContext, useContext, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback,
 } from '../../../vendor/htm-preact.js';
 import { auto, num, int, pct, dateFor, MONTH_ABBR } from '../fmt.js';
 
@@ -93,13 +93,20 @@ export function inkOn(fill) {
 // ───────────────────────────── tema ─────────────────────────────
 
 let paletteCache = null;
+let paletteKey = '';
 let themeVersion = 0;
 let watching = false;
+let themeObserver = null;
 const themeListeners = new Set();
 
 function readPalette() {
   const cs = getComputedStyle(document.documentElement);
-  const v = (name, fallback) => (cs.getPropertyValue(name) || '').trim() || fallback;
+  const vars = {};
+  const v = (name, fallback) => {
+    const val = (cs.getPropertyValue(name) || '').trim() || fallback;
+    vars[name] = val;
+    return val;
+  };
   const surface = v('--chart-surface', '#ffffff');
   const dark = luminance(surface) < 0.2;
   const series = [];
@@ -119,28 +126,33 @@ function readPalette() {
     series,
     seq,
     div: { neg: v('--div-neg', series[0]), mid: v('--div-mid', dark ? '#383838' : '#efefef'), pos: v('--div-pos', series[7]) },
-    status: {
-      good: v('--good', '#0aac23'), warn: v('--warn', '#fbb315'),
-      serious: v('--serious', '#f18a59'), critical: v('--critical', '#dc3c3d'),
-    },
     tipBg: dark ? v('--surface-3', '#262f2d') : v('--surface-1', '#ffffff'),
     tipBorder: v('--line-strong', dark ? '#3c4745' : '#bfc9c6'),
     fontUi: v('--font-ui', 'system-ui, sans-serif'),
     fontNum: v('--font-num', 'ui-monospace, monospace'),
     fontRead: v('--font-read', 'Georgia, serif'),
+    vars,
   };
 }
 
-function bumpTheme() {
-  paletteCache = null;
+// force = true cuando cambian las fuentes: los valores son los mismos pero hay que volver a pintar.
+function bumpTheme(force) {
+  let next = null;
+  try { next = readPalette(); } catch { /* sin DOM */ }
+  const key = next ? JSON.stringify(next) : '';
+  if (!force && paletteCache && key === paletteKey) return;
+  paletteCache = next ? Object.freeze(next) : null;
+  paletteKey = key;
   themeVersion++;
   for (const fn of [...themeListeners]) fn(themeVersion);
 }
 
 let bumpTimer = 0;
-function bumpSoon() {
+let bumpForce = false;
+function bumpSoon(force) {
+  bumpForce = bumpForce || force === true;
   clearTimeout(bumpTimer);
-  bumpTimer = setTimeout(bumpTheme, 40);
+  bumpTimer = setTimeout(() => { const f = bumpForce; bumpForce = false; bumpTheme(f); }, 40);
 }
 
 function watchTheme() {
@@ -148,45 +160,87 @@ function watchTheme() {
   watching = true;
   const root = document.documentElement;
   if (typeof MutationObserver !== 'undefined') {
-    new MutationObserver(bumpSoon).observe(root, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
+    themeObserver = new MutationObserver(() => bumpSoon(false));
+    themeObserver.observe(root, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
   }
   if (typeof matchMedia === 'function') {
     const mq = matchMedia('(prefers-color-scheme: dark)');
-    if (mq.addEventListener) mq.addEventListener('change', bumpSoon);
-    else if (mq.addListener) mq.addListener(bumpSoon);
+    const onChange = () => bumpSoon(false);
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
   }
   // El lienzo mide el texto con la fuente disponible en ese momento: cuando llegan las
   // fuentes web hay que volver a pintar.
-  const fonts = document.fonts;
-  if (fonts) {
-    if (fonts.addEventListener) fonts.addEventListener('loadingdone', bumpSoon);
-    try {
-      const pal = chartPalette();
-      const first = (stack) => stack.split(',')[0].trim();
-      Promise.all([
-        fonts.load(`11px ${first(pal.fontUi)}`), fonts.load(`500 11px ${first(pal.fontUi)}`),
-        fonts.load(`11px ${first(pal.fontNum)}`),
-      ]).then(bumpSoon, () => {});
-    } catch { /* fuente no declarada: se usa la de reserva */ }
-  }
+  loadChartFonts().then((loaded) => { if (loaded) bumpSoon(true); });
+}
+
+let fontsPromise = null;
+/** Pide las fuentes que usa el lienzo; resuelve a true si hubo que cargar alguna. */
+export function loadChartFonts() {
+  if (fontsPromise) return fontsPromise;
+  const fonts = typeof document !== 'undefined' ? document.fonts : null;
+  if (!fonts || !fonts.load) return Promise.resolve(false);
+  const pal = chartPalette();
+  const first = (stack) => stack.split(',')[0].trim();
+  const specs = [`11px ${first(pal.fontUi)}`, `500 11px ${first(pal.fontUi)}`, `600 11px ${first(pal.fontUi)}`, `11px ${first(pal.fontNum)}`, `500 11px ${first(pal.fontNum)}`];
+  let missing = false;
+  try { missing = specs.some((s) => !fonts.check(s)); } catch { missing = true; }
+  fontsPromise = Promise.all(specs.map((s) => fonts.load(s).catch(() => null))).then(() => missing, () => false);
+  return fontsPromise;
 }
 
 /** Valores actuales de los tokens de gráfico (objeto inmutable hasta que cambie el tema). */
 export function chartPalette() {
-  if (!paletteCache) paletteCache = Object.freeze(readPalette());
+  if (!paletteCache) {
+    const p = readPalette();
+    paletteCache = Object.freeze(p);
+    paletteKey = JSON.stringify(p);
+  }
   return paletteCache;
 }
 
+/**
+ * Paleta de un tema concreto ('light' | 'dark'), sea cual sea el de la página. Cambia un
+ * instante el atributo data-theme de <html> para leer los tokens y lo restaura en el mismo
+ * tick (no llega a pintarse); las mutaciones se descartan para no repintar los gráficos.
+ */
+export function paletteFor(theme) {
+  const root = document.documentElement;
+  const had = root.hasAttribute('data-theme');
+  const prev = root.getAttribute('data-theme');
+  const want = theme === 'dark' ? 'dark' : 'light';
+  if (prev === want) return chartPalette();
+  chartPalette();                       // fija la caché del tema real antes de tocar nada
+  let pal;
+  try {
+    root.setAttribute('data-theme', want);
+    pal = Object.freeze(readPalette());
+  } finally {
+    if (had) root.setAttribute('data-theme', prev); else root.removeAttribute('data-theme');
+    if (themeObserver) themeObserver.takeRecords();
+  }
+  return pal;
+}
+
+/**
+ * Contexto de render estático (exportación a imagen): { pal, width, height, onReady, onEmpty }.
+ * Dentro de él los gráficos usan esa paleta, no escuchan el tema ni el tamaño, y pintan
+ * título y leyenda dentro del lienzo.
+ */
+export const ChartEnv = createContext(null);
+
 /** Hook: devuelve la paleta y vuelve a renderizar cuando cambia el tema (o llegan las fuentes). */
 export function useChartTheme() {
+  const env = useContext(ChartEnv);
   const [, setV] = useState(themeVersion);
   useEffect(() => {
+    if (env) return undefined;
     watchTheme();
     themeListeners.add(setV);
     setV(themeVersion);
     return () => themeListeners.delete(setV);
-  }, []);
-  return chartPalette();
+  }, [env]);
+  return env ? env.pal : chartPalette();
 }
 
 /** Color categórico de un hueco 1–8. Fuera de rango no se cicla: gris de «otros». */
@@ -195,6 +249,13 @@ export function seriesColor(pal, slot) {
   return i >= 0 && i < pal.series.length ? pal.series[i] : pal.muted;
 }
 export const seriesVar = (slot) => (slot >= 1 && slot <= 8 ? `var(--series-${Math.round(slot)})` : 'var(--chart-muted)');
+
+/** Resuelve «var(--token)» con la paleta (para pintar en lienzo lo que en HTML va por CSS). */
+export function cssColor(pal, color) {
+  const m = /^var\(\s*(--[\w-]+)\s*\)$/.exec(String(color || '').trim());
+  if (!m) return color;
+  return pal.vars[m[1]] || pal.ref;
+}
 
 /** Tema de ECharts derivado de la paleta: lo usan todos los gráficos, también los sueltos. */
 export function ecTheme(p) {
@@ -222,7 +283,7 @@ export function ecTheme(p) {
     grid: { left: 4, right: 12, top: 12, bottom: 4, containLabel: true },
     valueAxis: { ...axisCommon, axisLabel: { ...axisCommon.axisLabel, formatter: (v) => formatTick(v, NaN, NaN) } },
     logAxis: { ...axisCommon, axisLabel: { ...axisCommon.axisLabel, formatter: (v) => formatTick(v, NaN, NaN) } },
-    timeAxis: { ...xLike, axisLabel: { ...xLike.axisLabel, formatter: (v) => timeTick(v) } },
+    timeAxis: { ...xLike, axisLabel: { ...xLike.axisLabel, showMinLabel: false, showMaxLabel: false, formatter: (v) => timeTick(v) } },
     categoryAxis: xLike,
     line: { symbol: 'none', lineStyle: { width: 2, cap: 'round', join: 'round' }, emphasis: { disabled: true } },
     bar: { barMaxWidth: 24, itemStyle: { borderRadius: [4, 4, 0, 0] } },
@@ -235,7 +296,7 @@ export function ecTheme(p) {
       padding: [8, 10],
       transitionDuration: 0,
       textStyle: { color: p.text, fontFamily: p.fontUi, fontSize: 12 },
-      extraCssText: 'border-radius:3px;box-shadow:var(--shadow-pop);max-width:min(300px,92%);white-space:normal;',
+      extraCssText: 'border-radius:3px;box-shadow:var(--shadow-pop);max-width:min(300px,92%);white-space:normal;pointer-events:none;',
       axisPointer: { type: 'line', snap: true, lineStyle: { color: p.ref, width: 1, type: 'solid' }, label: { show: false } },
     },
     dataZoom: { textStyle: { color: p.text2, fontFamily: p.fontUi, fontSize: 11 } },
@@ -254,6 +315,27 @@ export function timeTick(ms) {
   if (d.getUTCDate() !== 1) return `${d.getUTCDate()} ${MONTH_ABBR[d.getUTCMonth()]}`;
   if (d.getUTCMonth() !== 0) return MONTH_ABBR[d.getUTCMonth()];
   return String(d.getUTCFullYear());
+}
+
+/**
+ * Formateador de marcas de un eje temporal que añade el año a la primera marca de mes
+ * cuando la ventana visible no cruza ningún 1 de enero (si no, el año no aparecería).
+ */
+export function timeTickFormatter(getChart, axisIndex = 0) {
+  return (value) => {
+    const base = timeTick(value);
+    const d = new Date(value);
+    if (d.getUTCHours() || d.getUTCMinutes() || d.getUTCDate() !== 1 || d.getUTCMonth() === 0) return base;
+    try {
+      const [lo, hi] = getChart().getModel().getComponent('xAxis', axisIndex).axis.scale.getExtent();
+      const a = new Date(lo), b = new Date(hi);
+      if (b.getUTCFullYear() > a.getUTCFullYear()) return base;
+      const monthStart = Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), 1);
+      const first = lo > monthStart ? Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 1) : monthStart;
+      if (value === first) return `${base} ${d.getUTCFullYear()}`;
+    } catch { /* primera pasada: aún no hay escala */ }
+    return base;
+  };
 }
 
 /** Decimales necesarios para escribir sin error los múltiplos de `step`. */
@@ -287,14 +369,14 @@ export function formatTick(v, step, maxAbs) {
  */
 export function axisTickFormatter(getChart, axisKind = 'yAxis', axisIndex = 0, { percent = false, log = false } = {}) {
   return (value) => {
+    if (log) return auto(10 ** value, 3);
     let step = NaN, maxAbs = NaN;
     try {
       const scale = getChart().getModel().getComponent(axisKind, axisIndex).axis.scale;
       const ext = scale.getExtent();
       maxAbs = Math.max(Math.abs(ext[0]), Math.abs(ext[1]));
-      if (scale.type !== 'log' && scale.getInterval) step = scale.getInterval();
+      if (scale.getInterval) step = scale.getInterval();
     } catch { /* primera pasada: aún no hay escala */ }
-    if (log) return auto(10 ** value, 3);
     if (percent) return `${formatTick(value * 100, step * 100, maxAbs * 100)} %`;
     return formatTick(value, step, maxAbs);
   };
@@ -306,9 +388,23 @@ export function valueFormat({ unit = '', percent = false, sig = 5 } = {}) {
   return {
     tip: (v) => (Number.isFinite(v) ? `${base(v, sig)}${unit && !percent ? ` ${unit}` : ''}` : '—'),
     plain: (v) => (Number.isFinite(v) ? base(v, sig) : '—'),
+    short: (v) => (Number.isFinite(v) ? (percent ? pct(v, 2) : auto(v, 3)) : '—'),
     table: (v) => (Number.isFinite(v) ? base(v, sig + 1) : '—'),
     unitLabel: percent ? (unit || '%') : unit,
   };
+}
+
+/** Escala «redonda» (pasos 1-2-2,5-5) que cubre [lo, hi] con ≈ target divisiones. */
+export function niceScale(lo, hi, target = 6) {
+  if (!(Number.isFinite(lo) && Number.isFinite(hi))) return { min: 0, max: 1, step: 0.2 };
+  if (hi < lo) [lo, hi] = [hi, lo];
+  if (hi === lo) { const d = Math.abs(lo) > 0 ? Math.abs(lo) * 0.1 : 1; lo -= d; hi += d; }
+  const raw = (hi - lo) / Math.max(1, target);
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const f = raw / mag;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag;
+  const fix = (v) => Number((Math.round(v / step) * step).toPrecision(12));
+  return { min: fix(Math.floor(lo / step + 1e-9) * step), max: fix(Math.ceil(hi / step - 1e-9) * step), step };
 }
 
 // ───────────────────────────── utilidades de datos ─────────────────────────────
@@ -338,11 +434,10 @@ export function lowerBound(arr, x, lo = 0, hi = len(arr)) {
   return lo;
 }
 
-/** Índice del elemento más cercano a x (arr creciente); −1 si está vacío. */
-export function nearestIndex(arr, x) {
-  const n = len(arr);
+/** Índice del elemento más cercano a x entre los n primeros (arr creciente); −1 si está vacío. */
+export function nearestIndex(arr, x, n = len(arr)) {
   if (!n) return -1;
-  const i = lowerBound(arr, x);
+  const i = lowerBound(arr, x, 0, n);
   if (i <= 0) return 0;
   if (i >= n) return n - 1;
   return x - arr[i - 1] <= arr[i] - x ? i - 1 : i;
@@ -431,6 +526,25 @@ export function fitText(text, font, maxWidth) {
   return lo > 0 ? `${s.slice(0, lo).trimEnd()}…` : '';
 }
 
+/** Parte un texto en líneas que caben en `maxWidth` (por palabras). */
+export function wrapText(text, font, maxWidth, maxLines = 3) {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    const next = cur ? `${cur} ${w}` : w;
+    if (!cur || textWidth(next, font) <= maxWidth) cur = next;
+    else { lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  if (lines.length > maxLines) {
+    const kept = lines.slice(0, maxLines);
+    kept[maxLines - 1] = fitText(`${kept[maxLines - 1]} ${lines.slice(maxLines).join(' ')}`, font, maxWidth);
+    return kept;
+  }
+  return lines.map((l) => fitText(l, font, maxWidth));
+}
+
 // ───────────────────────────── tooltip ─────────────────────────────
 
 function el(tag, cls, text) {
@@ -472,7 +586,7 @@ export const hiddenAxis = () => ({
 
 /**
  * Proyección datos → píxeles del sistema cartesiano principal (ejes 0), válida dentro de
- * renderItem. Admite ejes lineales y temporales; `yFn`/`xFn` para escalas transformadas.
+ * renderItem. Solo para ejes lineales (valor o tiempo).
  */
 export function projector(chart, rect) {
   const finder = { xAxisIndex: 0, yAxisIndex: 0 };
@@ -544,10 +658,7 @@ export function layoutFlags(items, left, right, maxRows = 4, gap = 8) {
     const cand = [];
     if (it.px + 5 + w <= right) cand.push({ side: 'right', x0: it.px + 5, x1: it.px + 5 + w });
     if (it.px - 5 - w >= left) cand.push({ side: 'left', x0: it.px - 5 - w, x1: it.px - 5 });
-    if (!cand.length) {
-      const x0 = Math.max(left, Math.min(right - w, it.px + 5));
-      cand.push({ side: 'right', x0, x1: x0 + w });
-    }
+    if (!cand.length) continue;        // no cabe a ningún lado: el rótulo queda en el tooltip y la tabla
     let done = false;
     for (let row = 0; row < maxRows && !done; row++) {
       for (const c of cand) {
@@ -563,13 +674,12 @@ export const flagRows = (placed) => placed.reduce((m, p) => (p ? Math.max(m, p.r
 
 export const FLAG_ROW_H = 16;
 
-/** Estilos de las líneas de referencia verticales por tipo. */
+/** Estilos de las líneas de referencia verticales por tipo (nunca color de serie ni de estado). */
 export function markerStyle(pal, kind) {
   switch (kind) {
-    case 'var': return { stroke: pal.status.critical, lineWidth: 1.5, lineDash: [6, 4] };
     case 'mean': return { stroke: pal.text, lineWidth: 1.5, lineDash: [6, 4] };
     case 'threshold': return { stroke: pal.text2, lineWidth: 1.5, lineDash: [2, 3] };
-    default: return { stroke: pal.ref, lineWidth: 1.5, lineDash: [6, 4] };
+    default: return { stroke: pal.text2, lineWidth: 1.5, lineDash: [6, 4] };
   }
 }
 
@@ -581,25 +691,22 @@ export function flagElements({ pal, proj, rect, markers, topBand }) {
   const font = uiFont(pal, 11, 500);
   const items = markers.map((m) => ({ px: proj.x(m.x), text: m.text, width: m.text ? textWidth(m.text, font) : 0 }));
   const avail = Math.max(1, Math.floor(topBand / FLAG_ROW_H));
-  const placed = layoutFlags(items, rect.x, rect.x + rect.width, Math.max(avail, 4));
+  const placed = layoutFlags(items, rect.x, rect.x + rect.width, avail);
   const out = [];
   markers.forEach((m, i) => {
     const px = items[i].px;
     if (!(px >= rect.x - 0.5 && px <= rect.x + rect.width + 0.5)) return;
     const p = placed[i];
-    // fila 0 = la más alta; las filas que no caben arriba bajan al interior del trazado
-    const rowTop = p ? rect.y - (avail - p.row) * FLAG_ROW_H : rect.y;
+    const rowTop = p ? rect.y - (avail - p.row) * FLAG_ROW_H : rect.y;    // fila 0 = la más alta
     out.push({
       type: 'line', silent: true,
       shape: { x1: px, y1: p ? rowTop + 2 : rect.y, x2: px, y2: rect.y + rect.height },
       style: { ...markerStyle(pal, m.kind), lineCap: 'butt' },
     });
     if (p) {
-      const inside = rowTop >= rect.y;
       out.push(textEl(p.side === 'right' ? px + 5 : px - 5, rowTop + FLAG_ROW_H / 2, m.text, {
         fill: pal.text, fontSize: 11, fontWeight: 500, fontFamily: pal.fontUi,
         align: p.side === 'right' ? 'left' : 'right', verticalAlign: 'middle',
-        ...(inside ? { backgroundColor: alpha(pal.surface, 0.85), padding: [1, 3] } : null),
       }));
     }
   });
@@ -607,18 +714,106 @@ export function flagElements({ pal, proj, rect, markers, topBand }) {
 }
 
 /** Filas a reservar para los rótulos de unos marcadores, estimando el área de trazado. */
-export function estimateFlagRows(pal, markers, xOf, width, compact) {
-  if (!markers.length) return 0;
+export function estimateFlagRows(pal, markers, xOf, width, { left = 48, right = 14, maxRows = 4 } = {}) {
+  const withText = markers.filter((m) => m.text);
+  if (!withText.length) return 0;
   const font = uiFont(pal, 11, 500);
-  const left = compact ? 40 : 52, right = width - 14;
-  const items = markers.map((m) => ({ px: left + xOf(m.x) * (right - left), text: m.text, width: m.text ? textWidth(m.text, font) : 0 }));
-  return Math.max(1, flagRows(layoutFlags(items, left, right, 4)));
+  const x0 = left, x1 = width - right;
+  const items = withText.map((m) => ({ px: x0 + xOf(m.x) * (x1 - x0), text: m.text, width: textWidth(m.text, font) }));
+  // una fila de margen: el área real de trazado puede ser algo más estrecha que la estimada
+  return Math.min(maxRows, Math.max(1, flagRows(layoutFlags(items, x0, x1, maxRows))) + (withText.length > 1 ? 1 : 0));
 }
 
 /** Rótulo de la unidad del eje de valores, arriba a la izquierda del lienzo. */
 export function unitGraphic(pal, text) {
   if (!text) return [];
   return [{ type: 'text', left: 0, top: 0, silent: true, z: 10, style: { text, fill: pal.text2, fontSize: 11, fontFamily: pal.fontUi } }];
+}
+
+/** Título del eje horizontal, centrado bajo el trazado. */
+export function xTitle(pal, text) {
+  if (!text) return null;
+  return { name: text, nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: pal.text2, fontFamily: pal.fontUi, fontSize: 11 } };
+}
+
+// ───────────────────────────── render estático (imagen) ─────────────────────────────
+
+const STATIC_PAD = 16;
+
+function keyElements(kind, x, cy, color) {
+  const ln = (lineWidth, lineDash) => [{ type: 'line', silent: true, shape: { x1: x, y1: cy, x2: x + 16, y2: cy }, style: { stroke: color, lineWidth, lineDash } }];
+  switch (kind) {
+    case 'rect': return [{ type: 'rect', silent: true, shape: { x, y: cy - 5, width: 10, height: 10, r: 2 }, style: { fill: color } }];
+    case 'dot': return [{ type: 'circle', silent: true, shape: { cx: x + 4, cy, r: 4 }, style: { fill: color } }];
+    case 'stem': return [
+      { type: 'line', silent: true, shape: { x1: x + 4, y1: cy - 3, x2: x + 4, y2: cy + 6 }, style: { stroke: color, lineWidth: 2 } },
+      { type: 'circle', silent: true, shape: { cx: x + 4, cy: cy - 3, r: 3 }, style: { fill: color } }];
+    case 'thin': return ln(1);
+    case 'dash': return ln(2, [6, 4]);
+    case 'ref': return ln(1.5, [5, 3]);
+    case 'dots': return ln(1.5, [2, 3]);
+    default: return ln(2);
+  }
+}
+const keyWidth = (kind) => (kind === 'rect' ? 10 : kind === 'dot' || kind === 'stem' ? 8 : 16);
+
+/** Título, subtítulo y leyenda como elementos gráficos (lo que en pantalla es HTML). */
+function staticHeader(pal, width, { title, subtitle, legend }) {
+  const els = [];
+  const maxW = width - 2 * STATIC_PAD;
+  let y = STATIC_PAD;
+  const text = (x, yy, t, style) => els.push({ type: 'text', x, y: yy, silent: true, z: 20, style: { text: t, fontFamily: pal.fontUi, verticalAlign: 'top', ...style } });
+  if (title) {
+    for (const ln of wrapText(title, uiFont(pal, 15, 600), maxW, 2)) { text(STATIC_PAD, y, ln, { fill: pal.text, fontSize: 15, fontWeight: 600 }); y += 20; }
+    y += 2;
+  }
+  if (subtitle) {
+    for (const ln of wrapText(subtitle, uiFont(pal, 12), maxW, 2)) { text(STATIC_PAD, y, ln, { fill: pal.text2, fontSize: 12 }); y += 17; }
+    y += 2;
+  }
+  const items = (legend || []).filter((it) => it && !it.off);
+  if (items.length) {
+    y += 4;
+    const font = uiFont(pal, 12);
+    let x = STATIC_PAD;
+    for (const it of items) {
+      const kw = keyWidth(it.key);
+      const label = fitText(it.detail ? `${it.label} ${it.detail}` : it.label, font, maxW - kw - 6);
+      const w = kw + 6 + textWidth(label, font);
+      if (x > STATIC_PAD && x + w > STATIC_PAD + maxW) { x = STATIC_PAD; y += 20; }
+      for (const e of keyElements(it.key || 'line', x, y + 8, cssColor(pal, it.color))) els.push({ ...e, z: 20 });
+      text(x + kw + 6, y + 1, label, { fill: pal.text2, fontSize: 12 });
+      x += w + 16;
+    }
+    y += 20;
+  }
+  return { els, height: y > STATIC_PAD ? y - STATIC_PAD + 8 : 0 };
+}
+
+const numOr = (v, d) => (typeof v === 'number' ? v : d);
+
+/** Adapta una opción al render estático: sin interacción, con márgenes y cabecera dentro del lienzo. */
+function prepareStatic(option, pal, width, header) {
+  const head = staticHeader(pal, width, header || {});
+  const inset = { left: STATIC_PAD, right: STATIC_PAD, top: STATIC_PAD + head.height, bottom: STATIC_PAD };
+  if (!option.grid) option.grid = {};
+  for (const g of [].concat(option.grid)) {
+    g.left = numOr(g.left, 4) + inset.left;
+    g.right = numOr(g.right, 12) + inset.right;
+    g.top = numOr(g.top, 12) + inset.top;
+    g.bottom = numOr(g.bottom, 4) + inset.bottom;
+  }
+  const graphic = [].concat(option.graphic || []).map((g) => {
+    const out = { ...g };
+    for (const side of ['left', 'right', 'top', 'bottom']) if (typeof out[side] === 'number') out[side] += inset[side];
+    return out;
+  });
+  option.graphic = graphic.concat(head.els);
+  delete option.dataZoom;
+  option.tooltip = { show: false };
+  option.animation = false;
+  for (const s of [].concat(option.series || [])) { if (s) { s.progressive = 0; s.animation = false; } }
+  return option;
 }
 
 // ───────────────────────────── componentes ─────────────────────────────
@@ -630,18 +825,23 @@ function useId(prefix) {
   return ref.current;
 }
 
-/** Leyenda HTML. items: [{ label, color, key?: 'line'|'dash'|'dot'|'rect'|'thin', off?, onToggle? }] */
+/**
+ * Leyenda HTML. items: [{ label, detail?, color, key?, off?, onToggle? }]
+ * key: 'line' | 'dash' | 'dots' | 'thin' | 'ref' | 'dot' | 'rect' | 'stem' (imita la marca del gráfico).
+ * `detail` es una aclaración que se omite en pantallas estrechas.
+ */
 export function Legend({ items }) {
   const list = (items || []).filter(Boolean);
   if (!list.length) return null;
   return html`<ul class="chart-legend">
     ${list.map((it) => {
       const key = html`<span class=${`chart-key chart-key--${it.key || 'line'}`} style=${`--k:${it.color}`} aria-hidden="true"></span>`;
+      const text = html`<span>${it.label}${it.detail ? html`<span class="chart-legend__detail">${' '}${it.detail}</span>` : null}</span>`;
       return html`<li key=${it.label}>
         ${it.onToggle
           ? html`<button type="button" class=${`chart-legend__item is-toggle${it.off ? ' is-off' : ''}`} aria-pressed=${it.off ? 'false' : 'true'}
-              title=${it.off ? 'Mostrar serie' : 'Ocultar serie'} onClick=${it.onToggle}>${key}<span>${it.label}</span></button>`
-          : html`<span class="chart-legend__item">${key}<span>${it.label}</span></span>`}
+              title=${it.off ? 'Mostrar serie' : 'Ocultar serie'} onClick=${it.onToggle}>${key}${text}</button>`
+          : html`<span class="chart-legend__item">${key}${text}</span>`}
       </li>`;
     })}
   </ul>`;
@@ -665,7 +865,7 @@ export function DataTable({ table, label }) {
 }
 
 export function EmptyState({ height = 200, text = 'Sin datos' }) {
-  return html`<div class="chart-empty" style=${`height:${height}px`} role="status">${text}</div>`;
+  return html`<div class="chart-empty" style=${`height:${height}px`} role="status">${text || 'Sin datos'}</div>`;
 }
 
 /**
@@ -676,14 +876,15 @@ export function ChartFrame({ title, subtitle, caption, ariaLabel, legend, tools,
   const [showTable, setShowTable] = useState(false);
   const id = useId('chart');
   const data = useMemo(() => (showTable && table ? (typeof table === 'function' ? table() : table) : null), [showTable, table]);
+  const toolList = [].concat(tools || []).filter(Boolean);
   return html`<figure class=${`chart-frame${cls ? ` ${cls}` : ''}`} aria-label=${ariaLabel || title || 'Gráfico'}>
-    ${(title || subtitle || table || tools) ? html`<div class="chart-head">
+    ${(title || subtitle || table || toolList.length) ? html`<div class="chart-head">
       <div class="chart-titles">
         ${title ? html`<div class="chart-title" id=${`${id}-t`}>${title}</div>` : null}
         ${subtitle ? html`<div class="chart-sub">${subtitle}</div>` : null}
       </div>
       <div class="chart-tools">
-        ${showTable ? null : tools}
+        ${showTable ? null : toolList}
         ${table ? html`<button type="button" class="chart-btn" aria-pressed=${showTable ? 'true' : 'false'}
           onClick=${() => setShowTable((v) => !v)}>${showTable ? 'Ver gráfico' : 'Ver datos'}</button>` : null}
       </div>
@@ -697,7 +898,7 @@ export function ChartFrame({ title, subtitle, caption, ariaLabel, legend, tools,
   </figure>`;
 }
 
-function gridRect(chart) {
+export function gridRect(chart) {
   try {
     const r = chart.getModel().getComponent('grid', 0).coordinateSystem.getRect();
     return { x: r.x, y: r.y, width: r.width, height: r.height };
@@ -707,7 +908,8 @@ function gridRect(chart) {
 }
 
 /** Lienzo de ECharts: tamaño, tema, zoom persistente, teclado y limpieza. Uso interno. */
-function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, keyNav, pan, minWidth, chartRef }) {
+function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, keyNav, pan, minWidth, chartRef, header }) {
+  const env = useContext(ChartEnv);
   const pal = useChartTheme();
   const elRef = useRef(null);
   const inst = useRef(null);
@@ -716,11 +918,11 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
   const cursor = useRef(null);
   const latest = useRef({});
   latest.current = { events, onZoom, zoomKey, keyNav };
-  const [size, setSize] = useState(null);
+  const [size, setSize] = useState(env ? { w: env.width, h: env.height } : null);
 
   useLayoutEffect(() => {
     const node = elRef.current;
-    if (!node) return undefined;
+    if (!node || env) return undefined;
     const apply = (w, h) => setSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
     const r = node.getBoundingClientRect();
     apply(Math.floor(r.width), Math.floor(r.height));
@@ -741,38 +943,50 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
   useEffect(() => {
     const node = elRef.current;
     const ec = globalThis.echarts;
-    if (!node || !ec || w < 24 || h < 24) return;
+    if (!node || !ec || w < 24 || h < 24) return undefined;
     let chart = inst.current;
     if (chart && chart.__pal !== pal) { chart.dispose(); chart = inst.current = null; }
     if (!chart) {
-      chart = ec.init(node, ecTheme(pal), { renderer: 'canvas', width: w, height: h });
+      chart = ec.init(node, ecTheme(pal), env ? { renderer: 'canvas', width: w, height: h, devicePixelRatio: 1 } : { renderer: 'canvas', width: w, height: h });
       chart.__pal = pal;
       inst.current = chart;
       if (chartRef) chartRef.current = chart;
-      chart.on('datazoom', (e) => {
-        const b = e.batch && e.batch.length ? e.batch[0] : e;
-        if (!Number.isFinite(b.start) || !Number.isFinite(b.end)) return;
-        zoomRef.current = { key: latest.current.zoomKey, start: b.start, end: b.end };
-        if (latest.current.onZoom) latest.current.onZoom(b.start > 0.01 || b.end < 99.99);
-      });
-      chart.getZr().on('dblclick', () => {
-        if (zoomRef.current) chart.dispatchAction({ type: 'dataZoom', start: 0, end: 100 });
-      });
-      for (const name of Object.keys(latest.current.events || {})) {
-        const fire = (e) => { const fn = (latest.current.events || {})[name]; if (fn) fn(e, chart); };
-        if (name.startsWith('zr:')) chart.getZr().on(name.slice(3), fire); else chart.on(name, fire);
+      if (!env) {
+        chart.on('datazoom', (e) => {
+          const b = e.batch && e.batch.length ? e.batch[0] : e;
+          if (!Number.isFinite(b.start) || !Number.isFinite(b.end)) return;
+          zoomRef.current = { key: latest.current.zoomKey, start: b.start, end: b.end };
+          if (latest.current.onZoom) latest.current.onZoom(b.start > 0.01 || b.end < 99.99);
+        });
+        chart.getZr().on('dblclick', () => {
+          if (zoomRef.current) chart.dispatchAction({ type: 'dataZoom', start: 0, end: 100 });
+        });
+        for (const name of Object.keys(latest.current.events || {})) {
+          const fire = (e) => { const fn = (latest.current.events || {})[name]; if (fn) fn(e, chart); };
+          if (name.startsWith('zr:')) chart.getZr().on(name.slice(3), fire); else chart.on(name, fire);
+        }
       }
     } else if (chart.getWidth() !== w || chart.getHeight() !== h) {
       chart.resize({ width: w, height: h });
     }
     let option;
     try {
-      option = build({ pal, compact, width: w, height: h, chart: () => inst.current });
+      option = build({ pal, compact, width: w, height: h, chart: () => inst.current, static: !!env });
     } catch (err) {
       console.error('[charts] no se pudo construir el gráfico:', err);
-      return;
+      if (env && env.onError) env.onError(err);
+      return undefined;
     }
-    if (!option) return;
+    if (!option) return undefined;
+    if (env) {
+      prepareStatic(option, pal, w, header);
+      let done = false;
+      const fire = () => { if (!done) { done = true; if (env.onReady) env.onReady(chart); } };
+      chart.on('finished', fire);
+      chart.setOption(option, { notMerge: true });
+      const timer = setTimeout(fire, 400);     // con la pestaña oculta no hay fotogramas: no esperar al evento
+      return () => clearTimeout(timer);
+    }
     const z = zoomRef.current;
     if (option.dataZoom) {
       if (z && z.key === zoomKey) {
@@ -783,6 +997,7 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
       }
     }
     chart.setOption(option, { notMerge: true });
+    return undefined;
   }, [pal, build, layoutKey, h, w > 23]);
 
   useEffect(() => {
@@ -802,6 +1017,10 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
     if (!chart || !nav) return;
     const k = e.key;
     if (k === 'Escape') { chart.dispatchAction({ type: 'hideTip' }); cursor.current = null; return; }
+    if ((k === 'Enter' || k === ' ') && nav.onEnter) {
+      if (cursor.current !== null) { nav.onEnter(cursor.current, chart); e.preventDefault(); }
+      return;
+    }
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(k)) return;
     const dir = k === 'ArrowLeft' || k === 'ArrowUp' ? -1 : 1;
     if (nav.items) {
@@ -811,7 +1030,8 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
       if (k === 'End') i = n - 1;
       i = Math.max(0, Math.min(n - 1, i));
       cursor.current = i;
-      chart.dispatchAction({ type: 'showTip', seriesIndex: nav.seriesIndex || 0, dataIndex: i });
+      if (nav.show) nav.show(i, chart);
+      else chart.dispatchAction({ type: 'showTip', seriesIndex: nav.seriesIndex || 0, dataIndex: i });
     } else {
       if (k === 'ArrowUp' || k === 'ArrowDown') return;
       const r = gridRect(chart);
@@ -830,6 +1050,9 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
     }
   }, []);
 
+  if (env) {
+    return html`<div ref=${elRef} class="chart-plot chart-plot--static" style=${`width:${env.width}px;height:${env.height}px`}></div>`;
+  }
   const style = `height:${height}px;${minWidth ? `min-width:${minWidth}px;` : ''}`;
   const plot = html`<div ref=${elRef} class=${`chart-plot${pan ? ' chart-plot--pan' : ''}`} style=${style}
     role="img" aria-roledescription="gráfico" aria-label=${ariaLabel} tabindex=${keyNav ? 0 : undefined}
@@ -842,8 +1065,9 @@ function Plot({ build, height, ariaLabel, responsive, events, zoomKey, onZoom, k
 /**
  * Gráfico de ECharts dentro del marco común. Sirve para gráficos sueltos:
  *   <EChart title="…" option=${(ctx) => ({ xAxis: …, series: … })} table=${…} />
- * `option` puede ser un objeto o una función de ctx = { pal, compact, width, height, chart() }.
+ * `option` puede ser un objeto o una función de ctx = { pal, compact, width, height, chart(), static }.
  * El tema (ejes, rejilla, tipografía, tooltip, paleta categórica) ya viene aplicado.
+ * `height` admite un número o una función del ancho disponible.
  */
 export function EChart(props) {
   const {
@@ -851,14 +1075,15 @@ export function EChart(props) {
     events, responsive = 'compact', zoomKey = 'z', keyNav = { yFrac: 0.5 }, pan = false, minWidth, empty = false, emptyText,
     onChart, class: cls,
   } = props;
+  const env = useContext(ChartEnv);
   const chartRef = useRef(null);
   const [zoomed, setZoomed] = useState(false);
-  const [narrow, setNarrow] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < COMPACT_W + 40 : false));
+  const [frameW, setFrameW] = useState(() => (env ? env.width : typeof window !== 'undefined' ? Math.min(window.innerWidth, 1200) : 800));
   const frameRef = useRef(null);
   useLayoutEffect(() => {
     const node = frameRef.current;
-    if (!node) return undefined;
-    const check = () => { const wd = node.getBoundingClientRect().width; if (wd > 0) setNarrow(wd < COMPACT_W); };
+    if (!node || env) return undefined;
+    const check = () => { const wd = Math.floor(node.getBoundingClientRect().width); if (wd > 0) setFrameW(wd); };
     check();
     if (typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(check);
@@ -866,12 +1091,20 @@ export function EChart(props) {
     return () => ro.disconnect();
   }, []);
   const build = useMemo(() => (typeof option === 'function' ? option : () => option), [option]);
-  const hgt = Math.round(narrow ? (compactHeight || Math.min(height || 300, 280)) : (height || 320));
   useEffect(() => { if (onChart) onChart(chartRef); }, []);
+  useEffect(() => { if (env && empty && env.onEmpty) env.onEmpty(); }, [env, empty]);
+
+  if (env) {
+    if (empty) return null;
+    return html`<${Plot} build=${build} height=${env.height} header=${{ title, subtitle, legend }} chartRef=${chartRef} responsive=${responsive} />`;
+  }
+
+  const narrow = frameW < COMPACT_W;
+  const hNum = typeof height === 'function' ? height(frameW) : height;
+  const hgt = Math.round(typeof height === 'function' ? (hNum || 300) : narrow ? (compactHeight || Math.min(hNum || 300, 280)) : (hNum || 320));
   const allTools = [
     zoomed ? html`<button type="button" class="chart-btn" onClick=${() => chartRef.current && chartRef.current.dispatchAction({ type: 'dataZoom', start: 0, end: 100 })}>Ver todo</button>` : null,
-    tools,
-  ];
+  ].concat(tools || []);
   const label = `${ariaLabel || [title, subtitle].filter(Boolean).join('. ') || 'Gráfico'}. Los valores están también en «Ver datos».`;
   return html`<${ChartFrame} title=${title} subtitle=${subtitle} caption=${caption} ariaLabel=${ariaLabel || title} legend=${empty ? null : legend}
       tools=${empty ? null : allTools} table=${empty ? null : table} note=${empty ? null : note} class=${cls}>
@@ -903,4 +1136,4 @@ export function zoomX(pal, compact, { slider = true } = {}) {
 }
 export const ZOOM_SLIDER_SPACE = 30;
 
-export { html, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, auto, num, int, pct, dateFor };
+export { html, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useContext, auto, num, int, pct, dateFor };

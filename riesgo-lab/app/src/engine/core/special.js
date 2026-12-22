@@ -52,6 +52,7 @@ const LN_2PI = 1.8378770664093456;        // ln 2π
 const INV_SQRT_2PI = 0.3989422804014327;  // 1/√(2π)
 const INV_SQRT_PI = 0.5641895835477563;   // 1/√π
 const ONE_MINUS_EULER = 0.42278433509846713;
+const LN_PI = 1.1447298858494002;            // ln π
 const TINY = 1e-300;
 
 // ═════════════════════════════════════════════════════════════════════════════════════
@@ -238,11 +239,11 @@ export function lgamma(x) {
   if (x !== x) return NaN;
   if (x <= 0) {
     if (x === Math.floor(x)) return Infinity;
-    if (x === -Infinity) return Infinity;
-    // Reflexión: Γ(x)Γ(1−x) = π / sin(πx)
-    const fr = x - 2 * Math.floor(x / 2);     // x mod 2 en [0, 2)
-    const s = Math.abs(Math.sin(Math.PI * fr));
-    return Math.log(Math.PI / s) - lgamma(1 - x);
+    // Reflexión: Γ(x)Γ(1−x) = π / sin(πx).  r = x − redondeo(x) es exacto y |sin(πx)| = |sin(πr)|,
+    // así no se pierden dígitos ni junto a los polos ni con x ≈ −1e-10.
+    const r = x - Math.round(x);
+    const s = Math.abs(Math.sin(Math.PI * r));
+    return LN_PI - Math.log(s) - lgamma(1 - x);
   }
   if (x >= 8) {
     if (x === Infinity) return Infinity;
@@ -258,16 +259,26 @@ export function lgamma(x) {
   return lgamma2p(x - n - 2) + Math.log(p);
 }
 
-/** ln B(a, b) = ln Γ(a) + ln Γ(b) − ln Γ(a+b), a, b > 0. */
+/**
+ * ln B(a, b) = ln Γ(a) + ln Γ(b) − ln Γ(a+b), a, b > 0.
+ * Con algún parámetro ≥ 8 se restan las series de Stirling término a término (como `lbeta`
+ * de R) para no cancelar cantidades enormes: lbeta(1e8, 0.1) conserva ~15 dígitos.
+ */
 export function lbeta(a, b) {
   if (!(a > 0 && b > 0)) return NaN;
-  const n = a + b;
-  if (a >= 8 && b >= 8) {
-    // Forma de Stirling sin cancelación entre términos enormes.
-    return 0.5 * (LN_2PI - Math.log(n)) + (a - 0.5) * Math.log(a / n) + (b - 0.5) * Math.log(b / n) +
-      stirlingSeries(a) + stirlingSeries(b) - stirlingSeries(n);
+  const p = a < b ? a : b;
+  const q = a < b ? b : a;
+  if (q === Infinity) return -Infinity;
+  const n = p + q;
+  if (p >= 8) {
+    return -0.5 * Math.log(q) + LN_SQRT_2PI + (stirlingSeries(p) + stirlingSeries(q) - stirlingSeries(n)) +
+      (p - 0.5) * Math.log(p / n) + q * Math.log1p(-p / n);
   }
-  return lgamma(a) + lgamma(b) - lgamma(n);
+  if (q >= 8) {
+    return lgamma(p) + (stirlingSeries(q) - stirlingSeries(n)) + p - p * Math.log(n) +
+      (q - 0.5) * Math.log1p(-p / n);
+  }
+  return lgamma(p) + lgamma(q) - lgamma(n);
 }
 
 /** Función digamma ψ(x) = d/dx ln Γ(x). Polos → NaN. */
@@ -276,9 +287,9 @@ export function digamma(x) {
   let res = 0;
   if (x <= 0) {
     if (x === Math.floor(x)) return NaN;
-    // ψ(1−x) − ψ(x) = π·cot(πx)
-    const fr = x - Math.floor(x);
-    res = -Math.PI / Math.tan(Math.PI * fr);
+    // ψ(1−x) − ψ(x) = π·cot(πx), con cot(πx) = cot(πr), r = x − redondeo(x) (exacto)
+    const r = x - Math.round(x);
+    res = -Math.PI / Math.tan(Math.PI * r);
     x = 1 - x;
   }
   while (x < 10) {
@@ -297,8 +308,8 @@ export function trigamma(x) {
   if (x <= 0) {
     if (x === Math.floor(x)) return Infinity;
     // ψ′(1−x) + ψ′(x) = π² / sin²(πx)
-    const fr = x - Math.floor(x);
-    const s = Math.sin(Math.PI * fr);
+    const r = x - Math.round(x);
+    const s = Math.sin(Math.PI * r);
     return (Math.PI * Math.PI) / (s * s) - trigamma(1 - x);
   }
   let res = 0;
@@ -366,8 +377,9 @@ export function logBinomRaw(x, n, p, q) {
     return p < 0.1 ? -bd0(n, n * q) - n * p : n * Math.log(q);
   }
   if (x === n) return q < 0.1 ? -bd0(n, n * p) - n * q : n * Math.log(p);
-  const lc = stirlerr(n) - stirlerr(x) - stirlerr(n - x) - bd0(x, n * p) - bd0(n - x, n * q);
-  const lf = LN_2PI + Math.log(x) + Math.log1p(-x / n);
+  const m = n - x;
+  const lc = stirlerr(n) - stirlerr(x) - stirlerr(m) - bd0(x, n * p) - bd0(m, n * q);
+  const lf = LN_2PI + Math.log(x) + Math.log(m / n);
   return lc - 0.5 * lf;
 }
 
@@ -466,7 +478,7 @@ function solveTail(mode, a, b, target, lower, x0, hi0) {
       logDens = logPoisRaw(a, x) + Math.log(a / x);           // x^{a−1}e^{−x}/Γ(a)
     } else {
       T = lower ? ibetaLower(x, 1 - x, a, b) : ibetaLower(1 - x, x, b, a);
-      logDens = logBinomRaw(a, a + b, x, 1 - x) + Math.log(a * b / ((a + b) * x * (1 - x)));
+      logDens = logBetaKernel(a, b, x, 1 - x) - Math.log(x * (1 - x));    // x^{a−1}(1−x)^{b−1}/B(a,b)
     }
     // g creciente en x: g = ±(ln T − ln target)
     let g;
@@ -498,12 +510,28 @@ function solveTail(mode, a, b, target, lower, x0, hi0) {
   return x;
 }
 
+/**
+ * Raíz de P(a, x) = p cuando es diminuta: P(a, x) = x^a/Γ(a+1)·(1 − a·x/(a+1) + …), así que
+ * x = (p·Γ(a+1))^{1/a} es exacta en doble precisión si x < 2e-17·(a+1) (y puede valer 0 por
+ * subdesbordamiento, que es la respuesta correcta). Devuelve −1 si no es el caso.
+ */
+function gammaTinyRoot(p, a) {
+  const lx = (Math.log(p) + lgamma(a + 1)) / a;
+  if (!(lx < Math.log(2e-17 * (a + 1)))) return -1;
+  return (a < 100 && a * lx > -700) ? Math.pow(p * Math.exp(lgamma(a + 1)), 1 / a) : Math.exp(lx);
+}
+
 /** Cuantil de la gamma estándar: x tal que P(a, x) = p. */
 export function gammaInv(p, a) {
   if (!(a > 0) || !(p >= 0 && p <= 1)) return NaN;
   if (p === 0) return 0;
   if (p === 1) return Infinity;
+  if (a === Infinity) return Infinity;
   const q = 1 - p;
+  if (p <= 0.5) {
+    const tiny = gammaTinyRoot(p, a);
+    if (tiny >= 0) return tiny;
+  }
   const x0 = gammaInvGuess(p, q, a);
   return p <= 0.5 ? solveTail(0, a, 0, p, true, x0, Infinity) : solveTail(0, a, 0, q, false, x0, Infinity);
 }
@@ -513,7 +541,13 @@ export function gammaInvQ(q, a) {
   if (!(a > 0) || !(q >= 0 && q <= 1)) return NaN;
   if (q === 0) return Infinity;
   if (q === 1) return 0;
+  if (a === Infinity) return Infinity;
   const p = 1 - q;
+  if (q >= 0.5) {
+    if (p === 0) return 0;
+    const tiny = gammaTinyRoot(p, a);
+    if (tiny >= 0) return tiny;
+  }
   const x0 = gammaInvGuess(p > 0 ? p : TINY, q, a);
   return q < 0.5 ? solveTail(0, a, 0, q, false, x0, Infinity) : solveTail(0, a, 0, p, true, x0, Infinity);
 }
@@ -522,34 +556,49 @@ export function gammaInvQ(q, a) {
 // Beta incompleta regularizada
 // ═════════════════════════════════════════════════════════════════════════════════════
 
-/** Fracción continua de I_x(a, b) (Lentz modificado). */
-function betaFraction(x, a, b) {
-  const qab = a + b, qap = a + 1, qam = a - 1;
-  let c = 1;
-  let d = 1 - qab * x / qap;
-  if (Math.abs(d) < TINY) d = TINY;
-  d = 1 / d;
-  let h = d;
-  for (let m = 1; m < MAX_ITER; m++) {
-    const m2 = 2 * m;
-    let aa = m * (b - m) * x / ((qam + m2) * (a + m2));
-    d = 1 + aa * d;
-    if (Math.abs(d) < TINY) d = TINY;
-    c = 1 + aa / c;
-    if (Math.abs(c) < TINY) c = TINY;
-    d = 1 / d;
-    h *= d * c;
-    aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
-    d = 1 + aa * d;
-    if (Math.abs(d) < TINY) d = TINY;
-    c = 1 + aa / c;
-    if (Math.abs(c) < TINY) c = TINY;
-    d = 1 / d;
-    const del = d * c;
-    h *= del;
-    if (Math.abs(del - 1) < 1e-16) break;
+/**
+ * ln[ x^a·y^b / B(a, b) ] con y = 1 − x dado aparte (forma de Loader):
+ *   ½ln(ab/(2πn)) + δ(n) − δ(a) − δ(b) − bd0(a, n·x) − bd0(b, n·y),  n = a + b.
+ * No resta cantidades grandes aunque a y b valgan 1e4, y no usa ln(1 − a/n), que cancela
+ * cuando b ≪ a.
+ */
+function logBetaKernel(a, b, x, y) {
+  const n = a + b;
+  return 0.5 * (Math.log(a) + Math.log(b / n) - LN_2PI) + stirlerr(n) - stirlerr(a) - stirlerr(b) -
+    bd0(a, n * x) - bd0(b, n * y);
+}
+
+/**
+ * Fracción continua de I_x(a, b) / [x^a y^b / B(a, b)] (BFRAC de TOMS 708, Didonato y Morris):
+ * es la parte par de la fracción clásica, escrita con y = 1 − x y λ = a − (a+b)·x para que
+ * 1 + λ no se calcule restando cuando x está cerca de la media. Requiere λ ≥ 0.
+ */
+function betaFrac(a, b, x, y, lambda) {
+  const c = 1 + lambda;
+  const c0 = b / a;
+  const c1 = 1 + 1 / a;
+  const yp1 = y + 1;
+  let n = 0, p = 1, s = a + 1;
+  let an = 0, bn = 1, anp1 = 1, bnp1 = c / c1;
+  let r = c1 / c;
+  for (let it = 0; it < MAX_ITER; it++) {
+    n += 1;
+    let t = n / a;
+    const w = n * (b - n) * x;
+    let e = a / s;
+    const alpha = (p * (p + c0) * e * e) * (w * x);
+    e = (1 + t) / (c1 + t + t);
+    const beta = n + w / s + e * (c + n * yp1);
+    p = 1 + t;
+    s += 2;
+    t = alpha * an + beta * anp1; an = anp1; anp1 = t;
+    t = alpha * bn + beta * bnp1; bn = bnp1; bnp1 = t;
+    const r0 = r;
+    r = anp1 / bnp1;
+    if (Math.abs(r - r0) <= 2.5e-16 * Math.abs(r)) break;
+    an /= bnp1; bn /= bnp1; anp1 = r; bnp1 = 1;
   }
-  return h;
+  return r;
 }
 
 /**
@@ -559,10 +608,11 @@ function betaFraction(x, a, b) {
 function ibetaLower(x, y, a, b) {
   if (x <= 0) return 0;
   if (y <= 0) return 1;
-  // x^a y^b / B(a,b) = ab/(a+b) · binomRaw(a, a+b, x, y)
-  const lp = logBinomRaw(a, a + b, x, y) + Math.log(a * b / (a + b));
-  if (x < (a + 1) / (a + b + 2)) return Math.exp(lp) * betaFraction(x, a, b) / a;
-  return 1 - Math.exp(lp) * betaFraction(y, b, a) / b;
+  // λ = a − (a+b)x = (a+b)y − b: se usa la forma que no cancela (como BRATIO de TOMS 708).
+  const lambda = a > b ? (a + b) * y - b : a - (a + b) * x;
+  const k = Math.exp(logBetaKernel(a, b, x, y));
+  if (lambda >= 0) return k * betaFrac(a, b, x, y, lambda);
+  return 1 - k * betaFrac(b, a, y, x, -lambda);
 }
 
 /** Beta incompleta regularizada I_x(a, b), con a, b > 0 y 0 ≤ x ≤ 1. */
@@ -597,21 +647,42 @@ function betaInvGuess(p, q, a, b) {
 }
 
 /**
+ * Raíz de I_x(a, b) = p cuando es diminuta: I_x = x^a/(a·B(a,b))·(1 + a(1−b)x/(a+1) + …), así
+ * que x = (p·a·B)^{1/a} es exacta en doble precisión si x·(1+b) < 2e-17·(a+1). −1 si no lo es.
+ */
+function betaTinyRoot(p, a, b) {
+  const lb = lbeta(a, b);
+  const lx = (Math.log(p) + Math.log(a) + lb) / a;
+  if (!(lx < Math.log(2e-17 * (a + 1) / (1 + b)))) return -1;
+  return (a < 100 && a * lx > -700) ? Math.pow(p * a * Math.exp(lb), 1 / a) : Math.exp(lx);
+}
+
+/**
  * Resuelve I_x(a, b) = p (con q = 1 − p dado aparte). Deja x en invX e y = 1 − x en invY.
  * Siempre se itera sobre la variable que queda por debajo de 0,5 y sobre la cola pequeña.
  */
 function betaInvXY(p, q, a, b) {
   if (p <= 0) { invX = 0; invY = 1; return; }
   if (q <= 0) { invX = 1; invY = 0; return; }
-  const half = ibetaLower(0.5, 0.5, a, b);
-  if (p <= half) {
+  // ¿La raíz cumple x ≤ 0,5?  Se decide con la cola pequeña: si p ≈ 1, comparar p con
+  // I_½(a, b) no distingue nada, pero q con 1 − I_½(a, b) = I_½(b, a) sí.
+  const rootLow = p <= 0.5 ? p <= ibetaLower(0.5, 0.5, a, b) : q >= ibetaLower(0.5, 0.5, b, a);
+  if (rootLow) {
     // raíz x ≤ 0,5
+    if (p <= 0.5) {
+      const tiny = betaTinyRoot(p, a, b);
+      if (tiny >= 0) { invX = tiny; invY = 1 - tiny; return; }
+    }
     let x0 = betaInvGuess(p, q, a, b);
     if (!(x0 > 0 && x0 < 0.5)) x0 = 0.25;
     const x = p <= 0.5 ? solveTail(1, a, b, p, true, x0, 0.5) : solveTail(1, a, b, q, false, x0, 0.5);
     invX = x; invY = 1 - x;
   } else {
     // raíz y = 1 − x < 0,5: I_y(b, a) = q
+    if (q <= 0.5) {
+      const tiny = betaTinyRoot(q, b, a);
+      if (tiny >= 0) { invY = tiny; invX = 1 - tiny; return; }
+    }
     let y0 = 1 - betaInvGuess(p, q, a, b);
     if (!(y0 > 0 && y0 < 0.5)) y0 = 0.25;
     const y = q <= 0.5 ? solveTail(1, b, a, q, true, y0, 0.5) : solveTail(1, b, a, p, false, y0, 0.5);
@@ -662,7 +733,17 @@ export function tInv(p, nu) {
   const lowerSide = p < 0.5;
   const two = lowerSide ? 2 * p : 2 * (1 - p);      // P(|T| > t) = I_x(nu/2, 1/2), x = nu/(nu+t²)
   const cen = lowerSide ? 1 - 2 * p : 2 * (p - 0.5); // P(|T| ≤ t), exacto cerca de la mediana
-  betaInvXY(two, cen, 0.5 * nu, 0.5);
+  const a = 0.5 * nu;
+  // Cola lejana: x = (two·a·B(a,½))^{1/a} es diminuta (puede subdesbordar aunque t no lo haga),
+  // así que se calcula t = √(nu/x) directamente como potencia.
+  if (two < 1e-8 && a < 400) {
+    const base = two * a * Math.exp(lbeta(a, 0.5));
+    if (base > 0 && Math.log(base) / a < -40) {
+      const t = Math.sqrt(nu) * Math.pow(base, -1 / nu);
+      return lowerSide ? -t : t;
+    }
+  }
+  betaInvXY(two, cen, a, 0.5);
   const t = Math.sqrt(nu * invY / invX);
   return lowerSide ? -t : t;
 }
@@ -710,6 +791,25 @@ export function fInv(p, d1, d2) {
   if (p === 1) return Infinity;
   betaInvXY(p, 1 - p, 0.5 * d1, 0.5 * d2);
   return (d2 * invX) / (d1 * invY);
+}
+
+/**
+ * Función de distribución de Poisson: P(N ≤ k) con N ~ Poisson(λ), = Q(⌊k⌋ + 1, λ).
+ * k puede no ser entero (se toma su parte entera); k < 0 → 0.
+ */
+export function poissonCdf(k, lambda) {
+  if (!(lambda >= 0) || k !== k) return NaN;
+  if (k < 0) return 0;
+  if (k === Infinity || lambda === 0) return 1;
+  if (lambda === Infinity) return 0;
+  return gammaQ(Math.floor(k) + 1, lambda);
+}
+
+/** Función de masa de Poisson: P(N = k) = e^{−λ} λ^k / k!  (0 si k no es un entero ≥ 0). */
+export function poissonPmf(k, lambda) {
+  if (!(lambda >= 0) || k !== k) return NaN;
+  if (k < 0 || k !== Math.floor(k) || k === Infinity) return 0;
+  return Math.exp(logPoisRaw(k, lambda));
 }
 
 /**

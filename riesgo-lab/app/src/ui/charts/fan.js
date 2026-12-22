@@ -1,10 +1,11 @@
-// FanChart — abanico de percentiles de una simulación Monte Carlo a lo largo del horizonte.
+// FanChart — abanico de percentiles de una simulación a lo largo del horizonte.
 // Bandas anidadas en azul secuencial (la más ancha, la más clara), mediana en línea de 2 px,
-// histórico reciente antes de «hoy» y, opcionalmente, trayectorias de ejemplo.
+// histórico reciente antes de «hoy», trayectorias de ejemplo opcionales y un paso
+// seleccionable (para enseñar al lado la distribución en ese punto del horizonte).
 
 import {
-  html, useState, useMemo, EChart, tipEl, overlaySeries, hiddenAxis, zoomX, ZOOM_SLIDER_SPACE,
-  axisTickFormatter, valueFormat, extent, lowerBound, lastFinite, spreadIndices, tableNote, len,
+  html, useState, useMemo, EChart, tipEl, overlaySeries, hiddenAxis, zoomX, ZOOM_SLIDER_SPACE, gridRect,
+  axisTickFormatter, timeTickFormatter, valueFormat, extent, lowerBound, nearestIndex, lastFinite, spreadIndices, tableNote, len,
   alpha, textWidth, uiFont, textEl, unitGraphic, dateFor, int, auto,
 } from './core.js';
 
@@ -17,14 +18,6 @@ function pickPairs(p) {
     pairs = p.filter((q) => q < 50 && has(100 - q)).sort((a, b) => a - b).slice(0, 3).map((q) => [q, 100 - q]);
   }
   return pairs;
-}
-
-function nearestIn(t, n, x) {
-  if (!n) return -1;
-  const i = lowerBound(t, x, 0, n);
-  if (i <= 0) return 0;
-  if (i >= n) return n - 1;
-  return x - t[i - 1] <= t[i] - x ? i - 1 : i;
 }
 
 /** [t, y] intercalado con el punto de origen (último dato observado) por delante. */
@@ -68,15 +61,19 @@ function bandPoints(proj, rect, T, lo, hi, n, origin) {
   return up.concat(down.reverse());
 }
 
+const coverLabel = (a, b) => `${b - a} %${b - a === 50 ? ' central' : ''}`;
+
 /**
  * props: times (Float64Array, futuros), bands { p: number[], values: Float32Array[] },
  *        mean?, central?, samplePaths?: Float32Array[], history?: { t, y }, freq, unit, percent,
- *        showPaths (false), historyFraction (0.6: tramo de histórico ≤ 60 % del horizonte),
+ *        selectedStep?: índice 0…n−1, onStepSelect?(k),
+ *        showPaths (false), maxPaths (30), historyFraction (0.6: tramo de histórico ≤ 60 % del horizonte),
  *        zoom (true), title, subtitle, caption, height, ariaLabel
  */
 export function FanChart(props) {
   const {
     times, bands, mean, central, samplePaths, history, freq = 'D', unit = '', percent = false,
+    selectedStep, onStepSelect,
     showPaths = false, historyFraction = 0.6, zoom = true, maxPaths = 30,
     title, subtitle, caption, height, compactHeight, ariaLabel,
   } = props;
@@ -92,10 +89,11 @@ export function FanChart(props) {
     const pairs = pickPairs(P);
     const median = by.get(50) || null;
     if (!pairs.length && !median) return null;
-    let lo = Infinity, hi = -Infinity, cnt = 0;
-    for (const arr of V) { const [a, b, c] = extent(arr, 0, n); if (c) { lo = Math.min(lo, a); hi = Math.max(hi, b); cnt += c; } }
+    let cnt = 0;
+    for (const arr of V) cnt += extent(arr, 0, n)[2];
     if (!cnt) return null;
     const t0 = times[0], t1 = times[n - 1];
+    if (!Number.isFinite(t0) || !Number.isFinite(t1)) return null;
     // tramo final del histórico
     let hist = null, origin = null;
     if (history && len(history.t) && len(history.y)) {
@@ -104,16 +102,19 @@ export function FanChart(props) {
       if (last >= 0 && history.t[last] < t0) {
         const from = Number.isFinite(historyFraction) ? history.t[last] - Math.max(t1 - t0, 1) * historyFraction : -Infinity;
         const i0 = Math.max(0, lowerBound(history.t, from, 0, last + 1));
-        hist = { t: history.t, y: history.y, i0, i1: last, n: hn };
+        hist = { t: history.t, y: history.y, i0, i1: last };
         origin = { t: history.t[last], y: history.y[last] };
       }
     }
+    // tonos: la banda más ancha, el más claro
     const colors = pairs.length === 3 ? [0, 1, 2] : pairs.length === 2 ? [0, 2] : [1];
-    return { n, P, V, by, pairs, colors, median, lo, hi, t0, t1, hist, origin };
+    return { n, P, V, by, pairs, colors, median, t0, t1, hist, origin };
   }, [times, bands, history, historyFraction]);
 
   const vf = useMemo(() => valueFormat({ unit, percent }), [unit, percent]);
   const hasPaths = Array.isArray(samplePaths) && samplePaths.length > 0;
+  const sel = model && Number.isInteger(selectedStep) && selectedStep >= 0 && selectedStep < model.n ? selectedStep : null;
+  const selectable = typeof onStepSelect === 'function';
 
   const option = useMemo(() => {
     if (!model) return null;
@@ -123,7 +124,8 @@ export function FanChart(props) {
     const centralOk = len(central) >= n ? central : null;
     return (ctx) => {
       const { pal, compact, chart } = ctx;
-      const cMedian = pal.seq[5], cEdge = pal.seq[3], cPath = pal.seq[4];
+      const cMedian = pal.seq[5], cEdge = pal.seq[3];
+      const cPath = alpha(pal.seq[5], pal.dark ? 0.42 : 0.34);
       const bandColor = (k) => pal.seq[colors[k]];
       const line = (id, y, style, extra) => ({
         type: 'line', id, name: id, xAxisIndex: 0, yAxisIndex: 0, data: lineData(T, y, n, origin), dimensions: ['t', 'y'], encode: { x: 0, y: 1 },
@@ -139,7 +141,8 @@ export function FanChart(props) {
           showSymbol: false, symbol: 'none', sampling: 'lttb', silent: true, z: 5, lineStyle: { color: pal.history, width: 2, join: 'round' },
         });
       }
-      // Bordes de la banda exterior: fijan el alcance del eje y separan el abanico del fondo.
+      // Bordes de la banda exterior: fijan el alcance del eje y separan el abanico del fondo
+      // (el tono más claro no llega por sí solo a 2:1 contra la superficie).
       if (pairs.length) {
         const [a, b] = pairs[0];
         series.push(line('borde-inf', by.get(a), { color: cEdge, width: 1 }, { z: 2 }));
@@ -147,7 +150,7 @@ export function FanChart(props) {
       }
       if (paths && hasPaths) {
         samplePaths.slice(0, maxPaths).forEach((y, k) => {
-          if (len(y) >= n) series.push(line(`tray-${k}`, y, { color: cPath, width: 1, opacity: pal.dark ? 0.42 : 0.38 }, { z: 3 }));
+          if (len(y) >= n) series.push(line(`tray-${k}`, y, { color: cPath, width: 1 }, { z: 3 }));
         });
       }
       if (centralOk) series.push(line('central', centralOk, { color: pal.history, width: 1.5, type: [2, 3] }, { z: 4 }));
@@ -163,15 +166,43 @@ export function FanChart(props) {
       const medianLabel = compact ? 'P50' : 'mediana';
       const labelFont = uiFont(pal, 11, 500);
       const rightPad = Math.ceil(textWidth(median ? medianLabel : 'P99', labelFont)) + 12;
-      const topBand = origin ? 16 : 0;
+      const topBand = origin || selectable || sel !== null ? 16 : 0;
 
       const noteLayer = overlaySeries('rotulos', chart, ({ rect, proj }) => {
         const out = [];
+        const right = rect.x + rect.width;
+        const txt = { fontSize: 11, fontFamily: pal.fontUi, verticalAlign: 'bottom' };
+        // paso seleccionado
+        let selBox = null;
+        if (sel !== null) {
+          const px = proj.x(T[sel]);
+          if (px >= rect.x - 0.5 && px <= right + 0.5) {
+            out.push({ type: 'line', silent: true, shape: { x1: px, y1: rect.y - 3, x2: px, y2: rect.y + rect.height }, style: { stroke: pal.text, lineWidth: 1 } });
+            const full = `paso ${int(sel + 1)} · ${dateFor(T[sel], freq)}`;
+            const label = textWidth(full, labelFont) + 8 <= rect.width * 0.6 ? full : `paso ${int(sel + 1)}`;
+            const w = textWidth(label, labelFont);
+            const toRight = px + 5 + w <= right + rightPad - 2;
+            selBox = toRight ? [px + 5, px + 5 + w] : [px - 5 - w, px - 5];
+            out.push(textEl(toRight ? px + 5 : px - 5, rect.y - 4, label, { ...txt, fill: pal.text, fontWeight: 500, align: toRight ? 'left' : 'right' }));
+            if (median) {
+              const py = proj.y(median[sel]);
+              if (py >= rect.y && py <= rect.y + rect.height) {
+                out.push({ type: 'circle', silent: true, shape: { cx: px, cy: py, r: 4 }, style: { fill: cMedian, stroke: pal.surface, lineWidth: 2 } });
+              }
+            }
+          }
+        }
+        // «hoy»: frontera entre lo observado y lo simulado
         if (origin) {
           const px = proj.x(origin.t);
-          if (px >= rect.x && px <= rect.x + rect.width) {
+          if (px >= rect.x - 0.5 && px <= right + 0.5) {
             out.push({ type: 'line', silent: true, shape: { x1: px, y1: rect.y - 3, x2: px, y2: rect.y + rect.height }, style: { stroke: pal.axis, lineWidth: 1 } });
-            out.push(textEl(px, rect.y - 5, 'hoy', { fill: pal.text2, fontSize: 11, fontFamily: pal.fontUi, align: 'center', verticalAlign: 'bottom' }));
+            const w = textWidth('hoy', uiFont(pal, 11));
+            const toLeft = px - 4 - w >= rect.x;
+            const box = toLeft ? [px - 4 - w, px - 4] : [px + 4, px + 4 + w];
+            if (!selBox || box[1] + 6 < selBox[0] || box[0] - 6 > selBox[1]) {
+              out.push(textEl(toLeft ? px - 4 : px + 4, rect.y - 4, 'hoy', { ...txt, fill: pal.text2, align: toLeft ? 'right' : 'left' }));
+            }
             const py = proj.y(origin.y);
             if (py >= rect.y && py <= rect.y + rect.height) {
               out.push({ type: 'circle', silent: true, shape: { cx: px, cy: py, r: 4 }, style: { fill: pal.history, stroke: pal.surface, lineWidth: 2 } });
@@ -181,7 +212,7 @@ export function FanChart(props) {
         // Rótulos directos en el borde derecho; si no caben, ceden los menos importantes.
         const iR = Math.min(n, lowerBound(T, proj.xMax + (t1 - t0) * 1e-9 + 1e-6, 0, n)) - 1;
         if (iR >= 0 && T[iR] >= proj.xMin) {
-          const x = Math.min(proj.x(T[iR]), rect.x + rect.width) + 6;
+          const x = Math.min(proj.x(T[iR]), right) + 6;
           const cand = [];
           if (median) cand.push({ text: medianLabel, v: median[iR], strong: true });
           const order = pairs.length === 3 ? [1, 0, 2] : pairs.map((_, k) => k);
@@ -213,34 +244,38 @@ export function FanChart(props) {
           else if (j > hist.i0 && tv - hist.t[j - 1] <= hist.t[j] - tv) j--;
           return tipEl({ title: dateFor(hist.t[j], freq), rows: [{ name: 'Observado', value: vf.tip(hist.y[j]), color: pal.history, key: 'line', strong: true }] });
         }
-        const i = nearestIn(T, n, tv);
+        const i = nearestIndex(T, tv, n);
         const rows = [];
-        if (median) rows.push({ name: 'Mediana (P50)', value: vf.tip(median[i]), color: cMedian, key: 'line', strong: true });
-        const sym = model.P.filter((q) => q < 50 && by.has(100 - q)).sort((a, b) => b - a);
-        for (const q of sym) {
+        if (median) rows.push({ name: 'Mediana (P50)', value: vf.plain(median[i]), color: cMedian, key: 'line', strong: true });
+        const lows = model.P.filter((q) => q < 50).sort((a, b) => b - a);
+        const done = new Set([50]);
+        for (const q of lows) {
+          if (!by.has(100 - q)) continue;
           const k = pairs.findIndex(([a]) => a === q);
           rows.push({
-            name: `${100 - 2 * q} % · P${q}–P${100 - q}`, value: `${vf.plain(by.get(q)[i])} – ${vf.plain(by.get(100 - q)[i])}`,
+            name: `${coverLabel(q, 100 - q)} · P${q}–P${100 - q}`, value: `${vf.plain(by.get(q)[i])} – ${vf.plain(by.get(100 - q)[i])}`,
             color: k >= 0 ? bandColor(k) : null, key: 'rect',
           });
+          done.add(q); done.add(100 - q);
         }
-        if (meanOk) rows.push({ name: 'Media', value: vf.tip(meanOk[i]), color: cMedian, key: 'dash' });
-        if (centralOk) rows.push({ name: 'Senda central', value: vf.tip(centralOk[i]), color: pal.history, key: 'dash' });
+        for (const q of model.P.filter((x) => !done.has(x)).sort((a, b) => a - b)) rows.push({ name: `P${q}`, value: vf.plain(by.get(q)[i]) });
+        if (meanOk) rows.push({ name: 'Media', value: vf.plain(meanOk[i]), color: cMedian, key: 'dash' });
+        if (centralOk) rows.push({ name: 'Senda central', value: vf.plain(centralOk[i]), color: pal.history, key: 'dash' });
         return tipEl({ title: `${dateFor(T[i], freq)} · paso ${int(i + 1)} de ${int(n)}`, rows, note: vf.unitLabel ? `Valores en ${vf.unitLabel}` : undefined });
       };
 
-      const slider = zoom && !compact;
+      const slider = zoom && !compact && !ctx.static;
       return {
         grid: { left: 4, right: rightPad, top: (vf.unitLabel ? 20 : 8) + topBand, bottom: slider ? ZOOM_SLIDER_SPACE : 4, containLabel: true },
-        xAxis: [{ type: 'time', min: 'dataMin', max: 'dataMax', splitNumber: compact ? 3 : 7 }, hiddenAxis()],
+        xAxis: [{ type: 'time', min: 'dataMin', max: 'dataMax', splitNumber: compact ? 3 : 7, axisLabel: { formatter: timeTickFormatter(chart) } }, hiddenAxis()],
         yAxis: [{ type: 'value', scale: true, splitNumber: compact ? 4 : 5, axisLabel: { formatter: axisTickFormatter(chart, 'yAxis', 0, { percent }) } }, hiddenAxis()],
-        dataZoom: zoom ? zoomX(pal, compact) : undefined,
+        dataZoom: zoom && !ctx.static ? zoomX(pal, compact) : undefined,
         tooltip: { trigger: 'axis', formatter: tooltipFormatter },
         graphic: unitGraphic(pal, vf.unitLabel),
         series: [bandLayer, ...series, noteLayer],
       };
     };
-  }, [model, times, mean, central, samplePaths, paths, hasPaths, vf, freq, zoom, percent, maxPaths]);
+  }, [model, times, mean, central, samplePaths, paths, hasPaths, vf, freq, zoom, percent, maxPaths, sel, selectable]);
 
   const legend = useMemo(() => {
     if (!model) return null;
@@ -248,14 +283,13 @@ export function FanChart(props) {
     const seqVar = (k) => `var(--seq-${model.colors[k] + 1})`;
     for (let k = model.pairs.length - 1; k >= 0; k--) {
       const [a, b] = model.pairs[k];
-      const cover = b - a;
-      items.push({ label: `${cover} %${cover === 50 ? ' central' : ''} (P${a}–P${b})`, color: seqVar(k), key: 'rect' });
+      items.push({ label: coverLabel(a, b), detail: `(P${a}–P${b})`, color: seqVar(k), key: 'rect' });
     }
     if (model.median) items.push({ label: 'Mediana', color: 'var(--seq-6)', key: 'line' });
     if (len(mean) >= model.n) items.push({ label: 'Media', color: 'var(--seq-6)', key: 'dash' });
-    if (len(central) >= model.n) items.push({ label: 'Senda central', color: 'var(--chart-history)', key: 'dash' });
+    if (len(central) >= model.n) items.push({ label: 'Senda central', color: 'var(--chart-history)', key: 'dots' });
     if (model.hist) items.push({ label: 'Histórico', color: 'var(--chart-history)', key: 'line' });
-    if (paths && hasPaths) items.push({ label: 'Trayectorias de ejemplo', color: 'var(--seq-5)', key: 'thin' });
+    if (paths && hasPaths) items.push({ label: 'Trayectorias de ejemplo', color: 'var(--seq-6)', key: 'thin' });
     return items;
   }, [model, mean, central, paths, hasPaths]);
 
@@ -265,17 +299,33 @@ export function FanChart(props) {
       const { n, P, V } = model;
       const idx = spreadIndices(n);
       const order = P.map((p, k) => [p, k]).sort((a, b) => a[0] - b[0]);
-      const cols = [{ label: 'Fecha' }, ...order.map(([p]) => ({ label: `P${p}`, num: true }))];
+      const cols = [{ label: 'Paso', num: true }, { label: 'Fecha' }, ...order.map(([p]) => ({ label: `P${p}`, num: true }))];
       const extra = [];
       if (len(mean) >= n) { cols.push({ label: 'Media', num: true }); extra.push(mean); }
       if (len(central) >= n) { cols.push({ label: 'Senda central', num: true }); extra.push(central); }
       return {
         columns: cols,
-        rows: idx.map((i) => [dateFor(times[i], freq), ...order.map(([, k]) => vf.table(V[k][i])), ...extra.map((a) => vf.table(a[i]))]),
+        rows: idx.map((i) => [int(i + 1), dateFor(times[i], freq), ...order.map(([, k]) => vf.table(V[k][i])), ...extra.map((a) => vf.table(a[i]))]),
         note: [vf.unitLabel ? `Valores en ${vf.unitLabel}.` : '', tableNote(idx.length, n, 'pasos')].filter(Boolean).join(' '),
       };
     };
   }, [model, times, mean, central, vf, freq]);
+
+  const pick = (px, chart) => {
+    if (!selectable || !model) return;
+    const tv = chart.convertFromPixel({ xAxisIndex: 0, yAxisIndex: 0 }, [px, 0])[0];
+    if (!Number.isFinite(tv)) return;
+    if (model.origin && tv < (model.origin.t + model.t0) / 2) return;      // zona del histórico
+    const k = nearestIndex(times, tv, model.n);
+    if (k >= 0) onStepSelect(k);
+  };
+  const events = {
+    'zr:click': (e, chart) => {
+      const r = gridRect(chart);
+      if (e.offsetX < r.x - 4 || e.offsetX > r.x + r.width + 4 || e.offsetY < r.y - 18 || e.offsetY > r.y + r.height) return;
+      pick(Math.max(r.x, Math.min(r.x + r.width, e.offsetX)), chart);
+    },
+  };
 
   const tools = hasPaths && model
     ? html`<button type="button" class="chart-btn" aria-pressed=${paths ? 'true' : 'false'} onClick=${() => setPaths((v) => !v)}>Ver trayectorias</button>`
@@ -288,13 +338,15 @@ export function FanChart(props) {
     if (model.median) parts.push(`mediana final ${auto(model.median[last])}${unit ? ` ${unit}` : ''}`);
     if (model.pairs.length) {
       const [a, b] = model.pairs[0];
-      parts.push(`entre ${auto(model.by.get(a)[last])} y ${auto(model.by.get(b)[last])} en el ${b - a} % de los escenarios al final`);
+      parts.push(`entre ${auto(model.by.get(a)[last])} y ${auto(model.by.get(b)[last])} en el ${b - a} % de las trayectorias al final`);
     }
+    if (selectable) parts.push('pulsa en el gráfico, o Intro tras moverte con las flechas, para elegir un paso');
     aria = parts.join('; ');
   }
 
   return html`<${EChart} option=${option} empty=${!model} title=${title} subtitle=${subtitle} caption=${caption}
-    ariaLabel=${aria} legend=${legend} table=${table} tools=${tools}
+    ariaLabel=${aria} legend=${legend} table=${table} tools=${tools} events=${events}
+    keyNav=${{ yFrac: 0.5, onEnter: pick }}
     height=${height || 380} compactHeight=${compactHeight || Math.min(height || 300, 300)} pan=${zoom}
     zoomKey=${model ? `${model.t0}|${model.t1}|${model.n}` : ''} />`;
 }
