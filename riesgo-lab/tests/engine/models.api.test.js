@@ -342,6 +342,150 @@ test('innovaciones empíricas: muestra ordenada, media 0 y varianza 1', () => {
   assert.equal(summarizeFit(f).innov.sample, null);
 });
 
+// ─────────────────────────────── anclaje de la media ───────────────────────────────
+
+/** AR(1) con GARCH(1,1) simulado (media 10, φ = 0,95): el modelo es el correcto. */
+function simArGarch(seed = 314, n = 3000) {
+  const rng = testRng(seed);
+  const y = new Float64Array(n);
+  y[0] = 10;
+  let s2 = 0.1;
+  for (let i = 1; i < n; i++) {
+    const e = Math.sqrt(s2) * rng.normal();
+    y[i] = 0.5 + 0.95 * y[i - 1] + e;
+    s2 = 0.002 + 0.08 * e * e + 0.9 * s2;
+  }
+  return { t: Float64Array.from(y, (_, i) => Date.UTC(2020, 0, 1) + i * DAY), y, freq: 'D' };
+}
+const sampleMean = (a) => { let m = 0; for (const v of a) m += v; return m / a.length; };
+
+test('anclaje de la media: no se activa si el modelo describe bien la serie (resultados de siempre)', () => {
+  const s = simArGarch();
+  const sp = spec({ transform: 'none', mean: 'ar1', vol: 'garch' });
+  const f = fitModel(s, sp);
+  assert.equal(f.params.meanTargeted, false);
+  assert.equal(f.params.muJoint, null);
+  assert.ok(!f.warnings.some((w) => /anclado/.test(w)));
+  assert.equal(f.converged, true);
+  // Valores obtenidos con la versión anterior al anclaje (misma serie, misma especificación).
+  const before = { logLik: -323.8883515329044, c: 0.4387380448904975, phi: 0.9556587627399658, omega: 0.0028376682233884716,
+    alpha: 0.06090179524881424, beta: 0.9020133174575313, seC: 0.05404708359928097, sePhi: 0.005424888737009212,
+    sigma2Next: 0.10673362559049446, longRunLevel: 9.89458283082105 };
+  assert.ok(Math.abs(f.logLik - before.logLik) < 1e-9);
+  for (const k of ['c', 'phi', 'omega', 'alpha', 'beta']) assert.ok(relDiff(f.params[k], before[k]) < 1e-10, `${k}: ${f.params[k]} ≠ ${before[k]}`);
+  assert.ok(relDiff(f.stderr.c, before.seC) < 1e-8 && relDiff(f.stderr.phi, before.sePhi) < 1e-8);
+  assert.ok(relDiff(f.state.sigma2Next, before.sigma2Next) < 1e-10);
+  assert.ok(relDiff(f.derived.longRunLevel, before.longRunLevel) < 1e-10);
+  // El nivel de largo plazo de la estimación conjunta ya está junto a la media de los datos.
+  assert.ok(Math.abs(f.derived.longRunLevel - sampleMean(s.y)) < 0.05);
+  // Con la regla desactivada sale exactamente lo mismo.
+  const off = fitModel(s, sp, { meanTargeting: false });
+  assert.equal(off.logLik, f.logLik);
+  assert.deepEqual(off.params, f.params);
+  assert.deepEqual(off.stderr, f.stderr);
+  // La regla solo existe con reversión a la media y volatilidad no constante.
+  assert.equal(fitModel(s, spec({ transform: 'none', mean: 'ar1' })).params.meanTargeted, false);
+  assert.equal(fitModel(elec, spec({ vol: 'garch' })).params.meanTargeted, false);
+  assert.equal(manualModel(spec({ params: { sigma: 0.02 }, start: { value: 1 } }), {}).params.meanTargeted, false);
+});
+
+test('anclaje de la media: spot horario con estacionalidad y EGARCH revierte a la media histórica', () => {
+  const hourly = loadSpotHorario();
+  const sp = spec({ transform: 'none', mean: 'ar1', vol: 'egarch', seasonality: { components: ['hod', 'dow'], trend: false, interactHodDow: true } });
+  const mean = sampleMean(hourly.y);                    // ≈ 81,6 €/MWh
+  const f = fitModel(hourly, sp);
+  const joint = fitModel(hourly, sp, { meanTargeting: false });
+  // Antes: la máxima verosimilitud conjunta dejaba el nivel de largo plazo un 30 % por encima.
+  assert.equal(joint.params.meanTargeted, false);
+  assert.ok(joint.derived.longRunLevel > 1.25 * mean, `nivel conjunto ${joint.derived.longRunLevel}, media ${mean}`);
+  // Ahora: anclado a la media de los datos.
+  assert.equal(f.params.meanTargeted, true);
+  assert.ok(Math.abs(f.derived.longRunLevel / mean - 1) < 0.05, `nivel ${f.derived.longRunLevel}, media ${mean}`);
+  assert.ok(Math.abs(f.derived.longRunLevel / mean - 1) < 0.001);
+  const warn = f.warnings.filter((w) => /El nivel de largo plazo se ha anclado a la media de los datos/.test(w));
+  assert.equal(warn.length, 1);
+  assert.match(warn[0], /la estimación conjunta lo dejaba en 109,3, lejos de la media histórica \(81,55\)\./);
+  // μ = c/(1−φ) = media de u (≈ 0: la estacionalidad ya lleva el nivel) y la conjunta queda anotada.
+  const u = Float64Array.from(hourly.y, (v, i) => v - f.seasonalFit[i]);
+  const uBar = sampleMean(u);
+  assert.ok(Math.abs(f.params.c / (1 - f.params.phi) - uBar) < 1e-9);
+  assert.ok(relDiff(f.params.muJoint, joint.params.c / (1 - joint.params.phi)) < 1e-12);
+  assert.ok(Math.abs(f.params.muJoint - uBar) > 0.25 * 59, 'la conjunta se alejaba más de 0,25 desviaciones típicas');
+  // c sin error estándar; el resto, sí; la media sigue contando como parámetro.
+  assert.equal(f.stderr.c, null);
+  for (const k of ['phi', 'omega', 'alpha', 'gamma', 'beta']) assert.ok(f.stderr[k] > 0, `e.e. de ${k}`);
+  assert.equal(f.nParams, joint.nParams);
+  assert.equal(f.nParams, 6 + f.params.seasonal.nCoef);
+  assert.deepEqual(f.params.fixed, []);
+  // `converged` describe el ajuste restringido, que es un máximo de su verosimilitud…
+  assert.equal(f.converged, true, f.message);
+  assert.ok(f.optim.gain < 1e-6);
+  // …más baja que la conjunta (tiene un grado de libertad menos), pero poco.
+  assert.ok(f.logLik < joint.logLik && f.logLik > joint.logLik - 40, `ℓ anclada ${f.logLik}, conjunta ${joint.logLik}`);
+  // Es lo mismo que estimar sobre u − ū con c fijo en 0.
+  const centred = fitDynamic(Float64Array.from(u, (v) => v - uBar), { mean: 'ar1', vol: 'egarch', dist: 'normal' }, { fixedParams: { c: 0 } });
+  assert.ok(Math.abs(centred.logLik - f.logLik) < 1e-5, `ℓ centrada ${centred.logLik}, anclada ${f.logLik}`);
+  for (const k of ['phi', 'omega', 'alpha', 'gamma', 'beta']) {
+    assert.ok(Math.abs(centred.params[k] - f.params[k]) < 5e-3 * f.stderr[k], `${k}: ${centred.params[k]} ≠ ${f.params[k]}`);
+    assert.ok(relDiff(centred.stderr[k], f.stderr[k]) < 0.02, `e.e. de ${k}: ${centred.stderr[k]} ≠ ${f.stderr[k]}`);
+  }
+  // La senda central de la simulación revierte a s(τ) + ū, no a s(τ) + 28.
+  const times = nextTimes(f.state.lastT, 'H', 24 * 28);
+  const centre = centralPath(f, times, { origin: f.state.lastT });
+  assert.ok(Math.abs(sampleMean(centre) / mean - 1) < 0.02, `media de la senda central ${sampleMean(centre)}`);
+  // El resumen que se guarda lleva la marca y el aviso.
+  const sum = summarizeFit(f);
+  assert.equal(sum.params.meanTargeted, true);
+  assert.ok(sum.warnings.some((w) => /anclado a la media/.test(w)));
+  assert.equal(sum.spec.params.meanTargeted, true);
+});
+
+test('anclaje de la media: reabrir un proyecto (fixedParams) reproduce el ajuste anclado bit a bit', () => {
+  const hourly = loadSpotHorario();
+  const cases = [
+    // horario (6.000 h) con GJR: anclado y convergido
+    [{ t: hourly.t.subarray(0, 6000), y: hourly.y.subarray(0, 6000), freq: 'H' },
+      spec({ transform: 'none', mean: 'ar1', vol: 'gjr', seasonality: { components: ['hod', 'dow'], interactHodDow: true } })],
+    // diario sin estacionalidad: ū ≠ 0 y c = (1−φ)·ū distinto de cero
+    [spot, spec({ transform: 'none', mean: 'ar1', vol: 'garch', dist: 't' })],
+    // en logaritmos, con innovaciones empíricas
+    [{ t: hourly.t.subarray(9000, 13000), y: Float64Array.from(hourly.y.subarray(9000, 13000), (v) => Math.abs(v) + 5), freq: 'H' },
+      spec({ transform: 'log', mean: 'ar1', vol: 'egarch', dist: 'empirical', seasonality: { components: ['hod'] } })],
+  ];
+  let targeted = 0;
+  for (const [series, sp] of cases) {
+    const a = fitModel(series, sp);
+    if (a.params.meanTargeted) targeted++;
+    const saved = JSON.parse(JSON.stringify(summarizeFit(a)));
+    const b = fitModel(series, { ...sp, params: saved.params }, { fixedParams: saved.params });
+    const sa = summarizeFit(a);
+    const sb = summarizeFit(b);
+    assert.equal(sb.estimator, 'filtro');
+    for (const k of ['estimator', 'optim']) { delete sa[k]; delete sb[k]; }
+    assert.deepEqual(sb, sa, JSON.stringify([sp.transform, sp.vol, sp.dist]));
+    assert.equal(b.params.meanTargeted, a.params.meanTargeted);
+    assert.deepEqual(b.warnings, a.warnings);
+    assert.equal(b.stderr.c, a.stderr.c);
+    assert.equal(b.nParams, a.nParams);
+    for (const k of ['eps', 'sigma', 'z']) assert.deepEqual(b.fitted[k], a.fitted[k], k);
+    assert.deepEqual(b.innov.sample, a.innov.sample);
+    // y la receta que sale de uno y de otro es la misma
+    const times = nextTimes(a.state.lastT, series.freq, 12);
+    assert.deepEqual(toRecipeVar(variable(sp), b, times, {}).center, toRecipeVar(variable(sp), a, times, {}).center);
+  }
+  assert.ok(targeted >= 2, `se esperaba el anclaje en al menos dos casos (${targeted})`);
+  // El diario sin estacionalidad: c anclado ≠ 0 y nivel = media de los datos.
+  const d = fitModel(spot, cases[1][1]);
+  assert.equal(d.params.meanTargeted, true);
+  assert.ok(relDiff(d.derived.longRunLevel, sampleMean(spot.y)) < 1e-9);
+  assert.ok(relDiff(d.params.c, (1 - d.params.phi) * sampleMean(spot.y)) < 1e-9);
+  assert.match(d.warnings.find((w) => /anclado/.test(w)), /lo dejaba en 79,35, lejos de la media histórica \(96,02\)/);
+  // Un usuario que fija c a mano no ve su valor sustituido.
+  const fixedC = fitModel(spot, cases[1][1], { fixedParams: { c: 3 } });
+  assert.equal(fixedC.params.c, 3);
+  assert.equal(fixedC.params.meanTargeted, false);
+});
+
 // ─────────────────────────────── summarizeFit ───────────────────────────────
 
 test('summarizeFit: JSON puro, sin series', () => {

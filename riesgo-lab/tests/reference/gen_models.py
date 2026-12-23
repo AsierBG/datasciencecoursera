@@ -22,6 +22,7 @@ Qué contiene models.json
   seasonal    coeficientes OLS de las ficticias de calendario frente a statsmodels.
   ewma        EWMA con λ fijo frente a un cálculo directo con pandas.
   calibracion resultados de app/python/calibracion.py (si existe) sobre los mismos casos.
+  calibracionAnclada  lo mismo con el anclaje de la media activado (anclar_media=True).
 
 Convenios (los mismos que el motor JS)
 --------------------------------------
@@ -620,6 +621,19 @@ def main():
             print(f"calibracion.py {sid:14s} {spec['mean']:3s} {spec['vol']:6s} {spec['dist']:9s} "
                   f"{'J' if spec['jumps'] else ' '} ll={r['logLik']:.6f}", file=sys.stderr)
         out['calibracion'] = cal_out
+        # Anclaje de la media (anclar_media=True): dos casos en los que se activa y uno en el que no.
+        anchored = []
+        for sid, spec in (('spot_level', {'mean': 'ar1', 'vol': 'garch', 'dist': 'normal', 'jumps': False}),
+                          ('spot_level', {'mean': 'ar1', 'vol': 'egarch', 'dist': 't', 'jumps': False}),
+                          ('sim_ar1', {'mean': 'ar1', 'vol': 'garch', 'dist': 'normal', 'jumps': False})):
+            r = cal.ajustar_dinamico(all_series[sid], spec, anclar_media=True)
+            u_s = np.asarray(all_series[sid], float)
+            anchored.append({'series': sid, 'spec': spec, 'params': r['params'], 'stderr': r['stderr'], 'loglik': r['logLik'],
+                             'sigma2Next': r['sigma2Next'], 'mediaAnclada': r['mediaAnclada'], 'muConjunta': r['muConjunta'],
+                             'uBar': float(np.mean(u_s)), 'sdU': float(np.std(u_s, ddof=1))})
+            print(f"calibracion.py anclada {sid:14s} {spec['vol']:6s} {spec['dist']:6s} anclada={r['mediaAnclada']} "
+                  f"ll={r['logLik']:.6f}", file=sys.stderr)
+        out['calibracionAnclada'] = anchored
 
     def clean(o):
         if isinstance(o, dict):

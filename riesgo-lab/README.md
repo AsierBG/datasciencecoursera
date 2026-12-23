@@ -36,6 +36,24 @@ node --test "tests/**/*.test.js"   # pruebas del motor
 No hay paso de compilación: son módulos ES nativos. Fuera de Claude no existen el
 asistente ni el guardado en la cuenta; los proyectos se guardan en el navegador.
 
+## Pruebas en navegador
+
+```
+node tests/e2e/smoke.mjs --example [--mobile] [--dark]   # recorre las pantallas y hace capturas
+node tests/e2e/entregables.e2e.mjs      # descargas y paridad del script de Python con la app
+node tests/e2e/persistencia.e2e.mjs     # recarga y exportar/importar proyecto
+node tests/e2e/datos.e2e.mjs            # y diagnostico, modelo, validacion, aprender, charts
+```
+
+Usan el Chromium y el Playwright ya instalados; las capturas quedan en `tests/.tmp/`.
+
+## Publicación
+
+Se publica como artefacto todo lo que hay bajo `app/` salvo `app/dev/`. Capacidades
+declaradas: asistente (`sample`), descargas (`downloads`), almacenamiento (`db`, `user`),
+interfaz propia (`ui`) y escritorio (`desktop`). Fuera de Claude la página funciona igual,
+sin asistente y guardando en el navegador.
+
 ## Reproducibilidad
 
 El motor de la aplicación (JavaScript) y el script de Python implementan el mismo

@@ -74,6 +74,33 @@ test('calibracion.py (resultados guardados) coincide con el motor en todos los t
   assert.ok(worstLl < 1e-6);
 });
 
+test('calibracion.py (resultados guardados) con el anclaje de la media: mismos parámetros que el motor', () => {
+  assert.ok(Array.isArray(ref.calibracionAnclada) && ref.calibracionAnclada.length >= 3, 'faltan los resultados anclados: regenera models.json');
+  let triggered = 0;
+  for (const c of ref.calibracionAnclada) {
+    const id = `${c.series} · ${c.spec.mean}+${c.spec.vol}+${c.spec.dist} (anclaje)`;
+    const f = fitDynamic(S[c.series].u, c.spec, { meanTargeting: true });
+    assert.equal(f.params.meanTargeted, c.mediaAnclada, id);
+    assert.equal(f.params.meanTargeted, c.params.meanTargeted, id);
+    assert.ok(Math.abs(f.logLik - c.loglik) < 1e-6, `${id}: ℓ JS=${f.logLik} Python=${c.loglik}`);
+    assert.ok(relDiff(f.sigma2Next, c.sigma2Next) < 1e-5, `${id}: sigma2Next`);
+    compareParams(id, f, c.params);
+    assert.ok(relDiff(f.meanTargeting.uBar, c.uBar) < 1e-12 && relDiff(f.meanTargeting.sdU, c.sdU) < 1e-12, `${id}: media y desviación de u`);
+    if (c.mediaAnclada) {
+      triggered++;
+      assert.ok(relDiff(f.params.muJoint, c.muConjunta) < 1e-5, `${id}: μ conjunta JS=${f.params.muJoint} Python=${c.muConjunta}`);
+      assert.ok(relDiff(f.params.c / (1 - f.params.phi), c.uBar) < 1e-12, `${id}: nivel anclado`);
+      assert.equal(c.stderr.c, null);
+      assert.equal(f.stderr.c, null);
+      for (const k of ['phi', 'omega', 'alpha', 'beta']) assert.ok(relDiff(f.stderr[k], c.stderr[k]) < 1e-3, `${id}: e.e. de ${k} JS=${f.stderr[k]} Python=${c.stderr[k]}`);
+    } else {
+      assert.equal(c.muConjunta, null);
+      assert.ok(f.stderr.c > 0);
+    }
+  }
+  assert.ok(triggered >= 2, 'el anclaje debe activarse en al menos dos casos guardados');
+});
+
 test('calibracion.py en vivo: recalibrar(receta, csv) reproduce la calibración de la aplicación', { skip: !existsSync(PYTHON) && 'no hay intérprete de Python' }, (t) => {
   const spot = loadSpotDiario();
   const fut = loadFuturos();
@@ -123,7 +150,8 @@ test('calibracion.py en vivo: recalibrar(receta, csv) reproduce la calibración 
       'receta = json.load(open(sys.argv[1], encoding="utf-8"))',
       'res = cal.recalibrar(receta, sys.argv[2], imprimir=True)',
       'out = {s: {"params": r["params"], "logLik": r["logLik"], "logLikApp": r["logLikApp"], "logLikEnParamsApp": r["logLikEnParamsApp"],',
-      '           "difMaxRelativa": r["difMaxRelativa"], "converge": r["converge"], "sigma2Next": r["ajuste"]["sigma2Next"]} for s, r in res.items()}',
+      '           "difMaxRelativa": r["difMaxRelativa"], "converge": r["converge"], "sigma2Next": r["ajuste"]["sigma2Next"],',
+      '           "mediaAnclada": r["mediaAnclada"], "mediaAncladaApp": r["mediaAncladaApp"], "muConjunta": r["ajuste"]["muConjunta"]} for s, r in res.items()}',
       'print("@@JSON@@" + json.dumps(out))',
     ].join('\n');
     // -B: sin __pycache__ dentro de app/python (esa carpeta se publica tal cual).
@@ -151,6 +179,10 @@ test('calibracion.py en vivo: recalibrar(receta, csv) reproduce la calibración 
       assert.ok(relDiff(r.sigma2Next, f.state.sigma2Next) < 1e-5, `${d.symbol}: sigma2Next`);
       assert.equal(r.converge, f.converged, d.symbol);
       assert.deepEqual(r.params.fixed, f.params.fixed, d.symbol);
+      // anclaje de la media: la misma decisión en la aplicación y en Python
+      assert.equal(r.params.meanTargeted, f.params.meanTargeted, `${d.symbol}: anclaje`);
+      assert.equal(r.mediaAnclada, f.params.meanTargeted);
+      assert.equal(r.mediaAncladaApp, f.params.meanTargeted);
       // estacionalidad: nivel, tendencia y perfiles
       const sj = f.params.seasonal;
       const sp = r.params.seasonal;
@@ -166,6 +198,14 @@ test('calibracion.py en vivo: recalibrar(receta, csv) reproduce la calibración 
       }
     }
     assert.equal(py.GAS.params.lambda, 0.94);
+    // En HORARIO (AR(1) estacional con GJR) el anclaje se activa: c = (1−φ)·media(u) en los dos lados.
+    assert.equal(fits.HORARIO.params.meanTargeted, true);
+    assert.equal(py.HORARIO.params.meanTargeted, true);
+    assert.ok(fits.HORARIO.warnings.some((w) => /anclado a la media de los datos/.test(w)));
+    assert.match(table, /Nivel de largo plazo anclado a la media de los datos: aplicación sí, Python sí/);
+    assert.ok(relDiff(py.HORARIO.muConjunta, fits.HORARIO.params.muJoint) < 1e-5);
+    assert.equal(fits.ELEC.params.meanTargeted, false);
+    assert.equal(py.ELEC.params.meanTargeted, false);
     t.diagnostic(`JS ↔ Python: peor diferencia relativa de parámetros ${worstRel.toExponential(1)}, de log-verosimilitud ${worstLl.toExponential(1)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });

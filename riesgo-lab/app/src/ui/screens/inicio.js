@@ -74,8 +74,8 @@ function ProjectList({ currentId }) {
   return html`<${Card} title="Tus proyectos" sub=${projects.length ? null : 'Todavía no tienes ninguno.'}
     actions=${html`<input ref=${fileRef} id="importar-proyecto" type="file" accept=".json,application/json" class="sr-only" onChange=${onFile} />
       <${Button} small icon="upload" onClick=${() => fileRef.current && fileRef.current.click()}>Importar proyecto<//>`} flush=${projects.length > 0}>
-    ${projects.length ? html`<${DataTable} bare columns=${columns} rows=${projects}
-      onRowClick=${(p) => { if (p.id !== currentId) open(p.id); }} />`
+    ${projects.length ? html`<div class="projects-table"><${DataTable} bare columns=${columns} rows=${projects}
+      onRowClick=${(p) => { if (p.id !== currentId) open(p.id); }} /></div>`
       : html`<p class="muted">Crea uno vacío o abre el ejemplo guiado para ver el laboratorio funcionando con datos.</p>`}
   <//>`;
 }

@@ -18,6 +18,7 @@ body {
 }
 
 h1, h2, h3, h4 { margin: 0; font-weight: 600; text-wrap: balance; line-height: 1.2; }
+h5, h6 { margin: 0; }
 h1 { font-size: var(--fs-5); letter-spacing: -0.01em; }
 h2 { font-size: var(--fs-4); }
 h3 { font-size: var(--fs-3); }
@@ -179,6 +180,7 @@ p.prose, span.prose, li.prose { display: block; }
 .prose .math-block { overflow-x: auto; padding: 2px 0; }
 .term { border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: help; text-decoration: underline dotted var(--accent); text-underline-offset: 3px; }
 .term:hover { color: var(--accent); }
+.term:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 mark, .mark { background: var(--mark); color: var(--mark-ink); padding: 0.05em 0.25em; border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 
 /* ── Tarjetas ───────────────────────────────────────────────────── */
@@ -219,6 +221,8 @@ mark, .mark { background: var(--mark); color: var(--mark-ink); padding: 0.05em 0
 /* Recomendación (el subrayador) */
 .recommend { border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-1); }
 .recommend-head { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); }
+/* El título ocupa su propia línea cuando no cabe junto a la etiqueta y los botones. */
+.recommend-head > .grow { flex: 1 1 16em; min-width: min(100%, 12em); }
 .recommend-tag { font-family: var(--font-num); font-size: var(--fs-0); letter-spacing: 0.06em; text-transform: uppercase; background: var(--mark); color: var(--mark-ink); padding: 2px 8px; border-radius: 2px; }
 .recommend-body { padding: 0 var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
 .evidence { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }

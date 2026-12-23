@@ -55,6 +55,19 @@
  *      natural, pasos de 0,05 errores estándar).  null para los parámetros fijos o en una
  *      cota, o si la hessiana no es definida positiva (entonces `converged = false`).  Con
  *      'empirical' son los de la cuasi-verosimilitud gaussiana (no robustos).
+ *   5. Anclaje de la media (`meanTargeting: true`; model.js lo activa por defecto).  Solo
+ *      con 'ar1', volatilidad no constante y c sin fijar.  La estimación conjunta pondera
+ *      cada residuo por 1/σ²_t; si el modelo no describe bien la serie, el nivel de largo
+ *      plazo μ = c/(1−φ) puede quedar lejos de la media de los datos y todas las
+ *      trayectorias revertirían a un nivel que el histórico no respalda.  Regla: si
+ *      |μ − ū| > 0,10·s_u (ū y s_u = media y desviación típica muestral de u;
+ *      LIMITS.meanTargetThreshold) se reestima con la media anclada: φ y los parámetros de
+ *      volatilidad e innovaciones por máxima verosimilitud con c = (1−φ)·ū (lo mismo que
+ *      estimar sobre u − ū con c = 0), y se devuelve c = (1−φ)·ū.  Es el análogo, para la
+ *      media, del "variance targeting".  c no lleva error estándar (pero cuenta en nParams:
+ *      la media sigue siendo una cantidad estimada); los errores estándar de los demás se
+ *      calculan sobre la verosimilitud restringida.  Queda anotado en
+ *      `params.meanTargeted` y `params.muJoint` (el μ de la estimación conjunta).
  *   Saltos — degeneración de las mezclas: la verosimilitud no está acotada si σ → 0 (la
  *   "difusión" se pega a un dato) y los saltos no se identifican si σ_J → 0 o si hay un
  *   salto casi en cada paso.  Se acota σ ≥ σ_mín y σ_J ≥ σ_mín, con
@@ -63,7 +76,7 @@
  *
  * API pública
  * ───────────
- *   fitDynamic(u, spec, { fixedParams?, withStderr = true }) → DynamicFit
+ *   fitDynamic(u, spec, { fixedParams?, withStderr = true, meanTargeting = false }) → DynamicFit
  *       spec: { mean, vol, dist, jumps }.  fixedParams: objeto Params (parcial o completo).
  *       Los parámetros presentes y finitos quedan FIJOS; si están todos, no se optimiza:
  *       solo se filtra (mismo resultado, bit a bit, que el ajuste que los produjo).
@@ -73,7 +86,12 @@
  *                      onBound: string[], estimator: 'mco'|'mv'|'cmv'|'filtro',
  *                      eps, sigma, z, jumpProb (Float64Array(m) | null), sigma2Next,
  *                      absZMean, truncation: K|null, bounds: {…},
- *                      optim: { evaluations, iterations, newton, starts, gain } }
+ *                      optim: { evaluations, iterations, newton, starts, gain },
+ *                      meanTargeting: { applied, muJoint, uBar, sdU, threshold } | null }
+ *       · params lleva además sigma2Init (b), fixed (los no estimados), meanTargeted y muJoint.
+ *       · meanTargeting (opción): aplica la regla del punto 5.  El resultado `meanTargeting`
+ *         es null si la regla no es aplicable (no ar1 o volatilidad constante).  Al refiltrar
+ *         con `fixedParams.meanTargeted === true` el ajuste sigue anclado (mismos resultados).
  *       · withStderr: false omite la hessiana (stderr a null y sin comprobación del gradiente).
  *       · optim.gain = mejora de ℓ que aún promete un paso de Newton, ½·gᵀ(−H)⁻¹g (≈ 0 en un máximo).
  *       · eps, sigma, z alineados con u[1…]. sigma = desviación condicional de ε_t (con
@@ -113,7 +131,7 @@ export const LIMITS = Object.freeze({
   jumpTailMass: 1e-12,
   // Anclaje de la media: se aplica si |c/(1−φ) − media(u)| supera esta fracción de la
   // desviación típica muestral de u.
-  meanTargetThreshold: 0.25,
+  meanTargetThreshold: 0.1,
 });
 
 // Posiciones del vector plano de parámetros.

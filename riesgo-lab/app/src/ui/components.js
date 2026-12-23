@@ -436,7 +436,10 @@ export function Term({ id, children }) {
     const r = e.currentTarget.getBoundingClientRect();
     setUi({ glossary: { id, x: r.left, y: r.bottom + 6 } });
   };
-  return html`<button type="button" class="term" title=${entry.short} onClick=${open}>${children || entry.term}</button>`;
+  // Es un <span> con papel de botón, no un <button>: así puede partirse entre líneas como el
+  // resto del texto (un botón es una caja indivisible y deja líneas cojas en columnas estrechas).
+  const onKey = (e) => { if (e.key === 'Enter' || e.key === ' ') open(e); };
+  return html`<span role="button" tabindex="0" class="term" title=${entry.short} onClick=${open} onKeyDown=${onKey}>${children || entry.term}</span>`;
 }
 
 /** Popover global del glosario (se monta una vez en la raíz). */

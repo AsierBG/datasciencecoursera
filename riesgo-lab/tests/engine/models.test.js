@@ -400,6 +400,66 @@ test('persistencia y varianza incondicional', () => {
   assert.equal(volPersistence({ vol: 'egarch' }, p), 0.9);
 });
 
+test('anclaje de la media (opción meanTargeting): desactivado por defecto en esta capa', () => {
+  // spot_level con AR(1)+GARCH: la conjunta deja c/(1−φ) ≈ 80 con una media de 96 (0,26 desv. típicas).
+  const u = S.spot_level.u;
+  const spec = { mean: 'ar1', vol: 'garch', dist: 'normal' };
+  let uBar = 0;
+  for (const v of u) uBar += v;
+  uBar /= u.length;
+  let sd = 0;
+  for (const v of u) sd += (v - uBar) ** 2;
+  sd = Math.sqrt(sd / (u.length - 1));
+  const joint = fitDynamic(u, spec);
+  assert.equal(joint.params.meanTargeted, false);
+  assert.equal(joint.params.muJoint, null);
+  assert.deepEqual(joint.meanTargeting, { applied: false, muJoint: null, uBar, sdU: sd, threshold: LIMITS.meanTargetThreshold });
+  assert.equal(LIMITS.meanTargetThreshold, 0.1);
+  const muJoint = joint.params.c / (1 - joint.params.phi);
+  assert.ok(Math.abs(muJoint - uBar) > 0.25 * sd && Math.abs(muJoint - uBar) < 0.30 * sd);
+  // Con la opción: nivel de largo plazo = media de los datos.
+  const f = fitDynamic(u, spec, { meanTargeting: true });
+  assert.equal(f.params.meanTargeted, true);
+  assert.ok(relDiff(f.params.muJoint, muJoint) < 1e-12);
+  assert.equal(f.meanTargeting.applied, true);
+  assert.equal(f.params.c, (1 - f.params.phi) * uBar);
+  assert.ok(relDiff(f.params.c / (1 - f.params.phi), uBar) < 1e-13);
+  assert.equal(f.stderr.c, null);
+  assert.ok(f.stderr.phi > 0 && f.stderr.omega > 0 && f.stderr.alpha > 0 && f.stderr.beta > 0);
+  assert.equal(f.nParams, joint.nParams);
+  assert.deepEqual(f.params.fixed, []);
+  assert.equal(f.converged, true, f.message);
+  assert.ok(f.logLik < joint.logLik && f.logLik > joint.logLik - 5);
+  // Es el máximo de la verosimilitud restringida: igual que estimar sobre u − ū con c = 0.
+  const centred = fitDynamic(Float64Array.from(u, (v) => v - uBar), spec, { fixedParams: { c: 0 } });
+  assert.ok(Math.abs(centred.logLik - f.logLik) < 1e-7, `ℓ centrada ${centred.logLik}, anclada ${f.logLik}`);
+  for (const k of ['phi', 'omega', 'alpha', 'beta']) {
+    assert.ok(Math.abs(centred.params[k] - f.params[k]) < 1e-4 * f.stderr[k], `${k}: ${centred.params[k]} ≠ ${f.params[k]}`);
+    assert.ok(relDiff(centred.stderr[k], f.stderr[k]) < 1e-3, `e.e. de ${k}`);
+  }
+  // Refiltrar con los parámetros guardados: mismos resultados, sigue anclado.
+  const r = fitDynamic(u, spec, { fixedParams: JSON.parse(JSON.stringify(f.params)) });
+  assert.equal(r.estimator, 'filtro');
+  assert.equal(r.logLik, f.logLik);
+  assert.deepEqual(r.params, f.params);
+  assert.deepEqual(r.stderr, f.stderr);
+  assert.equal(r.converged, f.converged);
+  assert.deepEqual(r.z, f.z);
+  assert.equal(r.nParams, f.nParams);
+  // Donde la conjunta ya está junto a la media, la opción no cambia nada.
+  const a = fitDynamic(S.sim_ar1.u, spec);
+  const b = fitDynamic(S.sim_ar1.u, spec, { meanTargeting: true });
+  assert.equal(b.params.meanTargeted, false);
+  assert.equal(b.logLik, a.logLik);
+  assert.deepEqual(b.params, a.params);
+  // No aplica: paseo aleatorio, volatilidad constante, c fijado por el usuario.
+  assert.equal(fitDynamic(u, { mean: 'rw', vol: 'garch', dist: 'normal' }, { meanTargeting: true }).meanTargeting, null);
+  assert.equal(fitDynamic(u, { mean: 'ar1', vol: 'const', dist: 't' }, { meanTargeting: true }).meanTargeting, null);
+  const fixedC = fitDynamic(u, spec, { meanTargeting: true, fixedParams: { c: joint.params.c } });
+  assert.equal(fixedC.params.meanTargeted, false);
+  assert.equal(fixedC.params.c, joint.params.c);
+});
+
 test('errores claros en castellano: especificaciones y datos no válidos', () => {
   const u = S.fut_elec_log.u;
   assert.throws(() => validateDynamicSpec({ mean: 'arma', vol: 'const', dist: 'normal' }), /media desconocida/);

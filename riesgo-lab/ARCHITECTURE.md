@@ -482,6 +482,12 @@ que está cubierto por las pruebas de `tests/`.
   devuelve `converged: false` con un mensaje; no se oculta.
 - `params.modelKey` identifica la estructura del modelo: unos parámetros guardados de otra
   estructura se ignoran y se recalibra.
+- **Anclaje de la media** (`fitModel`, activo por defecto; `LIMITS.meanTargetThreshold = 0,10`):
+  con reversión a la media y volatilidad no constante, si el nivel de largo plazo de la
+  estimación conjunta se aleja de la media de los datos más de 0,10 desviaciones típicas, se
+  reestima con el nivel fijado en esa media (`params.meanTargeted`, aviso en `warnings`).
+  `calibracion.py` aplica la misma regla. `fitDynamic` a secas no ancla (es lo que comparan
+  las pruebas contra `arch`).
 
 **Diagnóstico y consejero (§8)**
 - Los indicadores se leen en la escala de trabajo (`diagnostics.scale`: logaritmos si la
@@ -492,6 +498,10 @@ que está cubierto por las pruebas de `tests/`.
 - El consejero (`advisor.js`) propone saltos solo cuando son sucesos raros (≤ 1,5 % de los
   pasos) en un precio spot; si no, colas gruesas y volatilidad cambiante.
   `candidateList(rec, d)` da los modelos comparables para la tabla de candidatos.
+- `rankFits` deja EWMA fuera de la clasificación (`rank: null`, `shortHorizonOnly`): no tiene
+  volatilidad de largo plazo y no debe «ganar» por BIC para simular muchos pasos.
+- El diagnóstico se repite en niveles si la serie roza el cero o si el usuario marca que la
+  variable puede ser negativa.
 - Red de seguridad (`actions.applyRecommendation`): si la propuesta no calibra con
   garantías se adopta la mejor alternativa que converge, y queda en el registro de decisiones.
 
@@ -499,6 +509,7 @@ que está cubierto por las pruebas de `tests/`.
 - `checks.js` compara histórico y simulación con medidas por cuantiles (peso de las colas,
   asimetría) y en tramos de la misma longitud que una trayectoria.
 - `backtest.js` corrige su veredicto cuando las ventanas se solapan (número efectivo de pruebas).
+  `verdict.caveats` añade lo que la cobertura no ve: forma (PIT), fallos agrupados y sesgo.
 
 **Limitaciones conocidas del motor**
 - La media es de un solo retardo (AR(1)): en datos horarios o cuartohorarios suele quedar

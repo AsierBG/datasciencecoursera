@@ -53,6 +53,11 @@ Cómo se estima
          un pulido final de Newton.
        · Si un parámetro se pega a una cota (α → 0, persistencia → 1, ν → 200…) se fija
          en la cota y se avisa.
+       · Anclaje de la media. Con reversión a la media y volatilidad cambiante, la
+         estimación conjunta pondera cada residuo por 1/σ²_t y el nivel de largo plazo
+         c/(1−φ) puede quedar lejos de la media de los datos. Si se aleja más de 0,25
+         desviaciones típicas de u, se reestima con ese nivel anclado a la media de u
+         (c = (1−φ)·media) y la receta lo anota en params.meanTargeted.
   3. Errores estándar: inversa de la matriz de segundas derivadas de la log-verosimilitud.
 
 Requisitos: Python 3.9 o posterior, numpy y scipy.
@@ -81,6 +86,7 @@ COTAS = {
     "saltos_lambda_min": 1e-6,       # saltos por paso entre 1e-6 y 0,5
     "saltos_lambda_max": 0.5,
     "saltos_masa_cola": 1e-12,       # masa de Poisson que se desprecia en la verosimilitud
+    "umbral_anclaje_media": 0.1,    # anclaje de la media: ver `ajustar_dinamico`
 }
 
 _CAL_RAIZ_2_PI = math.sqrt(2.0 / math.pi)        # E|z| de una normal estándar
@@ -613,6 +619,12 @@ def _cal_escala_tosca(M, p, nombre):
 
 
 def _cal_ll(M, p):
+    """Log-verosimilitud en p. Con la media anclada (M["mu_anclada"]), c no es libre:
+    c = (1 − φ)·μ."""
+    mu = M.get("mu_anclada")
+    if mu is not None:
+        p = dict(p)
+        p["c"] = (1.0 - p["phi"]) * mu
     return log_verosimilitud(M["u"], M["spec"], p, M["b"])
 
 
@@ -767,16 +779,102 @@ def _cal_bfgs(M, coords, fijadas, p0, max_iter=None):
     return a_natural(res.x, p0), -float(res.fun)
 
 
-def ajustar_dinamico(u, spec, fijos=None, sigma2_inicial=None, con_errores=True):
+def _cal_estimar(M, prelim, fijos, libres, extra=None):
+    """Máxima verosimilitud de los parámetros `libres`:
+    1) rejilla de arranques → 2) BFGS desde los tres mejores → 3) cotas activas → 4) Newton.
+    `extra` es un punto de partida adicional. Devuelve el dict de parámetros."""
+    spec, u = M["spec"], M["u"]
+    coords = _cal_coordenadas(M, libres)
+    arranques = _cal_arranques(M, prelim, fijos)
+    if extra is not None:
+        arranques.insert(0, {k: v for k, v in extra.items() if not k.startswith("_")})
+    cands = []
+    for q in arranques:
+        ll = _cal_ll(M, q) if _cal_admisible(M, q) else -np.inf
+        if math.isfinite(ll):
+            cands.append((ll, q))
+    if not cands:
+        raise ValueError("No se ha encontrado un punto de partida válido para este modelo.")
+    cands.sort(key=lambda par: -par[0])
+    fijadas = [None] * len(coords)
+    # Con saltos o con series largas cada evaluación es cara: los arranques se exploran
+    # 30 iteraciones y solo el mejor se lleva hasta el final.
+    explorar = 30 if (spec["jumps"] or u.size > 6000) else None
+    mejor = None
+    for _, q in cands[:3]:
+        r = _cal_bfgs(M, coords, fijadas, q, explorar)
+        if math.isfinite(r[1]) and (mejor is None or r[1] > mejor[1]):
+            mejor = r
+    if explorar:
+        r = _cal_bfgs(M, coords, fijadas, mejor[0])
+        if r[1] >= mejor[1]:
+            mejor = r
+    p, ll = mejor
+    for _ in range(6):
+        cambio = False
+        for a, cd in enumerate(coords):
+            if fijadas[a] is not None or cambio:
+                continue
+            q_a = cd["de"](p)
+            for valor, cerca, _duenos, _aviso in cd["cotas"]:
+                if not cerca(q_a, p):
+                    continue
+                prueba = list(fijadas)
+                prueba[a] = valor
+                _, a_nat, a_th = _cal_cambio(coords, prueba)
+                q = a_nat(a_th(p), p)
+                if not _cal_admisible(M, q):
+                    continue
+                ll_cota = _cal_ll(M, q)
+                if not ll_cota >= ll - 1e-7:
+                    continue
+                fijadas, p, ll = prueba, q, ll_cota
+                r = _cal_bfgs(M, coords, fijadas, p)
+                if r[1] >= ll:
+                    p, ll = r
+                cambio = True
+                break
+        if not cambio:
+            break
+    en_cota = {k for duenos, _ in _cal_cotas_activas(coords, p) for k in duenos}
+    interiores = [k for k in libres if k not in en_cota]
+    p, definida = _cal_newton(M, p, interiores)
+    if not definida and interiores:
+        # Hessiana no definida: Nelder–Mead (sin derivadas), BFGS y Newton otra vez.
+        dim, a_nat, a_th = _cal_cambio(coords, fijadas)
+        base = dict(p)
+
+        def objetivo(theta):
+            q = a_nat(theta, base)
+            val = _cal_ll(M, q) if _cal_admisible(M, q) else -np.inf
+            return -val if math.isfinite(val) else 1e300
+        nm = optimize.minimize(objetivo, a_th(p), method="Nelder-Mead",
+                               options={"xatol": 1e-9, "fatol": 1e-12, "maxiter": 300 * max(dim, 1)})
+        if nm.fun < -_cal_ll(M, p):
+            p = a_nat(nm.x, base)
+        p, _ = _cal_bfgs(M, coords, fijadas, p)
+        p, _ = _cal_newton(M, p, interiores)
+    return p
+
+
+def ajustar_dinamico(u, spec, fijos=None, sigma2_inicial=None, con_errores=True, anclar_media=False):
     """Estima por máxima verosimilitud el modelo dinámico `spec` sobre la serie u.
 
     u      serie ya transformada (y sin estacionalidad, si la hay)
     spec   {"mean": "rw"|"ar1", "vol": "const"|"ewma"|"garch"|"gjr"|"egarch",
             "dist": "normal"|"t"|"empirical", "jumps": True|False}
     fijos  parámetros que no se estiman, p. ej. {"lambda": 0.94}
+    anclar_media  aplica el «anclaje de la media» (lo hace `calibrar_variable`, como la
+            aplicación). Con reversión a la media y volatilidad cambiante, la máxima
+            verosimilitud conjunta da a cada residuo un peso 1/σ²_t, y el nivel de largo
+            plazo c/(1−φ) puede quedar lejos de la media de los datos. Si la diferencia
+            supera 0,10 desviaciones típicas de u, se reestima con el nivel anclado a la
+            media de u: φ y la volatilidad por máxima verosimilitud con c = (1−φ)·media(u).
+            Entonces c no lleva error estándar.
 
     Devuelve un dict con params (como en la receta), stderr, logLik, nObs, sigma2Next,
-    sigma2Init (b), converge, mensaje, y las series eps, sigma, z (alineadas con u[1:]).
+    sigma2Init (b), converge, mensaje, mediaAnclada, muConjunta (el c/(1−φ) de la estimación
+    conjunta, si se ancló) y las series eps, sigma, z (alineadas con u[1:]).
     """
     u = np.asarray(u, dtype=float)
     spec = {"mean": spec["mean"], "vol": spec["vol"], "dist": spec["dist"], "jumps": bool(spec.get("jumps"))}
@@ -790,7 +888,8 @@ def ajustar_dinamico(u, spec, fijos=None, sigma2_inicial=None, con_errores=True)
         raise ValueError("La serie no tiene variabilidad aleatoria: no se puede estimar un modelo estocástico.")
     b = sigma2_inicial if (sigma2_inicial is not None and sigma2_inicial > 0) else b_pre
     M = {"u": u, "n": u.size, "spec": spec, "b": b, "lnb": math.log(b), "s0": math.sqrt(b),
-         "sigma_min": 0.0, "robusta": None}
+         "sigma_min": 0.0, "robusta": None, "mu_anclada": None}
+    media_anclada, mu_conjunta = False, None
     if spec["jumps"]:
         M["robusta"] = _cal_sigma_robusta(resid)
         M["sigma_min"] = max(0.1 * M["robusta"][1], 1e-3 * math.sqrt(b_pre))
@@ -809,73 +908,19 @@ def ajustar_dinamico(u, spec, fijos=None, sigma2_inicial=None, con_errores=True)
         p = dict(fijos)
         p.setdefault("phi", 1.0)
     else:
-        # 1) rejilla de arranques → 2) BFGS desde los tres mejores → 3) cotas activas → 4) Newton
-        cands = []
-        for q in _cal_arranques(M, (c0, phi0, resid), fijos):
-            ll = _cal_ll(M, q) if _cal_admisible(M, q) else -np.inf
-            if math.isfinite(ll):
-                cands.append((ll, q))
-        if not cands:
-            raise ValueError("No se ha encontrado un punto de partida válido para este modelo.")
-        cands.sort(key=lambda par: -par[0])
-        fijadas = [None] * len(coords)
-        # Con saltos o con series largas cada evaluación es cara: los arranques se exploran
-        # 30 iteraciones y solo el mejor se lleva hasta el final.
-        explorar = 30 if (spec["jumps"] or u.size > 6000) else None
-        mejor = None
-        for _, q in cands[:3]:
-            r = _cal_bfgs(M, coords, fijadas, q, explorar)
-            if math.isfinite(r[1]) and (mejor is None or r[1] > mejor[1]):
-                mejor = r
-        if explorar:
-            r = _cal_bfgs(M, coords, fijadas, mejor[0])
-            if r[1] >= mejor[1]:
-                mejor = r
-        p, ll = mejor
-        for _ in range(6):
-            cambio = False
-            for a, cd in enumerate(coords):
-                if fijadas[a] is not None or cambio:
-                    continue
-                q_a = cd["de"](p)
-                for valor, cerca, _duenos, _aviso in cd["cotas"]:
-                    if not cerca(q_a, p):
-                        continue
-                    prueba = list(fijadas)
-                    prueba[a] = valor
-                    _, a_nat, a_th = _cal_cambio(coords, prueba)
-                    q = a_nat(a_th(p), p)
-                    if not _cal_admisible(M, q):
-                        continue
-                    ll_cota = _cal_ll(M, q)
-                    if not ll_cota >= ll - 1e-7:
-                        continue
-                    fijadas, p, ll = prueba, q, ll_cota
-                    r = _cal_bfgs(M, coords, fijadas, p)
-                    if r[1] >= ll:
-                        p, ll = r
-                    cambio = True
-                    break
-            if not cambio:
-                break
-        en_cota = {k for duenos, _ in _cal_cotas_activas(coords, p) for k in duenos}
-        interiores = [k for k in libres if k not in en_cota]
-        p, definida = _cal_newton(M, p, interiores)
-        if not definida and interiores:
-            # Hessiana no definida: Nelder–Mead (sin derivadas), BFGS y Newton otra vez.
-            dim, a_nat, a_th = _cal_cambio(coords, fijadas)
-            base = dict(p)
-
-            def objetivo(theta):
-                q = a_nat(theta, base)
-                val = _cal_ll(M, q) if _cal_admisible(M, q) else -np.inf
-                return -val if math.isfinite(val) else 1e300
-            nm = optimize.minimize(objetivo, a_th(p), method="Nelder-Mead",
-                                   options={"xatol": 1e-9, "fatol": 1e-12, "maxiter": 300 * max(dim, 1)})
-            if nm.fun < -_cal_ll(M, p):
-                p = a_nat(nm.x, base)
-            p, _ = _cal_bfgs(M, coords, fijadas, p)
-            p, definida = _cal_newton(M, p, interiores)
+        p = _cal_estimar(M, (c0, phi0, resid), fijos, libres)
+        # Anclaje de la media: si el nivel de largo plazo c/(1−φ) de la estimación conjunta
+        # queda lejos de la media de los datos, se reestima con el nivel anclado a esa media.
+        if anclar_media and reversion and spec["vol"] != "const" and "c" in libres:
+            media_u = float(np.cumsum(u)[-1]) / u.size            # suma en orden, como la aplicación
+            desv_u = float(np.std(u, ddof=1))
+            mu = p["c"] / (1.0 - p["phi"])
+            if abs(mu - media_u) > COTAS["umbral_anclaje_media"] * desv_u:
+                media_anclada, mu_conjunta = True, mu
+                M["mu_anclada"] = media_u
+                p = _cal_estimar(M, (c0, phi0, resid), fijos, [k for k in libres if k != "c"], extra=p)
+                p["c"] = (1.0 - p["phi"]) * media_u
+                M["mu_anclada"] = None
 
     p = {k: float(v) for k, v in p.items() if not k.startswith("_")}
     filtro = filtrar(u, spec, p, b)
@@ -883,8 +928,12 @@ def ajustar_dinamico(u, spec, fijos=None, sigma2_inicial=None, con_errores=True)
         raise ValueError("La verosimilitud no es finita con estos datos y parámetros.")
     activas = _cal_cotas_activas(coords, p)
     en_cota = {k for duenos, _ in activas for k in duenos}
-    con_se = [k for k in libres if k not in en_cota]
+    # Con la media anclada, c no lleva error estándar y se mueve con φ al derivar.
+    con_se = [k for k in libres if k not in en_cota and not (media_anclada and k == "c")]
+    if media_anclada:
+        M["mu_anclada"] = p["c"] / (1.0 - p["phi"])
     info = _cal_informacion(M, p, con_se) if con_errores else None
+    M["mu_anclada"] = None
     stderr = {k: None for k in _CAL_NOMBRES}
     mensajes = [aviso for _, aviso in activas]
     if con_errores:
@@ -898,6 +947,8 @@ def ajustar_dinamico(u, spec, fijos=None, sigma2_inicial=None, con_errores=True)
     params = _cal_anidado(spec, p)
     params["sigma2Init"] = b
     params["fixed"] = [k for k in nombres if k in fijos]
+    params["meanTargeted"] = media_anclada
+    params["muJoint"] = mu_conjunta
     muestra = None
     if spec["dist"] == "empirical":
         z = filtro["z"]
@@ -907,7 +958,7 @@ def ajustar_dinamico(u, spec, fijos=None, sigma2_inicial=None, con_errores=True)
         "nParams": len(libres), "sigma2Next": filtro["sigma2Next"], "sigma2Init": b,
         "converge": not mensajes, "mensaje": " ".join(mensajes) if mensajes else "Estimación correcta.",
         "eps": filtro["eps"], "sigma": filtro["sigma"], "z": filtro["z"], "probSalto": filtro["probSalto"],
-        "muestra": muestra, "plano": p,
+        "muestra": muestra, "plano": p, "mediaAnclada": media_anclada, "muConjunta": mu_conjunta,
     }
 
 
@@ -1066,12 +1117,15 @@ def evaluar_estacionalidad(sp, t_ms, con_nivel=True):
 # Una variable completa: transformación → estacionalidad → dinámica
 # ---------------------------------------------------------------------------------------
 
-def calibrar_variable(fechas, valores, spec, frecuencia=None, fijos=None):
+def calibrar_variable(fechas, valores, spec, frecuencia=None, fijos=None, anclar_media=True):
     """Calibra el modelo `spec` (el de la receta) sobre un histórico.
 
     fechas      instantes de los datos (milisegundos desde 1970, datetime64, datetime o texto)
     valores     la serie en unidades originales
     frecuencia  'QH', 'H', 'D', 'B', 'W', 'M'… (solo hace falta con estacionalidad horaria)
+
+    anclar_media  como la aplicación: si el nivel de largo plazo de la estimación conjunta
+                queda lejos de la media de los datos, se ancla a ella (ver `ajustar_dinamico`)
 
     Devuelve el resultado de `ajustar_dinamico` con dos cosas más: params["seasonal"]
     (o None) y "u", la serie transformada y sin estacionalidad sobre la que se estima.
@@ -1094,7 +1148,7 @@ def calibrar_variable(fechas, valores, spec, frecuencia=None, fijos=None):
             raise ValueError("La estacionalidad necesita reversión a la media (ar1).")
         sp = ajustar_estacionalidad(t_ms, x, estacionalidad, frecuencia)
         u = x - evaluar_estacionalidad(sp, t_ms)
-    res = ajustar_dinamico(u, spec, fijos=fijos)
+    res = ajustar_dinamico(u, spec, fijos=fijos, anclar_media=anclar_media)
     res["params"]["seasonal"] = sp
     res["u"] = u
     res["nParams"] += sp["nCoef"] if sp else 0
@@ -1193,8 +1247,8 @@ def recalibrar(receta, historicos, imprimir=True):
                 por la aplicación (primera columna `fecha`, después una columna por símbolo)
 
     Devuelve {símbolo: {"params", "logLik", "logLikApp", "logLikEnParamsApp", "filas",
-    "difMaxRelativa", "converge", "mensaje", "ajuste"}}. `filas` es la tabla de comparación:
-    (parámetro, aplicación, Python, diferencia relativa).
+    "difMaxRelativa", "converge", "mensaje", "mediaAnclada", "mediaAncladaApp", "ajuste"}}.
+    `filas` es la tabla de comparación: (parámetro, aplicación, Python, diferencia relativa).
     """
     if isinstance(historicos, str):
         historicos = leer_historicos(historicos)
@@ -1232,19 +1286,25 @@ def recalibrar(receta, historicos, imprimir=True):
             pass
         filas = []
         dif_max = 0.0
+        escala = math.sqrt(ajuste["sigma2Init"])       # tamaño típico de un residuo
         for nombre, a, p in _cal_filas_comparacion(spec, app, py):
             if a is None or p is None:
                 dif = None
+            elif "máx. diferencia" in nombre:
+                dif = abs(p)
             else:
-                dif = abs(p - a) / max(abs(a), 1e-12) if "máx. diferencia" not in nombre else abs(p)
-                if "máx. diferencia" not in nombre:
-                    dif_max = max(dif_max, dif)
+                # c y μ_J pueden valer prácticamente 0 (p. ej. c con estacionalidad, porque el
+                # nivel ya está en s): su diferencia se mide frente al tamaño de un residuo.
+                suelo = 1e-9 * escala if nombre in ("c", "jump.mu") else 1e-12
+                dif = abs(p - a) / max(abs(a), suelo)
+                dif_max = max(dif_max, dif)
             filas.append((nombre, a, p, dif))
         ll_app = (variable.get("fit") or {}).get("logLik")
         salida[simbolo] = {
             "params": py, "logLik": ajuste["logLik"], "logLikApp": ll_app, "logLikEnParamsApp": ll_en_app,
             "filas": filas, "difMaxRelativa": dif_max, "converge": ajuste["converge"],
-            "mensaje": ajuste["mensaje"], "ajuste": ajuste,
+            "mensaje": ajuste["mensaje"], "mediaAnclada": ajuste["mediaAnclada"],
+            "mediaAncladaApp": app.get("meanTargeted"), "ajuste": ajuste,
         }
         if imprimir:
             print(f"\n{simbolo} — {variable.get('name', '')}  ({ajuste['nObs']} residuos)")
@@ -1261,6 +1321,11 @@ def recalibrar(receta, historicos, imprimir=True):
                   + (f"{abs(ajuste['logLik'] - ll_app):>16.1e}" if ll_app is not None else ""))
             if ll_en_app is not None:
                 print(f"  {'  (Python, en los parámetros de la app)':<44}{'':>18}{ll_en_app:>18.6f}")
+            if ajuste["mediaAnclada"] or app.get("meanTargeted"):
+                si_no = lambda v: "sí" if v else "no"
+                print(f"  Nivel de largo plazo anclado a la media de los datos: aplicación {si_no(app.get('meanTargeted'))}, "
+                      f"Python {si_no(ajuste['mediaAnclada'])}"
+                      + (f" (la estimación conjunta daba c/(1−φ) = {ajuste['muConjunta']:.6g})" if ajuste["muConjunta"] is not None else ""))
             if not ajuste["converge"]:
                 print(f"  Aviso: {ajuste['mensaje']}")
     return salida
