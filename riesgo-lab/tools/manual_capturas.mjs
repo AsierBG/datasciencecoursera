@@ -1,4 +1,4 @@
-// Capturas del manual de uso: abre la aplicación en Chromium y guarda en manual/img/ una
+// Capturas del manual de uso: abre la aplicación en Chromium y guarda en app/manual/img/ una
 // imagen de cada pantalla o tarjeta que el manual enseña.
 //   node tools/manual_capturas.mjs        (después: python3 tools/build_manual.py)
 import { mkdir } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { startServer } from '../tests/e2e/helpers.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const out = resolve(fileURLToPath(new URL('../manual/img/', import.meta.url)));
+const out = resolve(fileURLToPath(new URL('../app/manual/img/', import.meta.url)));
 const data = (f) => resolve(fileURLToPath(new URL(`../app/data/${f}`, import.meta.url)));
 await mkdir(out, { recursive: true });
 

@@ -49,17 +49,22 @@ Usan el Chromium y el Playwright ya instalados; las capturas quedan en `tests/.t
 
 ## Manual de uso
 
-`manual/index.html` es el manual para quien usa la aplicación (qué hace cada paso, cómo
+`app/manual/index.html` es el manual para quien usa la aplicación (qué hace cada paso, cómo
 cargar datos, cómo leer los resultados, casos prácticos y resolución de problemas), con
-capturas reales en `manual/img/`. `manual/Manual_Laboratorio_de_trayectorias.html` es el
-mismo manual en un solo archivo, con las imágenes dentro, para abrirlo sin conexión o enviarlo.
+capturas reales en `app/manual/img/`. Vive dentro de `app/` porque se publica con la
+aplicación, que lo muestra en su pantalla **Manual** (`src/ui/screens/manual.js`): se abre
+desde el carril y, desde el cuaderno de cada paso, directamente por su apartado.
+`manual/Manual_Laboratorio_de_trayectorias.html` es el mismo manual en un solo archivo, con
+las imágenes dentro, para abrirlo sin conexión o enviarlo.
 
 ```
 node tools/manual_capturas.mjs     # rehace las capturas a partir de la aplicación
-python3 tools/build_manual.py      # anota sus medidas y monta el archivo único
+python3 tools/build_manual.py      # las pasa a WebP, anota sus medidas y monta el archivo único
+node tests/e2e/manual.e2e.mjs      # comprueba la pantalla Manual
 ```
 
-Se publica como artefacto aparte: `manual/index.html` y `manual/img/`.
+Además de ir dentro de la aplicación, el manual está publicado como artefacto aparte
+(`app/manual/index.html` como `index.html`, más `img/`).
 
 ## Publicación
 

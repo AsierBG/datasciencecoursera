@@ -8,7 +8,7 @@
 
 import { html, useState, useEffect, useRef, useMemo, useCallback } from '../../vendor/htm-preact.js';
 import { GLOSSARY, STEPS } from '../content/index.js';
-import { getState, setUi, subscribe, useStore } from './store.js';
+import { getState, navigate, setUi, subscribe, useStore } from './store.js';
 
 // ── Iconos (trazo fino, 16 px) ────────────────────────────────────────────────
 
@@ -25,6 +25,7 @@ const ICONS = {
   play: 'M5 3.5v9l7-4.5-7-4.5z',
   stop: 'M4.5 4.5h7v7h-7z',
   book: 'M3 3.2h4a1.6 1.6 0 011 .4 1.6 1.6 0 011-.4h4v9.2H9a1.4 1.4 0 00-1 .4 1.4 1.4 0 00-1-.4H3V3.2zM8 3.8v9',
+  manual: 'M4 2.2h5.6l2.4 2.4v9.2H4V2.2zM9.4 2.4v2.4h2.4M6 7.4h4M6 9.6h4M6 11.8h2.6',
   chevronRight: 'M6 3.5L10.5 8 6 12.5',
   chevronDown: 'M3.5 6L8 10.5 12.5 6',
   chevronLeft: 'M10 3.5L5.5 8 10 12.5',
@@ -487,6 +488,12 @@ export function AskClaude({ question, label = 'Preguntar a Claude', small = true
  * Cuaderno: el margen didáctico de una pantalla. Saca sus textos de STEPS[stepId].
  * `extra`: contenido adicional propio de la pantalla (nodos).
  */
+/** Apartado del manual de uso que corresponde a cada cuaderno. */
+const MANUAL_SECTION = {
+  datos: 'datos', modelos: 'modelos', diagnostico: 'modelos', modelo: 'modelos', validacion: 'modelos',
+  dependencia: 'dependencia', trayectorias: 'trayectorias', entregables: 'entregables',
+};
+
 export function Notebook({ stepId, extra }) {
   const s = STEPS[stepId];
   const [collapsed, setCollapsed] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 1180);
@@ -502,7 +509,9 @@ export function Notebook({ stepId, extra }) {
     ${sec('Cómo leer lo que sale', s.read, false)}
     ${s.pitfalls?.length ? html`<details><summary>Errores típicos</summary><${RichText} text=${s.pitfalls.map((p) => `- ${p}`).join('\n')} /></details>` : null}
     ${extra || null}
-    <div class="row tight"><${AskClaude} label="Preguntar a Claude sobre esto" focus=${stepId} /></div>
+    <div class="row tight"><${AskClaude} label="Preguntar a Claude sobre esto" focus=${stepId} />
+      ${MANUAL_SECTION[stepId] ? html`<${Button} id="cuaderno-manual" small variant="ghost" icon="manual"
+        onClick=${() => navigate('manual', { manualSection: MANUAL_SECTION[stepId] })}>Ver este paso en el manual<//>` : null}</div>
   </aside>`;
 }
 

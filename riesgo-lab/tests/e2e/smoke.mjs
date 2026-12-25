@@ -7,7 +7,7 @@ const has = (f) => args.includes(f);
 const val = (f, d) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : d; };
 const mobile = has('--mobile');
 const tag = val('--tag', mobile ? 'movil' : 'escritorio');
-const routes = val('--routes', 'inicio,datos,modelos,dependencia,trayectorias,entregables,aprender').split(',');
+const routes = val('--routes', 'inicio,datos,modelos,dependencia,trayectorias,entregables,aprender,manual').split(',');
 
 const app = await openApp({ example: has('--example'), theme: has('--dark') ? 'dark' : 'light', ...(mobile ? { width: 390, height: 844 } : {}) });
 let failed = false;

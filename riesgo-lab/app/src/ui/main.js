@@ -15,10 +15,11 @@ import Dependencia from './screens/dependencia.js';
 import Trayectorias from './screens/trayectorias.js';
 import Entregables from './screens/entregables.js';
 import Aprender from './screens/aprender.js';
+import Manual from './screens/manual.js';
 
 const SCREENS = {
   inicio: Inicio, datos: Datos, modelos: Modelos, dependencia: Dependencia,
-  trayectorias: Trayectorias, entregables: Entregables, aprender: Aprender,
+  trayectorias: Trayectorias, entregables: Entregables, aprender: Aprender, manual: Manual,
 };
 
 export const STEPS_NAV = [
@@ -93,8 +94,9 @@ function Rail() {
   const progress = useProgress();
   const go = (r) => (e) => {
     e.preventDefault();
-    if (!hasProject && r !== 'inicio' && r !== 'aprender') { toast('Abre o crea un proyecto para empezar.'); navigate('inicio'); return; }
-    navigate(r);
+    if (!hasProject && !['inicio', 'aprender', 'manual'].includes(r)) { toast('Abre o crea un proyecto para empezar.'); navigate('inicio'); return; }
+    // Desde el carril, el manual se abre por el principio (y no por el último apartado consultado).
+    navigate(r, r === 'manual' ? { manualSection: '' } : {});
   };
   const item = (r, label, step, icon, also = []) => html`<a class="rail-item" href=${`#${r}`}
     aria-current=${route === r || also.includes(route) ? 'page' : null} onClick=${go(r)}>
@@ -108,6 +110,7 @@ function Rail() {
     ${STEPS_NAV.map((s) => item(s.route, s.label, s.step, null))}
     <div class="rail-label">Apoyo</div>
     ${item('aprender', 'Aprender', null, 'book')}
+    ${item('manual', 'Manual', null, 'manual')}
     <div class="rail-foot">Cada paso explica qué decides, por qué y cómo leer el resultado.</div>
   </nav>`;
 }
@@ -124,7 +127,7 @@ function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  const needsProject = !['inicio', 'aprender'].includes(route);
+  const needsProject = !['inicio', 'aprender', 'manual'].includes(route);
   const Active = (!hasProject && needsProject) ? Inicio : (SCREENS[route] || Inicio);
   return html`<div class="shell">
     <${TopBar} />

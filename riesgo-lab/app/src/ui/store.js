@@ -24,7 +24,7 @@ import { useState, useEffect, useRef } from '../../vendor/htm-preact.js';
 
 const SCHEMA = 2;
 
-export const ROUTES = ['inicio', 'datos', 'modelos', 'dependencia', 'trayectorias', 'entregables', 'aprender'];
+export const ROUTES = ['inicio', 'datos', 'modelos', 'dependencia', 'trayectorias', 'entregables', 'aprender', 'manual'];
 
 function emptyRuntime() {
   return {
