@@ -47,6 +47,20 @@ node tests/e2e/datos.e2e.mjs            # y diagnostico, modelo, validacion, apr
 
 Usan el Chromium y el Playwright ya instalados; las capturas quedan en `tests/.tmp/`.
 
+## Manual de uso
+
+`manual/index.html` es el manual para quien usa la aplicación (qué hace cada paso, cómo
+cargar datos, cómo leer los resultados, casos prácticos y resolución de problemas), con
+capturas reales en `manual/img/`. `manual/Manual_Laboratorio_de_trayectorias.html` es el
+mismo manual en un solo archivo, con las imágenes dentro, para abrirlo sin conexión o enviarlo.
+
+```
+node tools/manual_capturas.mjs     # rehace las capturas a partir de la aplicación
+python3 tools/build_manual.py      # anota sus medidas y monta el archivo único
+```
+
+Se publica como artefacto aparte: `manual/index.html` y `manual/img/`.
+
 ## Publicación
 
 Se publica como artefacto todo lo que hay bajo `app/` salvo `app/dev/`. Capacidades

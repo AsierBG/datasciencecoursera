@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manual del Laboratorio de trayectorias</title>
+<meta name="claude:search" content="Manual de uso del Laboratorio de trayectorias, una aplicación que genera trayectorias simuladas de precios y otras variables a partir de sus históricos. Explica paso a paso cómo cargar los datos, elegir el modelo de cada variable, fijar la dependencia, generar las trayectorias y descargar los datos, el código Python y el informe metodológico. Es un documento largo con índice lateral, tablas y capturas de pantalla. También se le puede llamar guía de usuario o instrucciones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Serif:ital,wght@0,400;0,600;1,400&amp;display=swap">
+<style>
+:root {
+  /* Manual del Laboratorio de trayectorias. Mismo sistema que la aplicación.
+     Composición: índice fijo a la izquierda y una columna de lectura; las capturas ocupan
+     todo el ancho de la columna y el texto se queda en una medida cómoda.
+     Tres voces: Sans = lo que se pulsa, Serif = lo que se explica, Mono = lo que se mide. */
+  color-scheme: light;
+  --page: #f2f5f4;
+  --surface: #ffffff;
+  --sunken: #e9eeec;
+  --ink: #141c1b;
+  --ink-2: #55615f;
+  --line: #dde4e2;
+  --line-strong: #bfc9c6;
+  --accent: #0d4f4d;
+  --accent-ink: #ffffff;
+  --accent-soft: #dcebe8;
+  --mark: #ffe58a;
+  --mark-ink: #2b2300;
+  --warn-soft: #fff3d6;
+  --warn-ink: #7a5200;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-read: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0c1110; --surface: #161b1a; --sunken: #1c2322;
+    --ink: #e8eeec; --ink-2: #a3aeac; --line: #283130; --line-strong: #3c4745;
+    --accent: #9fd6cf; --accent-ink: #0a1f1e; --accent-soft: #1b312f;
+    --mark: #5b4a0c; --mark-ink: #fff3c4; --warn-soft: #33290c; --warn-ink: #fbc34a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0c1110; --surface: #161b1a; --sunken: #1c2322;
+  --ink: #e8eeec; --ink-2: #a3aeac; --line: #283130; --line-strong: #3c4745;
+  --accent: #9fd6cf; --accent-ink: #0a1f1e; --accent-soft: #1b312f;
+  --mark: #5b4a0c; --mark-ink: #fff3c4; --warn-soft: #33290c; --warn-ink: #fbc34a;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 20px; }
+body { margin: 0; background: var(--page); color: var(--ink); font-family: var(--font-read); font-size: 17px; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+img { max-width: 100%; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+h1, h2, h3, h4 { font-family: var(--font-ui); font-weight: 600; line-height: 1.2; margin: 0; text-wrap: balance; }
+p { margin: 0; }
+mark { background: var(--mark); color: var(--mark-ink); padding: 0 0.18em; }
+code, pre, .mono { font-family: var(--font-num); }
+code { font-size: 0.88em; background: var(--sunken); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+
+/* Portada */
+.cover { max-width: 1180px; margin: 0 auto; padding: 56px 24px 8px; display: grid; gap: 20px; }
+.cover figure { max-width: 860px; }
+.eyebrow { font-family: var(--font-num); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+.cover h1 { font-size: clamp(2.1rem, 5.4vw, 3.4rem); letter-spacing: -0.015em; }
+.lede { font-size: clamp(1.1rem, 2.2vw, 1.35rem); line-height: 1.45; max-width: 34em; color: var(--ink); }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 22px; font-family: var(--font-num); font-size: 13px; color: var(--ink-2); }
+
+/* Cuerpo: índice + lectura */
+.wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 96px; display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 56px; align-items: start; }
+.toc { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; font-family: var(--font-ui); font-size: 14px; display: grid; gap: 10px; padding-right: 4px; }
+.toc h2 { font-family: var(--font-num); font-size: 12px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); }
+.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.toc a { display: flex; gap: 8px; align-items: baseline; padding: 5px 8px; border-radius: 3px; color: var(--ink-2); text-decoration: none; border-left: 2px solid transparent; }
+.toc a:hover { color: var(--ink); background: var(--sunken); }
+.toc a[aria-current="true"] { color: var(--accent); border-left-color: var(--accent); background: var(--accent-soft); font-weight: 500; }
+.toc .n { font-family: var(--font-num); font-size: 12px; min-width: 1.1em; color: var(--accent); }
+.toc .group { margin-top: 8px; padding: 0 8px; font-family: var(--font-num); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+
+main { min-width: 0; display: grid; gap: 64px; }
+section { display: grid; gap: 18px; max-width: 780px; min-width: 0; }
+section > *, main > *, .cover > * { min-width: 0; }
+section > p, section > ul, section > ol, section > .note { max-width: 66ch; }
+section > h2 { font-size: 1.75rem; display: flex; gap: 14px; align-items: center; padding-top: 14px; border-top: 1px solid var(--line-strong); }
+section > h2 .num { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-family: var(--font-num); font-size: 15px; font-weight: 500; display: grid; place-items: center; }
+section > .step { font-family: var(--font-num); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); margin-bottom: -12px; }
+section > h3 { font-size: 1.18rem; margin-top: 14px; }
+section > h4 { font-size: 1rem; margin-top: 6px; }
+ul, ol { margin: 0; padding-left: 1.25em; display: grid; gap: 7px; }
+li::marker { color: var(--accent); }
+
+/* Lo que se pulsa en la aplicación */
+.ui { font-family: var(--font-ui); font-size: 0.86em; font-weight: 500; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+/* Pasos numerados */
+ol.steps { list-style: none; padding: 0; counter-reset: s; gap: 14px; }
+ol.steps > li { counter-increment: s; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; align-items: start; }
+ol.steps > li::before { content: counter(s); width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--accent); color: var(--accent); font-family: var(--font-num); font-size: 14px; display: grid; place-items: center; background: var(--surface); }
+ol.steps > li > div { display: grid; gap: 4px; padding-top: 2px; }
+
+/* Avisos */
+.note { border-left: 3px solid var(--accent); background: var(--surface); padding: 12px 16px; display: grid; gap: 6px; font-size: 0.96em; }
+.note > strong:first-child { font-family: var(--font-num); font-size: 12px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; justify-self: start; background: var(--mark); color: var(--mark-ink); padding: 1px 7px; border-radius: 2px; }
+.note.warn { border-left-color: var(--warn-ink); background: var(--warn-soft); }
+.note.warn > strong:first-child { background: none; color: var(--warn-ink); padding: 0; }
+
+/* Capturas */
+figure { margin: 6px 0; display: grid; max-width: 680px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface); overflow: hidden; }
+figure > button { all: unset; display: block; cursor: zoom-in; background: #f2f5f4; }
+figure.cut > button { position: relative; }
+figure.cut > button::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #ffffff); }
+figure img { display: block; width: 100%; height: auto; }
+figcaption { font-family: var(--font-ui); font-size: 13.5px; line-height: 1.45; color: var(--ink-2); padding: 10px 14px; border-top: 1px solid var(--line); }
+figcaption b { color: var(--ink); font-weight: 600; }
+figure.phone { max-width: 320px; }
+dialog#zoom { border: 0; padding: 0; background: transparent; max-width: 100vw; max-height: 100vh; width: 100vw; height: 100vh; overflow: auto; cursor: zoom-out; }
+dialog#zoom::backdrop { background: rgba(8, 14, 13, 0.86); }
+dialog#zoom img { display: block; margin: 24px auto; max-width: none; width: min(1328px, 220vw); height: auto; background: #f2f5f4; }
+
+/* Tablas y código */
+.scroll { overflow-x: auto; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-family: var(--font-ui); font-size: 14.5px; line-height: 1.45; }
+th, td { text-align: left; vertical-align: top; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+tr:last-child > td { border-bottom: 0; }
+th { font-family: var(--font-num); font-size: 12px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); background: var(--sunken); white-space: nowrap; }
+td:first-child { font-weight: 500; }
+td.mono, td .mono { font-family: var(--font-num); font-size: 13px; font-weight: 400; }
+td.n { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.code { position: relative; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface); }
+.code pre { margin: 0; padding: 14px 16px; overflow-x: auto; font-size: 13.5px; line-height: 1.55; }
+.code button { position: absolute; top: 8px; right: 8px; font-family: var(--font-ui); font-size: 12.5px; padding: 3px 9px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--page); color: var(--ink); cursor: pointer; }
+.code .c { color: var(--ink-2); }
+
+/* El recorrido de un vistazo */
+.flow { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface); font-family: var(--font-ui); max-width: none; }
+.flow li { padding: 14px; display: grid; gap: 6px; align-content: start; border-right: 1px solid var(--line); font-size: 13.5px; line-height: 1.4; color: var(--ink-2); }
+.flow li:last-child { border-right: 0; }
+.flow b { color: var(--ink); font-size: 15px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.flow b span { font-family: var(--font-num); font-size: 12px; font-weight: 500; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; flex: none; }
+.flow em { font-style: normal; color: var(--accent); font-family: var(--font-num); font-size: 12px; }
+
+footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 56px; font-family: var(--font-ui); font-size: 13px; color: var(--ink-2); }
+
+@media (max-width: 980px) {
+  .wrap { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-top: 16px; }
+  .toc { position: static; max-height: none; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface); padding: 14px; }
+  .toc ol { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+  .toc .group { grid-column: 1 / -1; }
+  .flow { grid-template-columns: minmax(0, 1fr); }
+  .flow li { border-right: 0; border-bottom: 1px solid var(--line); }
+  .flow li:last-child { border-bottom: 0; }
+}
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .cover { padding: 32px 16px 0; }
+  .wrap { padding-left: 16px; padding-right: 16px; }
+  footer { padding-left: 16px; padding-right: 16px; }
+  section > h2 { font-size: 1.45rem; }
+  th, td { padding: 8px 10px; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+
+<header class="cover">
+  <div class="eyebrow">Manual de uso</div>
+  <h1>Laboratorio de trayectorias</h1>
+  <p class="lede">Cómo pasar de tus históricos a <mark>miles de trayectorias simuladas</mark>, con el código que las reproduce y el informe que explica cada decisión.</p>
+  <div class="facts"><span>Edición de diciembre de 2026</span><span>Lectura completa: unos 25 minutos</span><span>Para empezar ya: «En cinco minutos»</span></div>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/01-portada.webp" width="1600" height="950" alt="Pantalla de inicio del laboratorio, con los botones «Abrir el ejemplo guiado» y «Crear un proyecto vacío» y un abanico de trayectorias de ejemplo."></button>
+    <figcaption><b>La pantalla de inicio.</b> Desde aquí se abre el ejemplo guiado o se crea un proyecto con tus datos.</figcaption>
+  </figure>
+</header>
+
+<div class="wrap">
+<nav class="toc" aria-label="Índice del manual">
+  <h2>Índice</h2>
+  <ol>
+    <li><a href="#en-cinco-minutos">En cinco minutos</a></li>
+    <li><a href="#que-hace">Qué hace y qué entrega</a></li>
+    <li><a href="#la-pantalla">La pantalla</a></li>
+    <li class="group">El recorrido</li>
+    <li><a href="#datos"><span class="n">1</span>Datos</a></li>
+    <li><a href="#modelos"><span class="n">2</span>Modelos</a></li>
+    <li><a href="#dependencia"><span class="n">3</span>Dependencia</a></li>
+    <li><a href="#trayectorias"><span class="n">4</span>Trayectorias</a></li>
+    <li><a href="#entregables"><span class="n">5</span>Entregables</a></li>
+    <li class="group">Además</li>
+    <li><a href="#claude">Claude dentro de la app</a></li>
+    <li><a href="#proyectos">Proyectos e instalación</a></li>
+    <li><a href="#casos">Casos prácticos</a></li>
+    <li><a href="#limites">Límites y buenas prácticas</a></li>
+    <li><a href="#problemas">Si algo no sale</a></li>
+    <li><a href="#referencia">Referencia rápida</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<section id="en-cinco-minutos">
+  <h2>En cinco minutos</h2>
+  <p>La forma más rápida de entender el laboratorio es verlo ya hecho. El ejemplo guiado recorre todo el proceso con tres futuros simulados.</p>
+  <ol class="steps">
+    <li><div><p>Abre el laboratorio y pulsa <span class="ui">Abrir el ejemplo guiado</span>.</p><p>En unos segundos carga tres futuros (electricidad, gas y CO2), elige el modelo de cada uno, mide cómo se mueven juntos y genera 1.000 trayectorias de 90 sesiones.</p></div></li>
+    <li><div><p>Recorre el carril de la izquierda del 1 al 5.</p><p>Cada paso está resuelto. Mira qué se decidió y lee el porqué en el cuaderno de la derecha.</p></div></li>
+    <li><div><p>En <span class="ui">Trayectorias</span>, cambia el número de trayectorias o de puntos y pulsa <span class="ui">Volver a generar</span>.</p></div></li>
+    <li><div><p>En <span class="ui">Entregables</span>, descarga el CSV, el código Python y el informe.</p></div></li>
+    <li><div><p>Cuando lo tengas claro, vuelve a <span class="ui">Inicio</span>, pulsa <span class="ui">Crear un proyecto vacío</span> y carga tus archivos en <span class="ui">Datos</span>.</p></div></li>
+  </ol>
+  <div class="note"><strong>Ojo</strong><p>Los tres futuros del ejemplo son datos sintéticos, generados con una volatilidad y una correlación conocidas. No son precios reales. Entre los datos de ejemplo sí hay precios reales del mercado diario español (diarios, horarios y cuartohorarios).</p></div>
+</section>
+
+<section id="que-hace">
+  <h2>Qué hace y qué entrega</h2>
+  <p>Cargas el histórico de una o varias variables: precios spot, futuros, materias primas, volúmenes. El laboratorio te guía para decidir cómo se mueve cada una y cómo se mueven juntas, y con eso genera las trayectorias que pidas: <strong>N trayectorias de H puntos</strong>, a la granularidad de tus datos. Por ejemplo, 5.000 trayectorias de 90 días de 7 variables.</p>
+  <ol class="flow">
+    <li><b><span>1</span>Datos</b>Qué series entran, con qué frecuencia y qué periodo.<em>→ variables limpias</em></li>
+    <li><b><span>2</span>Modelos</b>Cómo se mueve cada variable, en siete decisiones.<em>→ un modelo calibrado por variable</em></li>
+    <li><b><span>3</span>Dependencia</b>Cuánto y de qué manera se mueven juntas.<em>→ correlaciones y mecanismo</em></li>
+    <li><b><span>4</span>Trayectorias</b>Cuántas, de cuántos puntos, desde cuándo y con qué semilla.<em>→ N × H × variables</em></li>
+    <li><b><span>5</span>Entregables</b>En qué formato te lo llevas.<em>→ datos, código e informe</em></li>
+  </ol>
+  <p>Al final te llevas tres cosas:</p>
+  <ul>
+    <li><strong>Los datos.</strong> Todas las trayectorias, en CSV, Excel o JSON.</li>
+    <li><strong>El código Python.</strong> Un script que genera las mismas cifras fuera de la aplicación.</li>
+    <li><strong>El informe metodológico.</strong> Qué se decidió en cada paso, con qué evidencia y con qué límites.</li>
+  </ul>
+  <p>El laboratorio no calcula funciones objetivo ni medidas de riesgo de una cartera. Entrega las trayectorias para que las uses en tus propios cálculos.</p>
+</section>
+
+<section id="la-pantalla">
+  <h2>La pantalla</h2>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/02-proyecto.webp" width="1600" height="1000" alt="Pantalla de inicio de un proyecto abierto: carril de pasos a la izquierda con marcas de verificación, y en el centro el estado de cada paso."></button>
+    <figcaption><b>Un proyecto abierto.</b> El carril de la izquierda marca con un check los pasos ya resueltos; el centro resume en qué punto está cada uno.</figcaption>
+  </figure>
+  <ul>
+    <li><strong>Carril de pasos.</strong> A la izquierda, o arriba en el móvil. Puedes saltar de un paso a otro cuando quieras; si cambias algo que deja desactualizado un paso posterior, la aplicación te avisa.</li>
+    <li><strong>Cuaderno.</strong> El margen derecho de cada paso, con cinco apartados: qué vas a hacer aquí, por qué hace falta, cómo se usa, cómo leer lo que sale y errores típicos. Se puede ocultar.</li>
+    <li><strong>Palabras con subrayado de puntos.</strong> Son términos del glosario: al pulsarlos aparece su definición.</li>
+    <li><strong>Bloques con un «+».</strong> Explicaciones plegadas, como «Cómo leerlo». Ábrelas cuando las necesites.</li>
+    <li><strong>Etiqueta amarilla.</strong> Señala lo que propone el consejero de la aplicación.</li>
+    <li><strong>«Ver datos»</strong> en cada gráfico muestra la tabla de valores que hay detrás.</li>
+    <li><strong>Arriba a la derecha</strong> están el estado de guardado, el cambio de tema claro u oscuro y el botón de Claude.</li>
+  </ul>
+</section>
+
+<section id="datos">
+  <div class="step">Paso 1</div>
+  <h2><span class="num">1</span>Datos</h2>
+  <p>Aquí conviertes archivos en variables listas para modelizar: fechas ordenadas, sin duplicados, con los huecos a la vista y todas en la misma frecuencia.</p>
+
+  <h3>Prepara los archivos</h3>
+  <p>Sirven archivos CSV, de texto (<code>.txt</code>, <code>.tsv</code>), Excel (<code>.xlsx</code>) y un <code>.zip</code> con varios dentro. Puedes cargar varios archivos a la vez, uno por variable, o un solo archivo con muchas columnas. No hace falta que los unifiques antes: carga cada fuente tal como te llega.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Disposición</th><th>Ejemplo de cabecera</th><th>Qué hace la app</th></tr></thead>
+    <tbody>
+      <tr><td>Ancha</td><td class="mono">Fecha; Electricidad; Gas; CO2</td><td>Una variable por columna de valores.</td></tr>
+      <tr><td>Larga</td><td class="mono">Fecha; Serie; Valor</td><td>Una variable por cada nombre distinto de la columna de series.</td></tr>
+      <tr><td>Fecha y hora separadas</td><td class="mono">Fecha; Hora; Precio</td><td>Une fecha y hora (1 a 24) o cuarto de hora, y entiende los días de 23 y 25 horas del cambio de hora.</td></tr>
+      <tr><td>Sin fechas</td><td class="mono">Precio</td><td>Te pide la fecha del primer dato y la frecuencia.</td></tr>
+    </tbody>
+  </table></div>
+  <p>El separador de columnas, el formato de las fechas y el separador decimal (coma o punto) se detectan solos. Un Excel antiguo <code>.xls</code> no se puede leer: guárdalo como <code>.xlsx</code> o CSV. De un libro de Excel se analizan las doce primeras hojas con datos.</p>
+
+  <h3>Carga</h3>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/03-datos-cargar.webp" width="1328" height="742" alt="Tarjeta «Cargar históricos» con la zona para arrastrar archivos y los botones «Elegir archivos», «Pegar desde Excel» y «Usar datos de ejemplo»."></button>
+    <figcaption><b>Tres formas de cargar.</b> Arrastrar o elegir archivos, pegar una tabla copiada de Excel, o usar los datos de ejemplo.</figcaption>
+  </figure>
+  <p>También puedes soltar los archivos en cualquier punto de la pantalla, o pegar con Ctrl+V una tabla que hayas copiado en Excel con su fila de cabecera.</p>
+
+  <h3>Revisa lo que la app ha entendido</h3>
+  <p>Nada entra en el proyecto hasta que lo confirmas. Para cada archivo, la revisión dice en palabras qué ha detectado y enseña las primeras filas con el papel de cada columna.</p>
+  <figure class="cut">
+    <button type="button" aria-label="Ampliar la captura"><img src="img/04-datos-revision.webp" width="1328" height="1664" alt="Panel de revisión de un archivo: resumen de lo detectado, vista previa de cinco filas, y una ficha por serie con nombre, símbolo, unidad y naturaleza."></button>
+    <figcaption><b>La revisión.</b> Arriba, lo detectado y la vista previa. Debajo, una ficha por serie para ponerle nombre, símbolo, unidad y naturaleza antes de añadirla.</figcaption>
+  </figure>
+  <ul>
+    <li>Si algo se ha leído mal, abre <span class="ui">¿No es así? Corrige cómo se lee esta tabla</span> y cambia la columna de fechas, el orden día/mes, el separador decimal, la fila de cabecera o las columnas de valores.</li>
+    <li><strong>Símbolo.</strong> Es el nombre corto de la variable: será el nombre de su columna en los archivos de salida y en el script de Python.</li>
+    <li><strong>Naturaleza</strong> (spot, futuro, diferencial, tipo, volumen) y <strong>«Puede ser negativa»</strong>. El consejero las usa para proponer el modelo; por ejemplo, una variable que puede ser negativa no se modeliza en logaritmos.</li>
+    <li>Desmarca las series que no quieras y pulsa <span class="ui">Añadir N variables al proyecto</span>.</li>
+  </ul>
+
+  <h3>Una sola frecuencia</h3>
+  <p>El proyecto trabaja con una única frecuencia, y esa frecuencia es la granularidad de las trayectorias: con datos diarios, cada punto es un día; con cuartohorarios, un cuarto de hora. Si mezclas frecuencias, la aplicación te propone llevar las series más finas a la más gruesa, y para cada una eliges cómo agregarla: media, último valor o suma.</p>
+  <figure class="cut">
+    <button type="button" aria-label="Ampliar la captura"><img src="img/06-datos-frecuencia.webp" width="1328" height="1304" alt="Tarjetas «Una sola frecuencia» y «Cómo encajan en el tiempo», con las barras de cobertura de cada serie y el periodo común resaltado."></button>
+    <figcaption><b>Frecuencia y alineación.</b> La franja amarilla es el periodo en el que todas las series tienen dato. La correlación se estima solo con esas fechas; cada variable se calibra con todo su histórico.</figcaption>
+  </figure>
+
+  <h3>La ficha de cada variable</h3>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/05-datos-variables.webp" width="1328" height="838" alt="Lista «Las variables del proyecto» con tres variables: nombre, símbolo, gráfico pequeño, último valor, estado «calibrado», frecuencia, número de datos y periodo."></button>
+    <figcaption><b>Las variables del proyecto.</b> Pulsa una fila para abrir su ficha.</figcaption>
+  </figure>
+  <p>La ficha muestra el histórico con zoom y los datos de calidad (huecos, duplicados, valores atípicos), y ofrece cuatro herramientas:</p>
+  <ul>
+    <li><strong>Recortar el periodo</strong>, para calibrar solo con un tramo del histórico.</li>
+    <li><strong>Rellenar huecos</strong>, interpolando entre los datos vecinos o repitiendo el último valor.</li>
+    <li><strong>Cambiar de frecuencia</strong>, para pasar por ejemplo de horaria a diaria.</li>
+    <li><strong>Sustituir los datos</strong> por los de otro archivo, conservando el nombre y el símbolo.</li>
+  </ul>
+  <p>Estos cambios no se deshacen en el sitio (la pantalla lo avisa) y quedan anotados para el informe.</p>
+
+  <h3>Variables sin histórico</h3>
+  <p>No todo tiene una serie detrás. Puedes añadir dos tipos más de variable:</p>
+  <ul>
+    <li><strong>Por parámetros.</strong> Tú das su distribución (normal, lognormal, t de Student, uniforme, triangular, PERT, gamma, beta, Weibull, exponencial, Bernoulli o Poisson) o un proceso con volatilidad, deriva o reversión escritas a mano. Se termina de definir en Modelos.</li>
+    <li><strong>Determinista.</strong> Un valor conocido de antemano, constante o como curva de puntos. Es igual en todas las trayectorias.</li>
+  </ul>
+</section>
+
+<section id="modelos">
+  <div class="step">Paso 2</div>
+  <h2><span class="num">2</span>Modelos</h2>
+  <p>Cada variable necesita un modelo de cómo se mueve. Eliges la variable en las tarjetas de arriba y sigues tres pestañas en orden: <span class="ui">Diagnóstico</span>, <span class="ui">Modelo</span> y <span class="ui">Validación</span>.</p>
+  <div class="note"><strong>Atajo</strong><p>Si tienes muchas variables, <span class="ui">Modelizar las N pendientes con la propuesta</span> aplica a cada una la propuesta del consejero y la calibra. Después puedes revisar una a una.</p></div>
+
+  <h3>A. Diagnóstico: qué dice el histórico</h3>
+  <p>El diagnóstico no ajusta ningún modelo: mide. Resume la serie en unas cifras y contesta siete preguntas; cada respuesta alimenta una decisión del modelo.</p>
+  <figure class="cut">
+    <button type="button" aria-label="Ampliar la captura"><img src="img/07-modelos-diagnostico.webp" width="1328" height="1664" alt="Pantalla Modelos, pestaña Diagnóstico: selector de variables, pestañas y el resumen «Lo que dice el histórico» con una píldora y una cifra por hallazgo."></button>
+    <figcaption><b>El resumen del diagnóstico.</b> Cada línea es un hallazgo con su evidencia. Al pulsarla se abre la sección que lo explica.</figcaption>
+  </figure>
+  <div class="scroll"><table>
+    <thead><tr><th>Pregunta</th><th>Qué mira</th><th>Decide</th></tr></thead>
+    <tbody>
+      <tr><td>¿Cómo es la serie?</td><td>Si admite logaritmos: ceros, negativos, valores cerca de cero.</td><td>Transformación</td></tr>
+      <tr><td>¿Vuelve a un nivel o vaga sin ancla?</td><td>Contrastes ADF y KPSS, semivida.</td><td>Media</td></tr>
+      <tr><td>¿Cómo son sus variaciones?</td><td>Colas gruesas, asimetría.</td><td>Innovaciones</td></tr>
+      <tr><td>¿La volatilidad viene en rachas?</td><td>ARCH-LM, volatilidad móvil.</td><td>Volatilidad</td></tr>
+      <tr><td>¿Hay saltos?</td><td>Movimientos extremos frente a los esperables.</td><td>Saltos</td></tr>
+      <tr><td>¿Hay un patrón de calendario?</td><td>Perfil por hora, día de la semana y mes.</td><td>Estacionalidad</td></tr>
+      <tr><td>¿Queda memoria en las variaciones?</td><td>Autocorrelación.</td><td>Media</td></tr>
+    </tbody>
+  </table></div>
+  <p>Al pie está la propuesta del consejero: un modelo completo con el motivo de cada decisión. Sale de reglas fijas, así que con los mismos datos propone siempre lo mismo.</p>
+
+  <h3>B. Modelo: siete decisiones</h3>
+  <p>Con <span class="ui">Adoptar la propuesta y calibrar</span> aceptas lo que propone el consejero. Con <span class="ui">Revisarla antes, decisión a decisión</span> recorres los bloques y cambias lo que quieras.</p>
+  <figure class="cut">
+    <button type="button" aria-label="Ampliar la captura"><img src="img/08-modelo-decisiones.webp" width="1328" height="2024" alt="Pestaña Modelo: lista de las siete decisiones, con la de volatilidad abierta mostrando la propuesta del consejero, su evidencia y las opciones Constante, EWMA, GARCH, GJR-GARCH y EGARCH."></button>
+    <figcaption><b>Una decisión abierta.</b> Arriba, lo que propone el consejero y la evidencia en tu serie. Debajo, las opciones, cada una con su explicación.</figcaption>
+  </figure>
+  <div class="scroll"><table>
+    <thead><tr><th>Bloque</th><th>La pregunta</th><th>Opciones</th></tr></thead>
+    <tbody>
+      <tr><td>Transformación</td><td>¿Modelizas el precio tal cual o su logaritmo?</td><td>Logaritmo · sin transformar</td></tr>
+      <tr><td>Media</td><td>¿Vaga libremente o tiende a volver a un nivel?</td><td>Paseo aleatorio · reversión a la media</td></tr>
+      <tr><td>Estacionalidad</td><td>¿Hay un patrón de calendario que conviene separar del azar?</td><td>Hora del día · día de la semana · mes del año · tendencia</td></tr>
+      <tr><td>Volatilidad</td><td>¿El tamaño de los shocks es estable o viene en rachas?</td><td>Constante · EWMA · GARCH(1,1) · GJR-GARCH · EGARCH</td></tr>
+      <tr><td>Innovaciones</td><td>¿Qué forma tienen los shocks?</td><td>Normal · t de Student · empíricas</td></tr>
+      <tr><td>Saltos</td><td>¿Hay movimientos de otra escala?</td><td>Sin saltos · con saltos</td></tr>
+      <tr><td>Senda central</td><td>¿Hacia dónde apunta el centro de las trayectorias?</td><td>Histórica · sin tendencia · fijada a mano · anclada a una curva</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li>Algunas combinaciones no existen y la aplicación las ajusta sola, avisándote: la estacionalidad exige reversión a la media, y los saltos exigen volatilidad constante e innovaciones normales.</li>
+    <li>Si te apartas de la propuesta, escribe el motivo en <span class="ui">Tu justificación</span>. Irá al informe junto a lo que proponía el consejero.</li>
+  </ul>
+
+  <h4>La senda central</h4>
+  <p>Es la línea alrededor de la que se abren las trayectorias, y la decisión que más cambia el resultado a horizontes largos. La tendencia es lo que peor se estima con un histórico, así que si tienes una referencia externa (una curva forward, un presupuesto), úsala: elige <span class="ui">Anclada a una curva</span>, pega dos columnas con fecha y valor, y decide si la curva debe ser la mediana o la media de las trayectorias. El modelo aporta entonces solo la dispersión.</p>
+
+  <h4>El modelo calibrado</h4>
+  <figure class="cut">
+    <button type="button" aria-label="Ampliar la captura"><img src="img/09-modelo-calibrado.webp" width="1328" height="1584" alt="Tarjeta «El modelo calibrado»: ecuaciones del modelo, cifras como la volatilidad anualizada y la persistencia, y tabla de parámetros con su error estándar."></button>
+    <figcaption><b>El modelo calibrado.</b> Las ecuaciones que se han elegido, las cifras que se reconocen (volatilidad anualizada, semivida, nivel de largo plazo) y la tabla de parámetros con una lectura en llano.</figcaption>
+  </figure>
+  <p>Fíjate en los avisos. «El ajuste no ha convergido» o un parámetro pegado a su límite indican que ese modelo no encaja bien con esa serie; prueba otro en la comparación. Si la propuesta inicial no se puede calibrar con garantías, la aplicación adopta sola la mejor alternativa y lo deja anotado.</p>
+
+  <h4>Comparar con otros modelos</h4>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/10-modelo-comparar.webp" width="1328" height="1584" alt="Lista de modelos candidatos ordenados por BIC, con sus píldoras de residuos, el número de parámetros, AIC, BIC y la distancia al mejor, y un botón «Elegir» en cada uno."></button>
+    <figcaption><b>Segunda opinión.</b> La propuesta, sus alternativas y otras combinaciones, calibradas sobre el mismo histórico y ordenadas por BIC (menor es mejor).</figcaption>
+  </figure>
+  <p>EWMA aparece al final y sin puesto: puede ajustar muy bien el pasado, pero su volatilidad no tiene nivel de largo plazo y solo conviene para horizontes cortos. Si prefieres partir de un modelo con nombre propio, la galería <span class="ui">Modelos clásicos</span> fija las decisiones por ti: browniano geométrico, Ornstein-Uhlenbeck, Schwartz, GARCH, Merton, simulación histórica filtrada y otros.</p>
+
+  <h3>C. Validación: comprobar que funciona</h3>
+  <p>Dos pruebas distintas, con un veredicto en lenguaje llano cada una.</p>
+  <figure class="cut">
+    <button type="button" aria-label="Ampliar la captura"><img src="img/11-validacion-residuos.webp" width="1328" height="1544" alt="Prueba 1 de la validación: tres preguntas sobre los residuos (memoria, rachas de volatilidad y forma), cada una con su veredicto y las cifras que lo sostienen."></button>
+    <figcaption><b>Prueba 1: qué deja el modelo sin explicar.</b> Si el modelo es bueno, lo que sobra debe parecer ruido: sin memoria, sin rachas y con la forma supuesta.</figcaption>
+  </figure>
+  <figure class="cut">
+    <button type="button" aria-label="Ampliar la captura"><img src="img/12-validacion-backtest.webp" width="1328" height="1744" alt="Prueba 2 de la validación: controles de horizonte, orígenes y trayectorias, el veredicto y la tabla de cobertura de los intervalos del 50, 90 y 95 por ciento."></button>
+    <figcaption><b>Prueba 2: ¿habría funcionado en el pasado?</b> El modelo se calibra con los datos anteriores a varias fechas, simula desde cada una y se mira dónde cayó el dato real.</figcaption>
+  </figure>
+  <p>La segunda prueba no se lanza sola: eliges el horizonte, cuántas fechas de origen, cuántas trayectorias por origen y cada cuánto se recalibra, y pulsas el botón. La tabla de cobertura se lee así: el intervalo del 90 % debería contener el dato real unas 9 de cada 10 veces. Si lo contiene muchas menos, los abanicos son demasiado estrechos; si lo contiene siempre, demasiado anchos.</p>
+</section>
+
+<section id="dependencia">
+  <div class="step">Paso 3</div>
+  <h2><span class="num">3</span>Dependencia</h2>
+  <p>Con varias variables hay que decidir cómo se mueven juntas, para que cada trayectoria sea un escenario coherente de todo el mercado. Con una sola variable este paso no aplica.</p>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/13-dependencia-matriz.webp" width="1328" height="1372" alt="Decisión 1 de Dependencia: selector de la medida de correlación y matriz de correlación de los shocks de tres variables, en mapa de calor."></button>
+    <figcaption><b>Decisión 1: cuánto se mueven juntas.</b> Pulsa una casilla para ver ese par de cerca, con su nube de puntos y la evolución de la correlación en el tiempo.</figcaption>
+  </figure>
+  <p>La correlación se mide entre los <em>shocks</em> de cada modelo, no entre los precios: dos precios pueden parecer muy correlacionados solo porque comparten tendencia. De las tres medidas (Kendall, Spearman y Pearson), Kendall es la recomendada: aguanta bien los valores extremos y es la que mejor casa con las cópulas que se usan después.</p>
+  <figure class="cut">
+    <button type="button" aria-label="Ampliar la captura"><img src="img/14-dependencia-modo.webp" width="1328" height="1304" alt="Decisión 2 de Dependencia: recomendación con su evidencia y las cuatro opciones: independientes, cópula gaussiana, cópula t y remuestreo histórico conjunto."></button>
+    <figcaption><b>Decisión 2: cómo se simula esa dependencia.</b> La recomendación se apoya en lo que se observa en las colas de tus datos.</figcaption>
+  </figure>
+  <div class="scroll"><table>
+    <thead><tr><th>Mecanismo</th><th>Qué hace</th><th>Cuándo usarlo</th></tr></thead>
+    <tbody>
+      <tr><td>Independientes</td><td>Cada variable se simula por su cuenta.</td><td>Cuando no hay relación, o como caso de contraste.</td></tr>
+      <tr><td>Cópula gaussiana</td><td>Reproduce la matriz de correlación.</td><td>La opción estándar.</td></tr>
+      <tr><td>Cópula t</td><td>La misma matriz, y además días extremos que coinciden más a menudo.</td><td>Cuando los datos muestran más coincidencia en las colas de la que permite la gaussiana.</td></tr>
+      <tr><td>Remuestreo histórico conjunto</td><td>Reutiliza los shocks que tuvieron todas las variables en una misma fecha.</td><td>Cuando no quieres suponer ninguna forma, y tienes historia común suficiente.</td></tr>
+    </tbody>
+  </table></div>
+  <p>En <span class="ui">Ajustar correlaciones a mano</span> puedes editar la matriz, por ejemplo para probar un escenario. Si al editarla deja de ser una matriz de correlación válida, la aplicación te lo dice y ofrece repararla con la matriz válida más cercana.</p>
+</section>
+
+<section id="trayectorias">
+  <div class="step">Paso 4</div>
+  <h2><span class="num">4</span>Trayectorias</h2>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/15-trayectorias-peticion.webp" width="1328" height="1160" alt="Tarjeta de la petición: número de trayectorias, puntos por trayectoria, desde cuándo, semilla, el tamaño total en valores y el botón para generar."></button>
+    <figcaption><b>La petición.</b> Cuatro datos y un botón. La línea inferior calcula cuántos valores vas a generar.</figcaption>
+  </figure>
+  <ul>
+    <li><strong>Trayectorias (N).</strong> Cuántos futuros posibles. Con más, los percentiles salen más estables, sobre todo en las colas.</li>
+    <li><strong>Puntos por trayectoria (H).</strong> Cuántos pasos tiene cada una, en la frecuencia del proyecto. La pantalla lo traduce a tiempo de calendario.</li>
+    <li><strong>¿Desde cuándo?</strong> A continuación del último dato histórico, o desde una fecha que elijas.</li>
+    <li><strong>Semilla.</strong> Con la misma semilla salen exactamente las mismas trayectorias, aquí y en el script de Python. <span class="ui">Otra semilla</span> da un conjunto distinto con las mismas propiedades.</li>
+  </ul>
+  <p>El tamaño es N × H × número de variables. A partir de unos 5 millones de valores la aplicación avisa de que el tamaño es grande, y por encima de 40 millones lo marca como excesivo. Si después cambias un modelo, una correlación o la petición, las trayectorias quedan desactualizadas y hay que volver a generar.</p>
+
+  <h3>Leer el abanico</h3>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/16-trayectorias-abanico.webp" width="1328" height="1624" alt="Abanico de trayectorias de una variable: histórico en negro, bandas azules del 50, 90 y 98 por ciento, mediana y media, con las cifras del último paso debajo."></button>
+    <figcaption><b>El abanico.</b> La banda oscura contiene la mitad central de las trayectorias en cada fecha; la intermedia, el 90 %; la clara, el 98 %. La línea gruesa es la mediana.</figcaption>
+  </figure>
+  <p>Pulsa sobre cualquier fecha del gráfico para ver los percentiles y la distribución en ese punto. <span class="ui">Ver trayectorias</span> superpone algunas trayectorias sueltas, que es la mejor forma de recordar que el abanico resume caminos individuales con mucho más movimiento que sus bandas.</p>
+
+  <h3>Las comprobaciones</h3>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/17-trayectorias-comprobaciones.webp" width="1328" height="1118" alt="Tarjeta de comprobaciones: mensaje «Todo cuadra» y el recuento por grupo: volatilidad, colas y asimetría, dinámica y correlaciones."></button>
+    <figcaption><b>¿Se parecen las trayectorias a la historia?</b> La aplicación compara las variaciones del histórico con las de una muestra de trayectorias.</figcaption>
+  </figure>
+  <p>Cada comprobación termina en <em>cuadra</em>, <em>revisar</em> o <em>esperable</em>. Un «revisar» no es un fallo del programa: señala una decisión del modelo que quizá quieras replantear, y el texto que lo acompaña dice cuál. Por defecto solo se despliega lo que pide atención.</p>
+</section>
+
+<section id="entregables">
+  <div class="step">Paso 5</div>
+  <h2><span class="num">5</span>Entregables</h2>
+
+  <h3>Los datos</h3>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/18-entregables-datos.webp" width="1328" height="1523" alt="Pestaña Datos de Entregables: CSV largo, CSV ancho, Excel y JSON, cada uno con su descripción, su tamaño y un botón Descargar."></button>
+    <figcaption><b>Las trayectorias, en cuatro formatos.</b> Cada uno indica cuántas filas y columnas tendrá antes de descargarlo.</figcaption>
+  </figure>
+  <div class="scroll"><table>
+    <thead><tr><th>Formato</th><th>Cómo es</th><th>Para qué</th></tr></thead>
+    <tbody>
+      <tr><td>CSV largo</td><td>Una fila por trayectoria y paso. Columnas: <span class="mono">trayectoria; paso; fecha;</span> y una por variable, con su símbolo.</td><td>Bases de datos, Python, R, tablas dinámicas.</td></tr>
+      <tr><td>CSV ancho</td><td>Un fichero por variable, dentro de un .zip. Una fila por paso y una columna por trayectoria.</td><td>Mirar una variable en una hoja de cálculo.</td></tr>
+      <tr><td>Excel</td><td>Un libro con una hoja por variable y hojas de resumen.</td><td>Trabajar directamente en Excel.</td></tr>
+      <tr><td>JSON</td><td>Un fichero que se describe a sí mismo: frecuencia, fechas, variables y trayectorias.</td><td>Pasarlo a otro programa.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Por defecto el CSV usa punto y coma y coma decimal, que es como lo abre Excel en español. Activa <span class="ui">CSV en formato internacional</span> para coma como separador y punto decimal. Las cifras llevan seis dígitos significativos.</p>
+
+  <h3>El código Python</h3>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/19-entregables-python.webp" width="1328" height="1304" alt="Visor del script de Python por partes: a la izquierda la lista de secciones con su número de líneas; a la derecha, la explicación y el código de la sección elegida."></button>
+    <figcaption><b>El script, parte por parte.</b> Cada sección tiene una explicación de qué hace antes del código.</figcaption>
+  </figure>
+  <p>El script es una implementación independiente, en Python, del mismo algoritmo que usa la aplicación. Lleva dentro la <em>receta</em>: todos los parámetros, la dependencia y la petición. Con la misma receta y la misma semilla da las mismas cifras, salvo el redondeo numérico (coinciden unas nueve cifras significativas).</p>
+  <p>Se descarga dentro de un <code>.zip</code> o como <code>.txt</code>, y también se puede copiar desde la pantalla. Necesita Python 3.9 o posterior con <code>numpy</code> y <code>scipy</code>; no necesita conexión ni la aplicación.</p>
+  <div class="code"><button type="button" data-copy>Copiar</button><pre><span class="c"># En la carpeta donde has descomprimido el paquete</span>
+python trayectorias.py
+
+<span class="c"># Más trayectorias y otra semilla</span>
+python trayectorias.py --trayectorias 20000 --semilla 7
+
+<span class="c"># Un fichero por variable, en formato internacional</span>
+python trayectorias.py --formato ancho --internacional</pre></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Opción</th><th>Qué hace</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">--trayectorias N</td><td>Genera N trayectorias. Si pides más que en la app, las primeras son las mismas y se añaden nuevas.</td></tr>
+      <tr><td class="mono">--semilla S</td><td>Otro conjunto con las mismas propiedades estadísticas.</td></tr>
+      <tr><td class="mono">--salida ARCHIVO</td><td>Nombre del fichero de salida (por defecto, <span class="mono">trayectorias.csv</span>).</td></tr>
+      <tr><td class="mono">--formato largo|ancho</td><td>La misma disposición que los CSV de la app.</td></tr>
+      <tr><td class="mono">--internacional</td><td>Coma como separador y punto decimal.</td></tr>
+      <tr><td class="mono">--cifras C</td><td>Número de cifras significativas del fichero.</td></tr>
+      <tr><td class="mono">--receta ARCHIVO</td><td>Usa una receta externa en lugar de la que lleva dentro.</td></tr>
+      <tr><td class="mono">--recalibrar CSV</td><td>Vuelve a estimar los parámetros con un histórico actualizado.</td></tr>
+    </tbody>
+  </table></div>
+  <p>El horizonte no se cambia desde el script, porque la senda central viene calculada paso a paso en la receta. Para cambiar el horizonte, los modelos o la dependencia, hazlo en la aplicación y vuelve a generar: así la receta, el script y el informe siguen diciendo lo mismo.</p>
+
+  <h3>El informe metodológico</h3>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/20-entregables-informe.webp" width="1328" height="1544" alt="Vista previa del informe metodológico dentro de la aplicación, con pestañas por sección y el resumen del proyecto en una tabla."></button>
+    <figcaption><b>El informe, antes de descargarlo.</b> Se construye solo a partir de tu proyecto y se actualiza con cada cambio.</figcaption>
+  </figure>
+  <p>Tiene nueve secciones: resumen, datos de partida, enfoque metodológico, modelización de cada variable (diagnóstico, decisiones, parámetros y validación), dependencia, generación, limitaciones, reproducibilidad y registro de decisiones. En cada decisión dice qué se eligió, con qué evidencia y quién la tomó: tú, o el consejero.</p>
+  <p>Se descarga en HTML, que puedes abrir en cualquier navegador e imprimir a PDF, y en Markdown. Dentro de Claude, <span class="ui">Redactar el resumen ejecutivo con Claude</span> añade al principio un resumen escrito a partir de tu proyecto.</p>
+
+  <h3>El paquete reproducible</h3>
+  <p>Un único <code>.zip</code> con todo lo necesario para que otra persona compruebe de dónde sale cada cifra:</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Archivo</th><th>Contenido</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">LEEME.txt</td><td>Qué hay en el paquete y cómo usarlo.</td></tr>
+      <tr><td class="mono">trayectorias.py</td><td>El script.</td></tr>
+      <tr><td class="mono">receta.json</td><td>Parámetros, dependencia y petición.</td></tr>
+      <tr><td class="mono">datos/historicos.csv</td><td>Los históricos con los que se calibró.</td></tr>
+      <tr><td class="mono">datos/trayectorias_largo.csv</td><td>Las trayectorias generadas (opcional, si no son demasiadas).</td></tr>
+      <tr><td class="mono">informe_metodologico.html · .md</td><td>El informe.</td></tr>
+      <tr><td class="mono">proyecto.json</td><td>El proyecto completo, para volver a abrirlo en el laboratorio.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="claude">
+  <h2>Claude dentro de la app</h2>
+  <p>Abierto dentro de Claude, el laboratorio lleva un asistente que conoce tu proyecto: las variables, lo que has decidido, los diagnósticos y los resultados.</p>
+  <ul>
+    <li><strong>El botón <span class="ui">Claude</span></strong>, arriba a la derecha, abre una conversación.</li>
+    <li><strong>Los cajetines «Pregunta a Claude»</strong> de cada paso traen preguntas preparadas para ese momento, como «¿Qué significan las comprobaciones que no cuadran y qué cambiarías?».</li>
+    <li><strong>En Datos</strong>, <span class="ui">Interpretar las columnas con Claude</span> propone nombres, símbolos y unidades, y <span class="ui">¿Cómo suele comportarse esta variable?</span> sugiere su naturaleza.</li>
+    <li><strong>En el informe</strong>, redacta el resumen ejecutivo.</li>
+  </ul>
+  <p>La primera vez que lo uses, Claude te pedirá permiso para que esta página pueda hacerle preguntas. Su uso cuenta en los límites de tu cuenta. Si rechazas el permiso, todo lo demás funciona igual; para activarlo más tarde, recarga la página y acéptalo cuando lo vuelva a pedir.</p>
+  <div class="note"><strong>Quién propone qué</strong><p>Las propuestas de modelo no las hace Claude: salen del consejero, que aplica reglas fijas y da siempre el mismo resultado con los mismos datos. Claude explica, comenta y responde dudas. Si una respuesta suya contradice una cifra de la pantalla, manda la cifra.</p></div>
+  <p>Fuera de Claude, por ejemplo abriendo la página en local, el asistente aparece desactivado y el resto de la aplicación no cambia.</p>
+</section>
+
+<section id="proyectos">
+  <h2>Proyectos e instalación</h2>
+  <h3>Guardado</h3>
+  <p>Todo se guarda solo. Dentro de Claude, los proyectos se guardan en tu cuenta, así que son los mismos en el navegador, en el móvil y en la aplicación instalada. El indicador de arriba a la derecha dice cuándo está guardado.</p>
+  <p>En <span class="ui">Inicio</span>, la lista <span class="ui">Tus proyectos</span> permite abrir, duplicar y eliminar. <span class="ui">Exportar proyecto</span> descarga un archivo <code>.json</code> con los datos, los modelos y las decisiones; sirve de copia de seguridad y para pasarle el proyecto a otra persona, que lo abre con <span class="ui">Importar proyecto</span>.</p>
+
+  <h3>Instalarlo como aplicación de Windows</h3>
+  <ol class="steps">
+    <li><div><p>Abre el laboratorio en la aplicación de escritorio de Claude.</p></div></li>
+    <li><div><p>En la pantalla de inicio, busca la tarjeta <span class="ui">Instalar como aplicación de escritorio</span> y pulsa <span class="ui">Instalar</span>.</p></div></li>
+    <li><div><p>Queda con su propia ventana y su icono. Tus proyectos son los mismos que en el navegador.</p></div></li>
+  </ol>
+  <p>Si la tarjeta no aparece, la instalación no está disponible en ese dispositivo o en esa forma de abrir la página.</p>
+
+  <h3>En el móvil</h3>
+  <figure class="phone">
+    <button type="button" aria-label="Ampliar la captura"><img src="img/22-movil.webp" width="780" height="1600" alt="La pantalla Trayectorias en un móvil: los pasos en una fila superior y el formulario de la petición a una columna."></button>
+    <figcaption><b>En el móvil</b> los pasos pasan a una fila superior y el cuaderno se pliega.</figcaption>
+  </figure>
+  <p>Todo funciona en el móvil. Para cargar archivos grandes y leer tablas anchas es más cómodo el ordenador.</p>
+</section>
+
+<section id="casos">
+  <h2>Casos prácticos</h2>
+
+  <h3>5.000 trayectorias de 90 días de siete variables</h3>
+  <ol class="steps">
+    <li><div><p>En <span class="ui">Datos</span>, carga los siete históricos y confirma la revisión. Si no todos son diarios, llévalos a diaria en <span class="ui">Una sola frecuencia</span>.</p></div></li>
+    <li><div><p>En <span class="ui">Modelos</span>, pulsa <span class="ui">Modelizar las 7 pendientes con la propuesta</span>. Revisa después las variables que más te importen y cualquiera que muestre un aviso.</p></div></li>
+    <li><div><p>En <span class="ui">Dependencia</span>, estima las correlaciones y acepta el mecanismo recomendado.</p></div></li>
+    <li><div><p>En <span class="ui">Trayectorias</span>, escribe 5000 y 90, y genera. Son 3.150.000 valores: un tamaño cómodo.</p></div></li>
+    <li><div><p>En <span class="ui">Entregables</span>, descarga el paquete reproducible.</p></div></li>
+  </ol>
+
+  <h3>Un precio spot horario</h3>
+  <ul>
+    <li>Carga el archivo con la fecha y la hora en columnas separadas; los días de 23 y 25 horas se entienden solos.</li>
+    <li>Si la serie tiene ceros o precios negativos, el consejero propone trabajar sin logaritmos, con reversión a la media y estacionalidad por hora del día y día de la semana.</li>
+    <li>Mira las comprobaciones con atención. En datos horarios suele quedar relación entre horas consecutivas que el modelo no recoge del todo, y la aplicación lo señala.</li>
+    <li>Si para tu uso bastan valores diarios, cambia la frecuencia de la variable a diaria en su ficha de Datos. El ajuste mejora.</li>
+  </ul>
+
+  <h3>Anclar las trayectorias a la curva forward</h3>
+  <ol class="steps">
+    <li><div><p>En <span class="ui">Modelos</span> › <span class="ui">Modelo</span>, abre la decisión <span class="ui">Senda central</span> y elige <span class="ui">Anclada a una curva</span>.</p></div></li>
+    <li><div><p>Pega las dos columnas de tu curva, fecha y valor, copiadas de Excel.</p></div></li>
+    <li><div><p>Elige si la curva es la mediana o la media de las trayectorias. Para un precio forward, lo habitual es la media.</p></div></li>
+    <li><div><p>Vuelve a generar. El abanico se abre ahora alrededor de tu curva.</p></div></li>
+  </ol>
+
+  <h3>Una variable sin histórico</h3>
+  <p>Por ejemplo, una disponibilidad que estimas entre el 85 % y el 98 %, con el 94 % como valor más probable. En <span class="ui">Datos</span>, añade una variable sin histórico <em>por parámetros</em>. En <span class="ui">Modelos</span>, elige la distribución triangular con mínimo 0,85, moda 0,94 y máximo 0,98, y decide si se sortea un valor nuevo en cada paso o uno solo por trayectoria.</p>
+
+  <h3>Más trayectorias sin volver a la app</h3>
+  <p>Ejecuta <code>python trayectorias.py --trayectorias 50000</code>. Las primeras coinciden con las que generó la aplicación y el resto son nuevas, con los mismos modelos.</p>
+</section>
+
+<section id="limites">
+  <h2>Límites y buenas prácticas</h2>
+  <ul>
+    <li><strong>Las trayectorias son escenarios, no una previsión.</strong> Están condicionadas a los modelos que has elegido y a los datos con los que se han calibrado.</li>
+    <li><strong>Un histórico corto frente a un horizonte largo.</strong> Cuanto más lejos simulas respecto a la historia que tienes, más pesa la incertidumbre de los parámetros, que el abanico no recoge. La aplicación avisa cuando la muestra es corta.</li>
+    <li><strong>La tendencia histórica se estima mal.</strong> Si hay una curva externa, ancla a ella la senda central.</li>
+    <li><strong>Datos horarios y cuartohorarios.</strong> La media del modelo tiene un solo retardo. Puede quedar memoria entre horas sin recoger, y las colas y las rachas pueden salir más suaves que en la realidad.</li>
+    <li><strong>Los parámetros son constantes en el tiempo.</strong> No hay cambios de régimen. Si tu mercado ha cambiado, recorta el periodo de calibración.</li>
+    <li><strong>Saltos.</strong> Solo se combinan con volatilidad constante, y los saltos de variables distintas son independientes entre sí.</li>
+    <li><strong>EWMA</strong> es para horizontes cortos.</li>
+    <li><strong>Correlación.</strong> Se estima solo con las fechas en que todas las variables tienen dato. Una serie corta recorta la muestra de todas.</li>
+    <li><strong>Modelos sin logaritmos.</strong> Pueden producir valores negativos aunque el histórico no los tenga. La comprobación «valores simulados ≤ 0» lo detecta.</li>
+    <li><strong>Deja escrito el porqué.</strong> Cada justificación que escribes acaba en el informe, que es lo que enseñarás si alguien revisa el trabajo.</li>
+  </ul>
+</section>
+
+<section id="problemas">
+  <h2>Si algo no sale</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Qué ves</th><th>Qué hacer</th></tr></thead>
+    <tbody>
+      <tr><td>Las fechas o los decimales se han leído mal.</td><td>En la revisión, abre «Corrige cómo se lee esta tabla» y cambia el orden día/mes o el separador decimal.</td></tr>
+      <tr><td>Un Excel no se carga.</td><td>Si es <span class="mono">.xls</span>, guárdalo como <span class="mono">.xlsx</span> o CSV.</td></tr>
+      <tr><td>«Siguiente: Modelos» está desactivado.</td><td>Hay variables con frecuencias distintas. Resuélvelo en «Una sola frecuencia».</td></tr>
+      <tr><td>«El ajuste no ha convergido» o un parámetro en su límite.</td><td>Compara con otros modelos y elige uno que sí converja. Suele pasar con modelos demasiado ricos para la serie.</td></tr>
+      <tr><td>El nivel de largo plazo queda lejos de la media histórica.</td><td>Fija la senda central a mano o ánclala a una curva.</td></tr>
+      <tr><td>Salen valores negativos que el histórico no tiene.</td><td>El modelo trabaja sin logaritmos. Si la serie los admite, cambia la transformación.</td></tr>
+      <tr><td>«Las trayectorias ya no corresponden a la configuración actual».</td><td>Has cambiado algo después de generar. Vuelve a generar.</td></tr>
+      <tr><td>La matriz de correlación no es válida.</td><td>Pulsa reparar, o restaura la estimada.</td></tr>
+      <tr><td>El Excel no se puede descargar.</td><td>La petición es demasiado grande para un libro. Usa el CSV.</td></tr>
+      <tr><td>Claude aparece desactivado o no responde.</td><td>Solo funciona dentro de Claude y con el permiso aceptado. Recarga la página si lo rechazaste.</td></tr>
+      <tr><td>El script da cifras que no coinciden con la app.</td><td>Comprueba que usas la misma receta y la misma semilla, y compara a seis cifras: el CSV de la app está redondeado.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="referencia">
+  <h2>Referencia rápida</h2>
+  <h3>Frecuencias</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Frecuencia</th><th>Cada punto es</th><th>Puntos al año</th></tr></thead>
+    <tbody>
+      <tr><td>Cuartohoraria</td><td>un cuarto de hora</td><td class="n">35.040</td></tr>
+      <tr><td>Horaria</td><td>una hora</td><td class="n">8.760</td></tr>
+      <tr><td>Diaria (todos los días)</td><td>un día</td><td class="n">365</td></tr>
+      <tr><td>Diaria (días laborables)</td><td>una sesión</td><td class="n">252</td></tr>
+      <tr><td>Semanal</td><td>una semana</td><td class="n">52</td></tr>
+      <tr><td>Mensual</td><td>un mes</td><td class="n">12</td></tr>
+      <tr><td>Trimestral</td><td>un trimestre</td><td class="n">4</td></tr>
+      <tr><td>Anual</td><td>un año</td><td class="n">1</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Modelos clásicos y lo que fijan</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Modelo</th><th>En una frase</th></tr></thead>
+    <tbody>
+      <tr><td>Browniano geométrico (GBM)</td><td>Paseo aleatorio en logaritmos con volatilidad constante.</td></tr>
+      <tr><td>Paseo aleatorio aritmético</td><td>Lo mismo, sin logaritmos.</td></tr>
+      <tr><td>Ornstein-Uhlenbeck</td><td>Reversión a un nivel, sin logaritmos.</td></tr>
+      <tr><td>Schwartz, 1 factor</td><td>Reversión a un nivel, en logaritmos.</td></tr>
+      <tr><td>GARCH(1,1)</td><td>La volatilidad viene en rachas y vuelve a un nivel de fondo.</td></tr>
+      <tr><td>GJR-GARCH · EGARCH</td><td>Rachas de volatilidad que reaccionan distinto a subidas y bajadas.</td></tr>
+      <tr><td>EWMA (RiskMetrics)</td><td>Volatilidad reciente con un solo parámetro; para horizontes cortos.</td></tr>
+      <tr><td>Merton · reversión con saltos</td><td>Movimientos ordinarios más saltos aislados.</td></tr>
+      <tr><td>Simulación histórica · filtrada (FHS)</td><td>Los shocks se remuestrean del pasado en lugar de suponer una distribución.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Para todo lo demás</h3>
+  <figure>
+    <button type="button" aria-label="Ampliar la captura"><img src="img/21-aprender.webp" width="1600" height="1000" alt="Pantalla Aprender: buscador sobre toda la biblioteca y pestañas por tema: por dónde empezar, decisiones, modelos clásicos, contrastes, dependencia, trayectorias y entregables, y glosario."></button>
+    <figcaption><b>La pantalla Aprender.</b> Un glosario de 132 términos, la ficha de cada modelo y de cada contraste, y 21 preguntas frecuentes, con buscador.</figcaption>
+  </figure>
+  <p>Este manual explica cómo se usa el laboratorio. Los métodos (qué es un GARCH, cómo se lee un contraste, qué supone una cópula) están explicados dentro de la aplicación, en <span class="ui">Aprender</span> y en el cuaderno de cada paso.</p>
+</section>
+
+</main>
+</div>
+
+<footer>Manual del Laboratorio de trayectorias · edición de diciembre de 2026 · las capturas corresponden al proyecto de ejemplo.</footer>
+
+<dialog id="zoom" aria-label="Captura ampliada"><img alt=""></dialog>
+
+<script>
+// Ampliar una captura: se abre a su tamaño natural y se cierra con un toque o con Esc.
+(function () {
+  var dlg = document.getElementById('zoom');
+  if (!dlg || !dlg.showModal) return;
+  var big = dlg.querySelector('img');
+  document.querySelectorAll('figure > button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var im = b.querySelector('img');
+      big.src = im.currentSrc || im.src;
+      big.alt = im.alt;
+      dlg.showModal();
+      dlg.scrollTop = 0;
+    });
+  });
+  dlg.addEventListener('click', function () { dlg.close(); });
+})();
+
+// Copiar los comandos.
+document.querySelectorAll('[data-copy]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var text = btn.parentElement.querySelector('pre').innerText;
+    var done = function (ok) { btn.textContent = ok ? 'Copiado' : 'Selecciona y copia'; setTimeout(function () { btn.textContent = 'Copiar'; }, 1800); };
+    try { navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); }); } catch (e) { done(false); }
+  });
+});
+
+// El índice marca la sección que se está leyendo.
+(function () {
+  if (!('IntersectionObserver' in window)) return;
+  var links = {};
+  document.querySelectorAll('.toc a').forEach(function (a) { links[a.getAttribute('href').slice(1)] = a; });
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      Object.keys(links).forEach(function (k) { links[k].removeAttribute('aria-current'); });
+      if (links[e.target.id]) links[e.target.id].setAttribute('aria-current', 'true');
+    });
+  }, { rootMargin: '-12% 0px -78% 0px' });
+  document.querySelectorAll('main > section').forEach(function (s) { io.observe(s); });
+})();
+</script>
+</body>
+</html>
